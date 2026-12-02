@@ -442,7 +442,8 @@ RedReactiveDifficulty   = "medium" -- RED reactive counterpressure difficulty.
 -- ============================================================================
 -- Ground Units
 -- ============================================================================
--- Limits how many Red ground groups can be generated per zone in a fresh PvE campaign.
+-- Performance — Set a lower cap on Red ground groups per zone for a fresh PvE campaign.
+-- Each group can contain several units. Restarting with an existing save keeps its garrisons.
 -- Below the map's normal maximum, small, medium and big zones also get smaller ranges.
 -- At 5 or 6, randomized single-unit AAA and SHORAD use half the budget of a regular group in small and medium zones.
 -- The limit on the actual number of groups still applies.
@@ -462,7 +463,8 @@ RedReactiveDifficulty   = "medium" -- RED reactive counterpressure difficulty.
 -- @gui label="Ground Units Max Groups at Each Zone" validValues="5=5 | 6=6 | 7=7 | 8=8 | 9=9 | 10=10 | 11=11 | 12=12"
 MaxRedGroundGroupsPerZone = 12
 
--- Limits the randomized Blue garrison total per zone when new PvE garrisons are generated.
+-- Performance — Set a lower cap on ground groups in newly generated Blue PvE garrisons.
+-- Each group can contain several units. Restarting with an existing save keeps its garrisons.
 -- Each zone keeps its own range. Raising the limit does not add groups.
 -- Highest totals currently used by map (groups per zone)
 -- Afghanistan: 4
@@ -476,12 +478,13 @@ MaxRedGroundGroupsPerZone = 12
 -- South Atlantic: 4
 -- Syria Extended: 4
 -- Selecting 3 caps zones that can generate 4 groups at 3.
--- Existing saved garrisons, fixed defenses, static structures, paid upgrades and PvP are unchanged.
+-- Fixed defenses, static structures and paid upgrades keep their normal rules. This cap applies in PvE only.
 -- @gui label="Blue Ground Units Max Groups at Each Zone" validValues="1=1 | 2=2 | 3=3 | 4=4"
 MaxBlueGroundGroupsPerZone = 4
 
--- If true, disables ground-group patrol movement started by the setup in each zone.
--- Naval roaming and mission-completion checks are unchanged. Applies to PvE and PvP on mission start.
+-- Performance — Turn off routine ground patrols to reduce AI movement in zones.
+-- Set this to true and restart the mission. It applies to existing PvE and PvP campaigns.
+-- Ground groups can still receive other orders. Naval patrols and mission-completion checks continue.
 -- @gui label="Disable ground patrolling groups in zone"
 DisableZonePatrol = false
 
@@ -1565,10 +1568,39 @@ WarehouseWeaponLocationAirbases = {
 -- Shop / Rewards
 -- ============================================================================
 
+-- Allow players to shoot down Blue and Red AWACS in PvE.
+-- When an AWACS is lost, its coalition can buy a replacement. Enemy AI visibility is controlled separately.
+-- @gui label="Allow AWACS to be shot down" category="Shop / Rewards" visibleWhen="PvP:false"
+PvEKillableAwacs = false
+-- @gui label="Allow AWACS to be visible to enemy AI" category="Shop / Rewards" visibleWhen="PvEKillableAwacs:true;PvP:false"
+-- Allow enemy AI to detect vulnerable AWACS in PvE.
+-- With this set to false, players can still shoot down a vulnerable AWACS.
+PvEAIThreatensAwacs = false
+-- @gui label="Allow airborne Shop JTACs to be shot down" category="Shop / Rewards" visibleWhen="PvP:false"
+-- Allow players to shoot down airborne Shop JTACs in PvE.
+-- Enemy AI visibility is controlled separately.
+PvEKillableJtac = false
+-- @gui label="Allow JTAC to be visible to enemy AI" category="Shop / Rewards" visibleWhen="PvEKillableJtac:true;PvP:false"
+-- Allow enemy AI to detect vulnerable airborne Shop JTACs in PvE.
+-- With this set to false, players can still shoot down a vulnerable airborne Shop JTAC.
+PvEAIThreatensJtac = false
+
 -- Allow players to authorize automatic CAP purchases after their flight is destroyed.
 -- Replacements use coalition credits and are available for the current PvE mission only.
 -- @gui label="Allow CAP Auto-buy After Loss" category="Shop / Rewards" visibleWhen="PvP:false"
 AllowCapAutoBuyAfterLoss = false
+
+-- @gui label="CAP and Tanker Reposition Menus" category="Shop / Rewards"
+-- Performance — Show the Move to zone radio menus for active CAP flights and tankers.
+-- If many players are online and the server stutters when a zone turns neutral, set this to false to reduce radio menu updates.
+-- Players can still reposition flights with F10 map markers. In PvE, they choose a friendly starting zone when buying CAP or a tanker.
+ShowCapAndTankerRepositionMenus = true
+
+-- @gui label="Show Resupply Upgrade Counts" category="Shop / Rewards"
+-- Performance — Show upgrade counts such as 2/3 beside Resupply destinations.
+-- If many players are online and the server stutters when a zone turns neutral, set this to false. The menu then skips updates when only the counts change.
+-- Players can still resupply eligible zones.
+ShowResupplyUpgradeCounts = true
 
 -- Maximum replacements a player may authorize when buying a CAP flight.
 -- @gui label="Maximum Automatic CAP Replacements" category="Shop / Rewards" visibleWhen="AllowCapAutoBuyAfterLoss:true;PvP:false" validValues="1=1 | 2=2 | 3=3 | 4=4 | 5=5"
@@ -1641,7 +1673,7 @@ AvailableShopItems = {
     ["dynamiccap"] = true, -- CAP Flight
     ["dynamicarco"] = true, -- Tanker (Drogue)
     ["dynamictexaco"] = true, -- Tanker (Boom)
-    -- @gui visibleWhen="PvP:true"
+    -- @gui visibleWhen="PvP|PvEKillableAwacs:true"
     ["replaceawacs"] = true, -- Replace one lost AWACS
     -- @gui requiredValues="F-16C_50" requiredWhen="AIAttackTakeoffFromGround:true"
     ["dynamiccas"] = true, -- AI Attack CAS Flight
@@ -1769,7 +1801,7 @@ ShopPrices = {
 	dynamiccap    = 500,  -- CAP Flight
 	dynamicarco   = 1000,  -- Tanker (Drogue)
 	dynamictexaco = 1000,  -- Tanker (Boom)
-	-- @gui visibleWhen="PvP:true"
+	-- @gui visibleWhen="PvP|PvEKillableAwacs:true"
 	replaceawacs  = 1000, -- Replace one lost AWACS
 	dynamiccas    = 1000, -- AI Attack CAS Flight
 	-- @gui visibleWhen="Era:Modern|Coldwar|Gulfwar"
@@ -1855,7 +1887,7 @@ ShopRankRequirements = {
 	dynamicstatic  = 4,  -- AI Attack Static structure Flight
 	dynamicarco    = 3,  -- Tanker (Drogue)
 	dynamictexaco  = 3,  -- Tanker (Boom)
-	-- @gui visibleWhen="PvP:true"
+	-- @gui visibleWhen="PvP|PvEKillableAwacs:true"
 	replaceawacs   = 3, -- Replace one lost AWACS
 	farphere       = 4,  -- Deploy FARP
 	capture        = 1,  -- Capture neutral zone
@@ -1962,7 +1994,9 @@ Allow_Red_CTLD = false
 -- Use a value between 2000 and 15000.
 MaxTroopsRunDistanceTowardZone = 5000
 
--- Time between checks for ordinary CTLD supply and warehouse cargo. C-130 checks run every 3 seconds.
+-- Performance — Increase the interval to check ordinary CTLD cargo less often.
+-- Choose 3 to 6 seconds. Increasing from 3 to 6 halves the frequency of ordinary supply and warehouse cargo checks, so deliveries can take longer to register.
+-- C-130 cargo checks still run every 3 seconds. The new interval takes effect when the mission restarts.
 -- @gui label="Cargo Tracking Interval" validValues="3 seconds=3 | 4 seconds=4 | 5 seconds=5 | 6 seconds=6"
 CTLDCargoTrackingInterval = 3
 
@@ -2005,6 +2039,8 @@ CTLDPrices = {
   -- @gui visibleWhen="Era:Modern"
   ["NASAMS LN Add-on"]       = { available = true, price = 250, reqRank = 3 }, -- Blue NASAMS LN Add-on
   ["FARP"]                   = { available = true, price = 500, reqRank = 1 }, -- FARP
+  -- C-130J-30 crews can capture a neutral non-Foothold airbase by delivering all four crates from one kit.
+  ["Airbase capture"]        = { available = true, price = 2000, reqRank = 4 }, -- Airbase capture
   ["FARP with ZELL"]         = { available = true, price = 750, reqRank = 1 }, -- FARP with ZELL
   -- @gui visibleWhen="Era:Modern"
   ["IRIS T STR Add-on"]      = { available = true, price = 750, reqRank = 3 }, -- Blue IRIS T STR Add-on
@@ -2150,6 +2186,10 @@ CaptureZoneWithEngineer = false
 -- @gui disabledWhen="PvP:true"
 MAX_SAVED_FARPS      = 3
 
+-- Restore up to this many CTLD-captured airbases per coalition when the mission restarts.
+-- The newest eligible captures return first. Set to 0 to restore them all. Players can capture more airbases during the session.
+MAX_SAVED_AIRBASES   = 3
+
 -- IRIS merge behavior toggle.
 -- true  = merge from full template (destroyed IRIS units can come back on merge).
 -- false = merge from currently alive IRIS composition + the new added unit.
@@ -2225,9 +2265,13 @@ AllowedCsar = {
 -- Chance (0-100) to spawn a downed pilot when the landing pilot has no credits. This applies both to players and AI.
 CsarPilotSpawnWithoutCreditsChance = 50
 
--- Maximum number of downed pilot groups allowed on the map at once.
--- If a new CSAR pilot spawns after this limit is reached, the oldest pilot is removed.
+-- Maximum downed Blue pilots in PvE. In PvP, each coalition uses this limit separately.
 Max_CSAR_At_Once = 10
+
+-- Limit how many downed Red pilots can be on the ground at once in PvE. Set to 0 to keep none.
+-- In PvP, Max_CSAR_At_Once sets the limit for each coalition separately.
+-- @gui label="Maximum Downed Red Pilots" visibleWhen="PvP:false"
+Max_Red_CSAR_At_Once = 10
 
 -- Maximum number of saved downed pilot groups restored on mission load.
 -- The newest pilots are kept first. If the save has more than this, the oldest saved pilots are skipped.

@@ -287,7 +287,7 @@ function Foothold_redCtld:CanGetCrates(Group, Unit, Cargo, number, drop, pack, q
         else
             local inLoad, name = self:IsUnitInZone(Unit, CTLD.CargoZoneType.LOAD)
             pickupZone = inLoad and name or false
-            record = inLoad and bc.dynamicFarpsByName and bc.dynamicFarpsByName[name] or nil
+            record = inLoad and Foothold_ctld.GetFarpCargoRecord(name) or nil
         end
         if record then
             local cargoName = Cargo:GetName()
@@ -382,14 +382,13 @@ function Foothold_redCtld:OnAfterRemoveCratesNearby(From, Event, To, Group, Unit
             then
                 if not warehouseChecked then
                     warehouseChecked = true
-                    warehouseFarp = bc.dynamicFarpsByName and bc.dynamicFarpsByName[zoneName]
+                    warehouseFarp = Foothold_ctld.GetFarpCargoRecord(zoneName)
                     if warehouseFarp then
                       if warehouseFarp.side == self.coalition then
                         local native = bc:getDynamicFarpAirbase(warehouseFarp)
                         if native then
                           warehouseNativeId = warehouseFarp.nativeId
-                          local storage = STORAGE:FindByName(zoneName)
-                          if storage and storage.airbase == native and storage.warehouse then warehouseStorage = storage end
+                          warehouseStorage = Foothold_ctld.GetFarpCargoStorage(warehouseFarp, native)
                         end
                       end
                     else
@@ -781,6 +780,8 @@ if pvpEnabled then
     end
 end
 
+if pvpEnabled then Foothold_ctld.RegisterAirbaseCaptureCargo(Foothold_redCtld) end
+
 local standardCargoStock = pvpEnabled and 10 or 6
 local artilleryCargoStock = pvpEnabled and 12 or 6
 local airDefenseCargoStock = pvpEnabled and standardCargoStock or 5
@@ -894,7 +895,7 @@ redCtldRefundPlayerZoneSupplyStock = function(entryOrCargo)
             if Foothold_ctld:AddFarpSupplyStock(sourceZoneName, 1, coalition.side.RED, record, native) == nil then return false end
             farpReturned = true
         elseif entryOrCargo._zoneSupplySourceNativeId ~= nil
-            or (sourceZoneName and bc.dynamicFarpsByName and bc.dynamicFarpsByName[sourceZoneName]) then return false end
+            or Foothold_ctld.GetFarpCargoRecord(sourceZoneName) then return false end
     end
     if not farpReturned then
     local sourceZone = sourceZoneName and bc:getZoneByName(sourceZoneName) or nil
@@ -1380,41 +1381,9 @@ local function redCtldRewardPlayer(entry, statLabel, reward)
     end
 end
 
-local function redCtldSimulateLandingForEntryIfOnGround(entry, zoneName)
-    if not (entry and zoneName) then return end
-    if redZoneSupplyLandingOnce.pending or redZoneSupplyLandingOnce.scheduled then return end
-
-    local unitObj = redCtldResolveCarrierUnit(entry, true)
-    if not (unitObj and unitObj.isExist and unitObj:isExist()) then return end
-    if Utils and Utils.isInAir and Utils.isInAir(unitObj) then return end
-    if Utils and Utils.isInZone and not Utils.isInZone(unitObj, zoneName) then return end
-
-    redZoneSupplyLandingOnce.pending = {
-        unit = unitObj,
-        playerName = entry.playerName,
-    }
-    redZoneSupplyLandingOnce.scheduled = true
-
-    SCHEDULER:New(nil, function()
-        local pending = redZoneSupplyLandingOnce.pending
-        redZoneSupplyLandingOnce.pending = nil
-        redZoneSupplyLandingOnce.scheduled = false
-        if not pending then return end
-
-        local unitCap = pending.unit
-        if not (unitCap and unitCap.isExist and unitCap:isExist()) then return end
-        if Utils and Utils.isInAir and Utils.isInAir(unitCap) then return end
-
-        world.onEvent({
-            id = world.event.S_EVENT_LAND,
-            time = timer.getAbsTime(),
-            initiator = unitCap,
-            initiatorPilotName = pending.playerName,
-            initiator_unit_type = unitCap:getTypeName(),
-            initiator_coalition = coalition.side.RED,
-            skipRewardMsg = true,
-        })
-    end, {}, redZoneSupplyLandingOnce.delay, 0)
+local function redCtldSimulateLandingForEntryIfOnGround(entry, zoneName, deliveryZone)
+    Foothold_ctld.QueueZoneSupplyLanding(redZoneSupplyLandingOnce, redCtldResolveCarrierUnit(entry, true), entry.playerName, zoneName, deliveryZone)
+    Foothold_ctld.FirePendingZoneSupplyLandings(redZoneSupplyLandingOnce, coalition.side.RED)
 end
 
 local function redCtldFinalizeDelivery(key, entry, zoneObj, actionKey, statLabel, reward, actionArgs)
@@ -1452,11 +1421,6 @@ function completePendingRedCtldSupply(zoneObj, payload, succeeded)
     local text = redCtldFormatForEntry(entry, "CTLD_ZONE_SUPPLIES_DELIVERED", actionText, zoneObj.zone)
     redCtldSendToEntry(entry, text, 15)
     redCtldRewardPlayer(entry, joinedCapture and "Zone supply delivery" or "Zone capture", joinedCapture and 150 or ZONE_SUPPLY_CAPTURE_REWARD)
-    if pvpEnabled then
-        addCTLDZonesForRedControlled(zoneObj.zone, zoneObj)
-    else
-        addCTLDZonesForRedControlled(zoneObj.zone)
-    end
 end
 
 bc:registerPendingCaptureHandler("red_ctld_capture_delivery", completePendingRedCtldSupply)
@@ -1613,6 +1577,10 @@ end
 function Foothold_redCtld:OnAfterGetCrates(From, Event, To, GroupObj, Unit, Cargo)
     local cargoItems = redCtldExtractCargoItems(Cargo)
     if #cargoItems == 0 then return end
+    if cargoItems[1]:GetName() == "Airbase capture" then
+        Foothold_ctld.RegisterAirbaseCaptureKit(self, cargoItems)
+        return
+    end
 
     local pickupZone = redCtldResolveZoneNameFromMooseObject(Unit)
     local groupName = GroupObj and GroupObj.GetName and GroupObj:GetName() or nil
@@ -1658,6 +1626,10 @@ function Foothold_redCtld:OnAfterCratesPickedUp(From, Event, To, GroupObj, Unit,
     local loaded = pvpEnabled and self.Loaded_Cargo[unitName] or nil
     if loaded and loaded.Cargo ~= Cargo then loaded = nil end
     for _, cargoItem in ipairs(cargoItems) do
+      local captureEntry = cargoItem._airbaseCaptureEntry
+      if captureEntry then
+        Foothold_ctld.PickUpAirbaseCaptureCrate(self, cargoItem, Unit, captureEntry, carrierUnitObject or false)
+      else
       if pvpEnabled and loaded then
         local entry = Foothold_ctld.C130AutoBuildCrates[cargoItem]
         local set = entry and Foothold_ctld.C130AutoBuildSets[entry.setId] or nil
@@ -1689,6 +1661,7 @@ function Foothold_redCtld:OnAfterCratesPickedUp(From, Event, To, GroupObj, Unit,
             redCtldSendLocalized(entry, "CTLD_CRATE_LOADED_GROUND_CREW", 10, tostring(entry.cargoName or key))
             entry._gcLoadedMsg = true
         end
+      end
     end
 end
 
@@ -1709,6 +1682,7 @@ if pvpEnabled then
 end
 function Foothold_redCtld:_GetCrates(Group, Unit, Cargo, number, drop, pack, quiet, suppressGetEvent)
     if not drop and not pack then
+        if Cargo.Name == "Airbase capture" and Unit:GetTypeName() ~= "C-130J-30" then return false end
         if Cargo.Name == "Pantsir S1" or (Cargo.Name == "Tor M2"
           and (not pvpEnabled or Era ~= "Modern")) then
           return false
@@ -1727,7 +1701,7 @@ function Foothold_redCtld:_GetCrates(Group, Unit, Cargo, number, drop, pack, qui
     local request, previousRequest
     if pvpEnabled and not drop and not pack then
       local inLoad, pickupZone = self:IsUnitInZone(Unit, CTLD.CargoZoneType.LOAD)
-      local record = inLoad and bc.dynamicFarpsByName and bc.dynamicFarpsByName[pickupZone] or nil
+      local record = inLoad and Foothold_ctld.GetFarpCargoRecord(pickupZone) or nil
       local native
       if record then
         if record.side ~= self.coalition or record.side ~= Unit:GetCoalition() then return false end
@@ -1987,12 +1961,12 @@ local function redCtldProcessZoneSupply(key, entry, now)
 
     if entry.noZoneNextCheckAt and now < entry.noZoneNextCheckAt then return end
     local zoneName = redCtldResolveZoneNameFromVec3(vec3)
-    local farpWarehouseStorage
+    local farpWarehouseStorage, warehouseZone
     if pvpEnabled and not zoneName and (entry.deliveryType ~= "warehouse"
         or (WarehouseLogistics == true and cargo and cargo._warehouseDebitItems and not cargo._warehouseSettlementStatus
             and cargo._warehouseSourceSide == Foothold_redCtld.coalition)) then
-        local inLoad, farpName = Foothold_redCtld:IsUnitInZone(staticObj, CTLD.CargoZoneType.LOAD)
-        local farp = inLoad and bc.dynamicFarpsByName and bc.dynamicFarpsByName[farpName]
+        local inLoad, farpName, farpZone = Foothold_redCtld:IsUnitInZone(staticObj, CTLD.CargoZoneType.LOAD)
+        local farp = inLoad and Foothold_ctld.GetFarpCargoRecord(farpName)
         if farp then
           if entry.deliveryType == "warehouse" then
             if farp.side == Foothold_redCtld.coalition
@@ -2001,9 +1975,9 @@ local function redCtldProcessZoneSupply(key, entry, now)
                         and cargo._warehouseSourceNativeId == farp.nativeId)) then
                 local native = bc:getDynamicFarpAirbase(farp)
                 if native then
-                    local storage = STORAGE:FindByName(farpName)
-                    if storage and storage.airbase == native and storage.warehouse then
-                        farpWarehouseStorage, zoneName = storage, farpName
+                    local storage = Foothold_ctld.GetFarpCargoStorage(farp, native)
+                    if storage then
+                        farpWarehouseStorage, zoneName, warehouseZone = storage, farpName, farpZone
                     end
                 end
             end
@@ -2016,10 +1990,7 @@ local function redCtldProcessZoneSupply(key, entry, now)
                         ctldLocalizedCargoLabel(L10N, "Zone supplies"), farpName)
                 end
             elseif entry.pickupZone ~= farpName then
-                local stock, record, native = Foothold_ctld:GetFarpSupplyStock(farpName, coalition.side.RED)
-                if record then
-                    accepted = Foothold_ctld:AddFarpSupplyStock(farpName, 1, coalition.side.RED, record, native) ~= nil
-                end
+                accepted = Foothold_ctld:AddFarpSupplyStock(farpName, 1, coalition.side.RED, farp) ~= nil
                 if accepted then
                     Foothold_ctld:_recordCareerSupply(entry, bc.CAREER_STAT.FarpSupplyUnits, false)
                     local playerName = redCtldResolvePlayer(entry)
@@ -2028,7 +1999,7 @@ local function redCtldProcessZoneSupply(key, entry, now)
                             ctldLocalizedCargoLabel(L10N, entry.cargoName or "Zone supplies"), farpName, tostring(playerName)), 15)
                         redCtldRewardPlayer(entry, "Zone supply delivery", 150)
                     end
-                    redCtldSimulateLandingForEntryIfOnGround(entry, farpName)
+                    redCtldSimulateLandingForEntryIfOnGround(entry, farpName, farpZone)
                 end
             end
             if accepted then
@@ -2110,7 +2081,7 @@ local function redCtldProcessZoneSupply(key, entry, now)
                 local reward = meta.reward or ((meta.categories and #meta.categories > 1) and 100 or 50)
                 redCtldRewardPlayer(entry, "Warehouse delivery", reward)
             end
-            redCtldSimulateLandingForEntryIfOnGround(entry, zoneName)
+            redCtldSimulateLandingForEntryIfOnGround(entry, zoneName, warehouseZone)
         end
         redCtldDestroyStatic(staticObj)
         redCtldRemoveTrackedSupply(key)
@@ -2236,7 +2207,7 @@ end
 
 function addCTLDZonesForRedControlled(zoneName, knownZone)
     local function applyZone(zName, knownZone)
-        local zoneObj = (GlobalSettings.pvpEnabled == true and knownZone) or bc:getZoneByName(zName)
+        local zoneObj = knownZone or bc:getZoneByName(zName)
         if not zoneObj or not redCtldZoneEligible(zName) then return end
 
         if not zoneObj.active then
@@ -2252,11 +2223,7 @@ function addCTLDZonesForRedControlled(zoneName, knownZone)
     end
 
     if zoneName then
-        if GlobalSettings.pvpEnabled == true then
-            applyZone(zoneName, knownZone)
-        else
-            applyZone(zoneName)
-        end
+        applyZone(zoneName, knownZone)
     else
         for _, zoneObj in ipairs(bc:getZones()) do
             if GlobalSettings.pvpEnabled == true then

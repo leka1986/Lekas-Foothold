@@ -3807,17 +3807,16 @@ if GlobalSettings.pvpEnabled == true then
         refreshTagsByCoalition = {[1]={'friendly_targets','enemy_targets'},[2]={'enemy_targets','friendly_targets'}},
         includeSuspended = false,
         sortPolicy = 'enemy_frontline',
+        strategicOriginRows = true,
         extraPredicate = function(zoneObj)
             local ownerSide = 3-zoneObj.side
             local cfg = StrategicBomber.GetConfig(ownerSide)
             if not StrategicBomber.BlueTargetAllowed(zoneObj, cfg or false, ownerSide) then return false end
-            for _, originZone in ipairs(bc:getZones()) do
-                if StrategicBomber.BlueOriginAllowed(originZone, zoneObj, cfg or false, ownerSide) then return true end
-            end
-            return false
+            local origins = StrategicBomber.GetBlueOriginCandidates(zoneObj, ownerSide, cfg or false)
+            return #origins > 0, origins
         end,
-        zoneMenuBuilder = function(bcRef, parentMenu, label, zoneObj, groupId, groupObj, itemInfo, track, rememberHandle, ownerSide)
-            return StrategicBomber.BuildBlueShopMenu(bcRef, parentMenu, label, zoneObj, groupId, groupObj, itemInfo, track, rememberHandle, ownerSide)
+        zoneMenuBuilder = function(bcRef, parentMenu, label, zoneObj, groupId, groupObj, itemInfo, track, rememberHandle, ownerSide, origins, knownT)
+            return StrategicBomber.BuildBlueShopMenu(bcRef, parentMenu, label, zoneObj, groupId, groupObj, itemInfo, track, rememberHandle, ownerSide, origins, knownT)
         end,
         emptyLabel = LTGet("STRATEGIC_BOMBER_NO_VALID_TARGETS"),
     }
@@ -3865,17 +3864,14 @@ bc.shopItems['strategicbomber'].groupZoneSelector = {
 	targetzoneside = 1,
 	includeSuspended = false,
 	sortPolicy = 'enemy_frontline',
+	strategicOriginRows = true,
 	extraPredicate = function(zoneObj)
 		if not StrategicBomber.BlueTargetAllowed(zoneObj) then return false end
-		for _, originZone in ipairs(bc:getZones()) do
-			if StrategicBomber.BlueOriginAllowed(originZone, zoneObj) then
-				return true
-			end
-		end
-		return false
+		local origins = StrategicBomber.GetBlueOriginCandidates(zoneObj)
+		return #origins > 0, origins
 	end,
-	zoneMenuBuilder = function(bcRef, parentMenu, label, zoneObj, groupId, groupObj, itemInfo, track, rememberHandle)
-		return StrategicBomber.BuildBlueShopMenu(bcRef, parentMenu, label, zoneObj, groupId, groupObj, itemInfo, track, rememberHandle)
+	zoneMenuBuilder = function(bcRef, parentMenu, label, zoneObj, groupId, groupObj, itemInfo, track, rememberHandle, ownerSide, origins, knownT)
+		return StrategicBomber.BuildBlueShopMenu(bcRef, parentMenu, label, zoneObj, groupId, groupObj, itemInfo, track, rememberHandle, ownerSide, origins, knownT)
 	end,
 	emptyLabel = LTGet("STRATEGIC_BOMBER_NO_VALID_TARGETS"),
 }
@@ -3980,7 +3976,40 @@ bc.shopItems['supplies2'].groupZoneSelector = {
     extraPredicate = function(zoneObj)
         return zoneObj.active and zoneObj.side == 2 and not zoneObj.suspended and zoneObj._needsSupplyForMenu == true
     end,
-    zoneMenuBuilder = function(bcRef, parentMenu, label, zoneObj, groupId, groupObj, itemInfo, track, rememberHandle, knownOwnerSide)
+    resupplyFarpOption = function(bcRef, zoneObj, knownOwnerSide, _, farpOwnership)
+        local ownerSide = (GlobalSettings.pvpEnabled == true and knownOwnerSide) or 2
+        if not AllowScriptedSupplies and not isCarrierZoneName(zoneObj.zone) then
+            local farps = bcRef.dynamicFarpsBySide and bcRef.dynamicFarpsBySide[ownerSide] or nil
+            if not farps or #farps == 0 then return false, farpOwnership end
+            local bestCommander
+            if GlobalSettings.pvpEnabled == true then
+                bestCommander = select(1, findNearestAvailableSupplyCommander(zoneObj, { ownerSide = ownerSide }))
+            else
+                bestCommander = select(1, findNearestAvailableSupplyCommander(zoneObj))
+            end
+            local canUseFarp = bestCommander and (bestCommander.type == 'surface' or bestCommander.unitCategory == Unit.Category.HELICOPTER)
+            if GlobalSettings.pvpEnabled ~= true then
+                return bcRef:_previewPveShopSupplyFarp(zoneObj, farps, bestCommander, canUseFarp, farpOwnership)
+            end
+            local hasFriendlyDynamicFarp = false
+            local hasNearbyFriendlyDynamicFarp = false
+            for i = 1, #farps do
+                local farpAb = AIRBASE:FindByName(farps[i].name)
+                if farpAb and farpAb:GetCoalition() == ownerSide then
+                    hasFriendlyDynamicFarp = true
+                    local distMeters = bcRef:_getDynamicFarpZoneDistance(farps[i], zoneObj.zone)
+                    if distMeters and distMeters <= (30 * 1852) then
+                        hasNearbyFriendlyDynamicFarp = true
+                    end
+                end
+            end
+            local hasDynamicShopSupplyFarp = bcRef:_hasDynamicShopSupplyFarpOption(zoneObj, ownerSide)
+            local hasFallbackHeloFarp = (not bestCommander) and hasNearbyFriendlyDynamicFarp and (findNearestAvailableSupplyHeliCommander(zoneObj, ownerSide) ~= nil)
+            return ((canUseFarp and hasFriendlyDynamicFarp) or hasFallbackHeloFarp or hasDynamicShopSupplyFarp) and true or false
+        end
+        return false, farpOwnership
+    end,
+    zoneMenuBuilder = function(bcRef, parentMenu, label, zoneObj, groupId, groupObj, itemInfo, track, rememberHandle, knownOwnerSide, knownFarpOption, knownT)
         local ownerSide = (GlobalSettings.pvpEnabled == true and knownOwnerSide) or 2
         local function remember(handle)
             if rememberHandle then
@@ -3992,55 +4021,22 @@ bc.shopItems['supplies2'].groupZoneSelector = {
             return handle
         end
 
-        if not AllowScriptedSupplies and not isCarrierZoneName(zoneObj.zone) then
-            local bestCommander
-            if GlobalSettings.pvpEnabled == true then
-                bestCommander = select(1, findNearestAvailableSupplyCommander(zoneObj, { ownerSide = ownerSide }))
-            else
-                bestCommander = select(1, findNearestAvailableSupplyCommander(zoneObj))
-            end
-            local canUseFarp = bestCommander and (bestCommander.type == 'surface' or bestCommander.unitCategory == Unit.Category.HELICOPTER)
-            local hasFriendlyDynamicFarp = false
-            local hasNearbyFriendlyDynamicFarp = false
-            local farps = bcRef.dynamicFarpsBySide and bcRef.dynamicFarpsBySide[ownerSide] or nil
-            if farps then
-                for i = 1, #farps do
-                    local farpAb = AIRBASE:FindByName(farps[i].name)
-                    if farpAb and farpAb:GetCoalition() == ownerSide then
-                        hasFriendlyDynamicFarp = true
-                        local distMeters = bcRef:_getDynamicFarpZoneDistance(farps[i], zoneObj.zone)
-                        if distMeters and distMeters <= (30 * 1852) then
-                            hasNearbyFriendlyDynamicFarp = true
-                        end
-                    end
-                end
-            end
-            local hasDynamicShopSupplyFarp
-            if GlobalSettings.pvpEnabled == true then
-                hasDynamicShopSupplyFarp = bcRef:_hasDynamicShopSupplyFarpOption(zoneObj, ownerSide)
-            else
-                hasDynamicShopSupplyFarp = bcRef:_hasDynamicShopSupplyFarpOption(zoneObj)
-            end
-            local hasFallbackHeloFarp
-            if GlobalSettings.pvpEnabled == true then
-                hasFallbackHeloFarp = (not bestCommander) and hasNearbyFriendlyDynamicFarp and (findNearestAvailableSupplyHeliCommander(zoneObj, ownerSide) ~= nil)
-            else
-                hasFallbackHeloFarp = (not bestCommander) and hasNearbyFriendlyDynamicFarp and (findNearestAvailableSupplyHeliCommander(zoneObj) ~= nil)
-            end
-            if (canUseFarp and hasFriendlyDynamicFarp) or hasFallbackHeloFarp or hasDynamicShopSupplyFarp then
-				local T = L10N:ForGroup(groupId)
-                local zoneMenu = remember(missionCommands.addSubMenuForGroup(groupId, label, parentMenu))
-                remember(missionCommands.addCommandForGroup(groupId, T:Get("SYRIA_SHOP_DEPLOY_FROM_FARP"), zoneMenu, function() end))
-                remember(missionCommands.addCommandForGroup(groupId, T:Get("COMMON_YES"), zoneMenu, bcRef.buyShopItem, bcRef, ownerSide, itemInfo.id, {
-                    zone = zoneObj,
-                    allowFarp = true,
-                }, groupId, groupObj))
-                remember(missionCommands.addCommandForGroup(groupId, T:Get("COMMON_NO"), zoneMenu, bcRef.buyShopItem, bcRef, ownerSide, itemInfo.id, {
-                    zone = zoneObj,
-                    allowFarp = false,
-                }, groupId, groupObj))
-                return
-            end
+        if knownFarpOption == nil then
+            knownFarpOption = bcRef.shopItems[itemInfo.id].groupZoneSelector.resupplyFarpOption(bcRef, zoneObj, knownOwnerSide)
+        end
+        if knownFarpOption then
+            local T = knownT or L10N:ForGroup(groupId)
+            local zoneMenu = remember(missionCommands.addSubMenuForGroup(groupId, label, parentMenu))
+            remember(missionCommands.addCommandForGroup(groupId, T:Get("SYRIA_SHOP_DEPLOY_FROM_FARP"), zoneMenu, function() end))
+            remember(missionCommands.addCommandForGroup(groupId, T:Get("COMMON_YES"), zoneMenu, bcRef.buyShopItem, bcRef, ownerSide, itemInfo.id, {
+                zone = zoneObj,
+                allowFarp = true,
+            }, groupId, groupObj))
+            remember(missionCommands.addCommandForGroup(groupId, T:Get("COMMON_NO"), zoneMenu, bcRef.buyShopItem, bcRef, ownerSide, itemInfo.id, {
+                zone = zoneObj,
+                allowFarp = false,
+            }, groupId, groupObj))
+            return
         end
 
         remember(missionCommands.addCommandForGroup(groupId, label, parentMenu, bcRef.buyShopItem, bcRef, ownerSide, itemInfo.id, {
@@ -4113,6 +4109,7 @@ function(sender, params)
 	end
 end)
 bc.shopItems['armor'].groupZoneSelector = {
+	candidateOrderGroup = 'land_deployment',
 	targetzoneside = 2,
 	includeSuspended = false,
 	sortPolicy = 'friendly_frontline',
@@ -4139,6 +4136,7 @@ function(sender, params)
 	end
 end)
 bc.shopItems['artillery'].groupZoneSelector = {
+	candidateOrderGroup = 'land_deployment',
 	targetzoneside = 2,
 	includeSuspended = false,
 	sortPolicy = 'friendly_frontline',
@@ -4165,6 +4163,7 @@ function(sender, params)
 	end
 end)
 bc.shopItems['recon'].groupZoneSelector = {
+	candidateOrderGroup = 'land_deployment',
 	targetzoneside = 2,
 	includeSuspended = false,
 	sortPolicy = 'friendly_frontline',
@@ -4191,6 +4190,7 @@ function(sender, params)
 	end
 end)
 bc.shopItems['airdef'].groupZoneSelector = {
+	candidateOrderGroup = 'land_deployment',
 	targetzoneside = 2,
 	includeSuspended = false,
 	sortPolicy = 'friendly_frontline',
@@ -4216,6 +4216,7 @@ function(sender, params)
 	end
 end)
 bc.shopItems['calav'].groupZoneSelector = {
+	candidateOrderGroup = 'land_deployment',
 	targetzoneside = 2,
 	includeSuspended = false,
 	sortPolicy = 'friendly_frontline',
@@ -4241,6 +4242,7 @@ function(sender, params)
 	end
 end)
 bc.shopItems['camgs'].groupZoneSelector = {
+	candidateOrderGroup = 'land_deployment',
 	targetzoneside = 2,
 	includeSuspended = false,
 	sortPolicy = 'friendly_frontline',
@@ -4266,6 +4268,7 @@ function(sender, params)
 	end
 end)
 bc.shopItems['cadragoon'].groupZoneSelector = {
+	candidateOrderGroup = 'land_deployment',
 	targetzoneside = 2,
 	includeSuspended = false,
 	sortPolicy = 'friendly_frontline',
@@ -4300,21 +4303,25 @@ bc:registerShopItem('jtac',Era == 'Vietnam' and 'F-4E JTAC' or LTGet("SYRIA_SHOP
 	return LTGet("SYRIA_SHOP_CHOOSE_TARGET_ZONE")
 end,function(sender,params)
 	if params.zone and params.zone.side == 1 and not params.zone.suspended then
+		local dr
+		if bc.pveKillableJtac then dr = JTAC.selectPveShopDrone(jtacDrones) end
 		for _,v in ipairs(jtacQueue) do
 			if v.tgtzone and v.tgtzone.zone == params.zone.zone then
 				return LTFormat("SYRIA_SHOP_JTAC_ALREADY_ACTIVE", params.zone.zone)
 			end
 		end
-		if #jtacQueue == 2 then
-			local old = table.remove(jtacQueue,1)
-			local gr  = Group.getByName(old.name)
-			if gr then gr:destroy() end
+		if not bc.pveKillableJtac then
+			if #jtacQueue == 2 then
+				local old = table.remove(jtacQueue,1)
+				local gr  = Group.getByName(old.name)
+				if gr then gr:destroy() end
+			end
+			dr = jtacDrones[1]
+			for i,v in ipairs(jtacDrones) do
+				if not Utils.isGroupActive(Group.getByName(v.name)) then dr = v break end
+			end
 		end
-		local dr = jtacDrones[1]
-		for i,v in ipairs(jtacDrones) do
-			if not Utils.isGroupActive(Group.getByName(v.name)) then dr = v break end
-		end
-		dr:deployAtZone(params.zone)
+		if dr:deployAtZone(params.zone) == false then return false end
 		dr:showMenu()
 		table.insert(jtacQueue,dr)
 		if Era == 'Vietnam' then
@@ -4386,8 +4393,8 @@ function(sender, params, ownerSide)
 		return true
 	end
     if params.zone and params.zone.side == 1 and not params.zone.suspended then
-        droneAM:deployAtZone(params.zone)
-        jtacZones[params.zone.zone] = {drone = droneAM.name}
+        if droneAM:deployAtZone(params.zone) == false then return false end
+        if not bc.pveKillableJtac then jtacZones[params.zone.zone] = {drone = droneAM.name} end
 		if Era == 'Vietnam' then
 			trigger.action.outTextForCoalition(2, formatVietnamJtac("SYRIA_SHOP_JTAC_TOMCAT_AM", params.zone.zone), 30)
 		elseif ColdWarTechEra then
@@ -4429,9 +4436,9 @@ if Era == 'Vietnam' then
 	Group.getByName('JTAC9linefmVietnam'):destroy()
 	droneFM = JTAC9linefmr:new({name = 'JTAC9linefmVietnam'})
 elseif ColdWarTechEra then
-droneFM = JTAC9line:new({name = 'JTAC9linefmColdwar'})
+droneFM = JTAC9linefmr:new({name = 'JTAC9linefmColdwar'})
 else
-droneFM = JTAC9line:new({name = 'JTAC9linefm'})
+droneFM = JTAC9linefmr:new({name = 'JTAC9linefm'})
 end
 end
 bc:registerShopItem('9linefm', LTGet("SYRIA_SHOP_ITEM_JTAC_9LINE_FM"), ShopPrices["9linefm"], function(sender)
@@ -4449,8 +4456,8 @@ function(sender, params, ownerSide)
 		return true
 	end
     if params.zone and params.zone.side == 1 and not params.zone.suspended then
-        droneFM:deployAtZone(params.zone)
-        jtacZones[params.zone.zone] = {drone = droneFM.name}
+        if droneFM:deployAtZone(params.zone) == false then return false end
+        if not bc.pveKillableJtac then jtacZones[params.zone.zone] = {drone = droneFM.name} end
 
 		if Era == 'Vietnam' then
 			trigger.action.outTextForCoalition(2, formatVietnamJtac("SYRIA_SHOP_JTAC_TOMCAT_FM", params.zone.zone), 30)
@@ -4475,6 +4482,7 @@ bc.shopItems['9linefm'].groupZoneSelector = {
   -------------------------- END 9 line jtac FM END ----------------------------------
 
 function CheckJtacStatus(knownObserver, knownNative)
+	if bc.pveKillableJtac then return JTAC9line.checkPveAssignments() end
 	if GlobalSettings.pvpEnabled == true then
 		local found = false
 		for zoneName, info in pairs(jtacZones) do
@@ -4725,7 +4733,38 @@ bc.shopItems['capture'].groupZoneSelector = {
 	extraPredicate = function(zoneObj)
 		return zoneObj.active and (not zoneObj.NeutralAtStart or zoneObj.firstCaptureByRed)
 	end,
-	zoneMenuBuilder = function(bcRef, parentMenu, label, zoneObj, groupId, groupObj, itemInfo, track, rememberHandle, knownOwnerSide)
+	captureFarpOption = function(bcRef, zoneObj, knownOwnerSide, itemId, farpOwnership)
+		local ownerSide = (GlobalSettings.pvpEnabled == true and knownOwnerSide) or 2
+		local farps = bcRef.dynamicFarpsBySide and bcRef.dynamicFarpsBySide[ownerSide] or nil
+		if not farps or #farps == 0 then return false, farpOwnership end
+		local advanceCaptureMenu = itemId == 'advancecapture'
+		local bestCommander
+		if GlobalSettings.pvpEnabled == true then
+			bestCommander = select(1, findNearestAvailableSupplyCommander(zoneObj, { heloOnly = advanceCaptureMenu, ownerSide = ownerSide }))
+		else
+			bestCommander = select(1, findNearestAvailableSupplyCommander(zoneObj, advanceCaptureMenu and { heloOnly = true } or nil))
+		end
+		local canUseFarp = bestCommander and ((not advanceCaptureMenu and bestCommander.type == 'surface') or bestCommander.unitCategory == Unit.Category.HELICOPTER)
+		if GlobalSettings.pvpEnabled ~= true then
+			return bcRef:_previewPveShopSupplyFarp(zoneObj, farps, bestCommander, canUseFarp, farpOwnership)
+		end
+		local hasFriendlyDynamicFarp = false
+		local hasNearbyFriendlyDynamicFarp = false
+		for i = 1, #farps do
+			local farpAb = AIRBASE:FindByName(farps[i].name)
+			if farpAb and farpAb:GetCoalition() == ownerSide then
+				hasFriendlyDynamicFarp = true
+				local distMeters = bcRef:_getDynamicFarpZoneDistance(farps[i], zoneObj.zone)
+				if distMeters and distMeters <= (30 * 1852) then
+					hasNearbyFriendlyDynamicFarp = true
+				end
+			end
+		end
+		local hasDynamicShopSupplyFarp = bcRef:_hasDynamicShopSupplyFarpOption(zoneObj, ownerSide)
+		local hasFallbackHeloFarp = (not bestCommander) and hasNearbyFriendlyDynamicFarp and (findNearestAvailableSupplyHeliCommander(zoneObj, ownerSide) ~= nil)
+		return ((canUseFarp and hasFriendlyDynamicFarp) or hasFallbackHeloFarp or hasDynamicShopSupplyFarp) and true or false
+	end,
+	zoneMenuBuilder = function(bcRef, parentMenu, label, zoneObj, groupId, groupObj, itemInfo, track, rememberHandle, knownOwnerSide, knownFarpOption, knownT)
 		local ownerSide = (GlobalSettings.pvpEnabled == true and knownOwnerSide) or 2
 		local function remember(handle)
 			if rememberHandle then
@@ -4737,43 +4776,11 @@ bc.shopItems['capture'].groupZoneSelector = {
 			return handle
 		end
 
-		local advanceCaptureMenu = itemInfo and itemInfo.id == 'advancecapture'
-		local bestCommander
-		if GlobalSettings.pvpEnabled == true then
-			bestCommander = select(1, findNearestAvailableSupplyCommander(zoneObj, { heloOnly = advanceCaptureMenu, ownerSide = ownerSide }))
-		else
-			bestCommander = select(1, findNearestAvailableSupplyCommander(zoneObj, advanceCaptureMenu and { heloOnly = true } or nil))
+		if knownFarpOption == nil then
+			knownFarpOption = bcRef.shopItems[itemInfo.id].groupZoneSelector.captureFarpOption(bcRef, zoneObj, knownOwnerSide, itemInfo.id)
 		end
-		local canUseFarp = bestCommander and ((not advanceCaptureMenu and bestCommander.type == 'surface') or bestCommander.unitCategory == Unit.Category.HELICOPTER)
-		local hasFriendlyDynamicFarp = false
-		local hasNearbyFriendlyDynamicFarp = false
-		local farps = bcRef.dynamicFarpsBySide and bcRef.dynamicFarpsBySide[ownerSide] or nil
-		if farps then
-			for i = 1, #farps do
-				local farpAb = AIRBASE:FindByName(farps[i].name)
-				if farpAb and farpAb:GetCoalition() == ownerSide then
-					hasFriendlyDynamicFarp = true
-					local distMeters = bcRef:_getDynamicFarpZoneDistance(farps[i], zoneObj.zone)
-					if distMeters and distMeters <= (30 * 1852) then
-						hasNearbyFriendlyDynamicFarp = true
-					end
-				end
-			end
-		end
-		local hasDynamicShopSupplyFarp
-		if GlobalSettings.pvpEnabled == true then
-			hasDynamicShopSupplyFarp = bcRef:_hasDynamicShopSupplyFarpOption(zoneObj, ownerSide)
-		else
-			hasDynamicShopSupplyFarp = bcRef:_hasDynamicShopSupplyFarpOption(zoneObj)
-		end
-		local hasFallbackHeloFarp
-		if GlobalSettings.pvpEnabled == true then
-			hasFallbackHeloFarp = (not bestCommander) and hasNearbyFriendlyDynamicFarp and (findNearestAvailableSupplyHeliCommander(zoneObj, ownerSide) ~= nil)
-		else
-			hasFallbackHeloFarp = (not bestCommander) and hasNearbyFriendlyDynamicFarp and (findNearestAvailableSupplyHeliCommander(zoneObj) ~= nil)
-		end
-		if (canUseFarp and hasFriendlyDynamicFarp) or hasFallbackHeloFarp or hasDynamicShopSupplyFarp then
-			local T = L10N:ForGroup(groupId)
+		if knownFarpOption then
+			local T = knownT or L10N:ForGroup(groupId)
 			local zoneMenu = remember(missionCommands.addSubMenuForGroup(groupId, label, parentMenu))
 			remember(missionCommands.addCommandForGroup(groupId, T:Get("SYRIA_SHOP_DEPLOY_FROM_FARP"), zoneMenu, function() end))
 			remember(missionCommands.addCommandForGroup(groupId, T:Get("COMMON_YES"), zoneMenu, bcRef.buyShopItem, bcRef, ownerSide, itemInfo.id, {
@@ -4816,6 +4823,7 @@ bc.shopItems['advancecapture'].groupZoneSelector = {
 	extraPredicate = function(zoneObj)
 		return zoneObj:canAdvanceCapture()
 	end,
+	captureFarpOption = bc.shopItems['capture'].groupZoneSelector.captureFarpOption,
 	zoneMenuBuilder = bc.shopItems['capture'].groupZoneSelector.zoneMenuBuilder,
 	sortPolicy = 'enemy_frontline',
 	emptyLabel = LTGet("SYRIA_SHOP_NO_ELIGIBLE_ADVANCE_CAPTURE_ZONES"),
@@ -6492,6 +6500,7 @@ local enemyStrikeGroups = BuildEnabledTemplateList(
 local attackGrp = enemyStrikeGroups[1] or 'evt-attack'
 local airstrikeAltitudeFt = 20000
 local airstrikePickOptions = {
+	requireSeadTargets = true,
 	minTargetSpawnNm = 80,
 	preferredTargetSpawnNm = 100,
 	minPlayerSpawnNm = 80,
@@ -6505,65 +6514,22 @@ local airstrikePickOptions = {
 Group.getByName('evt-attack'):destroy()
 Group.getByName('evt-attackcw'):destroy()
 Group.getByName(attackGrp):destroy()
-local tacticalAirstrikeEvent = {
-	id='cas',
-	StrikeMission = true,
-	action=function(event)
-		if GlobalSettings.pvpEnabled == true then return end
-		if #enemyStrikeGroups == 0 then return end
-		local director = Director:getForSide(coalition.side.RED)
-		local selection = director:consumeTacticalAirstrikePlan(airstrikePickOptions)
-		if not selection then return end
-		local spawnPoint = selection.spawnCoord:GetVec3()
-		local owner = {side=1, zoneCommander=selection.spawnZone}
-		local acceptedAt = timer.getTime()
-		return mc:launchIdleAttack(event, owner, selection.targetZone, function()
-			if GlobalSettings.pvpEnabled == true then return false end
-			if timer.getTime() ~= acceptedAt then
-				local source = selection.spawnZone
-				if not director.ready or not director.config.enabled
-					or director:_tacticalAirstrikeOperationSignature() ~= selection.operationSignature
-					or source.side ~= 1 or not source.active or source.isHidden
-					or (source.suspended and airstrikePickOptions.allowSuspendedSpawn ~= true)
-					or selection.airbase:GetCoalition() ~= 1 then return false end
-				local nearestPlayer = DynamicBomber.NearestPlayerDistanceNm(selection.spawnCoord, airstrikePickOptions.avoidPlayerCoalition)
-				if nearestPlayer and nearestPlayer < (airstrikePickOptions.minPlayerSpawnNm or 80) then return false end
-			end
+local tacticalAirstrikeEvent = evc:addTacticalAirstrikeEvent(redDirector, mc, {
+	pickOptions = airstrikePickOptions,
+	groups = enemyStrikeGroups,
+	cooldown = airstrike_COOLDOWN,
+	pveOnly = true,
+	currentGroupName = function() return attackGrp end,
+	spawnGroup = function(spawnPoint, heading)
 		attackGrp = enemyStrikeGroups[math.random(1, #enemyStrikeGroups)]
-		local spawned = Respawn.SpawnAtPoint(
-			attackGrp,
-			spawnPoint,
-			selection.heading,
-			5,
-			airstrikeAltitudeFt,
-			nil,
-			true
-		)
-		if not spawned then return false end
-		director:commitTacticalAirstrikeLaunch(selection, airstrike_COOLDOWN)
-		RegisterGroupTarget(attackGrp,250,L10N:Get("SYRIA_MISSION_INTERCEPT_AIRSTRIKE_TITLE"),'cas')
-		timer.scheduleFunction(function(param)
-			local group = Group.getByName(param.groupName)
-			if group and group:getID() == param.groupId then
-				bc:_engageResolvedZone(param.targetZone, group)
-			end
-		end, {targetZone=selection.targetZone, groupName=attackGrp, groupId=spawned:getID()}, timer.getTime()+3)
-		return true
-		end, {spawnPoint, selection.targetZone._cz.point})
+		local spawned = Respawn.SpawnAtPoint(attackGrp, spawnPoint, heading, 5, airstrikeAltitudeFt, nil, true)
+		return spawned, attackGrp
 	end,
-	canExecute = function(event)
-		if GlobalSettings.pvpEnabled == true then return false end
-		if event._idleAttackPendingLaunch then return false end
-		if Era == 'Vietnam' then return false end
-		if #enemyStrikeGroups == 0 then return false end
-		if ActiveMission['cas'] then return false end
-		local gr = Group.getByName(attackGrp)
-		if gr then return false end
-		return Director:getForSide(coalition.side.RED)
-			:getTacticalAirstrikePlan(airstrikePickOptions) ~= nil
-	end
-}
-evc:addEvent(tacticalAirstrikeEvent)
+	registerTarget = function(groupName)
+		RegisterGroupTarget(groupName,250,L10N:Get("SYRIA_MISSION_INTERCEPT_AIRSTRIKE_TITLE"),'cas')
+	end,
+})
+
 mc:trackMission({
 	title = LTGet("SYRIA_MISSION_INTERCEPT_AIRSTRIKE_TITLE"),
 	idleAttackEvent = tacticalAirstrikeEvent,

@@ -214,22 +214,25 @@ RedReactiveDifficulty   = "medium" -- RED reactive counterpressure difficulty.
 -- ============================================================================
 -- Ground Units
 -- ============================================================================
--- Sets the maximum number of Red ground groups per zone in a fresh Normandy campaign.
+-- Performance — Set a lower cap on Red ground groups per zone for a fresh Normandy campaign.
+-- Each group can contain several units. Restarting with an existing save keeps its garrisons.
 -- Choose 3 to 6. Each zone still rolls within its own range, so some get fewer groups.
 -- @gui label="Ground Units Max Groups at Each Zone" validValues="3=3 | 4=4 | 5=5 | 6=6"
 MaxRedGroundGroupsPerZone = 6
 
--- Limits the randomized Blue garrison total per zone when new PvE garrisons are generated.
+-- Performance — Set a lower cap on ground groups in newly generated Blue PvE garrisons.
+-- Each group can contain several units. Restarting with an existing save keeps its garrisons.
 -- Each zone keeps its own range. Raising the limit does not add groups.
 -- Highest totals currently used by map (groups per zone)
 -- Normandy: 4
 -- Selecting 3 caps zones that can generate 4 groups at 3.
--- Existing saved garrisons, fixed defenses, static structures, paid upgrades and PvP are unchanged.
+-- Fixed defenses, static structures and paid upgrades keep their normal rules. This cap applies in PvE only.
 -- @gui label="Blue Ground Units Max Groups at Each Zone" validValues="1=1 | 2=2 | 3=3 | 4=4"
 MaxBlueGroundGroupsPerZone = 4
 
--- If true, disables ground-group patrol movement started by the setup in each zone.
--- Naval roaming and mission-completion checks are unchanged. Applies to PvE and PvP on mission start.
+-- Performance — Turn off routine ground patrols to reduce AI movement in zones.
+-- Set this to true and restart the mission. It applies to existing PvE and PvP campaigns.
+-- Ground groups can still receive other orders. Naval patrols and mission-completion checks continue.
 -- @gui label="Disable ground patrolling groups in zone"
 DisableZonePatrol = false
 

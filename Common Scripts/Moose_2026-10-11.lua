@@ -14383,6 +14383,7 @@ self:UnHandleEvent(EVENTS.Dead)
 self:UnHandleEvent(EVENTS.Crash)
 self:UnHandleEvent(EVENTS.RemoveUnit)
 self:UnHandleEvent(EVENTS.UnitLost)
+self:UnHandleEvent(EVENTS.PlayerLeaveUnit)
 if self.Filter.Zones and self.ZoneTimer and self.ZoneTimer:IsRunning()then
 self.ZoneTimer:Stop()
 end
@@ -14391,22 +14392,26 @@ return self
 end
 function SET_GROUP:_EventOnDeadOrCrash(Event)
 if Event.IniDCSUnit then
-local ObjectName,Object=self:FindInDatabase(Event)
-if ObjectName then
-local size=1
-if Event.IniDCSGroup then
-size=Event.IniDCSGroup:getSize()
-elseif Event.IniDCSGroupName then
-local grp=Group.getByName(Event.IniDCSGroupName)
-if grp then
-size=grp:getSize()
+local ObjectName=self:FindInDatabase(Event)
+if ObjectName and self.Set[ObjectName] then
+local DCSGroup=Event.IniDCSGroup
+local GroupExists=DCSGroup and DCSGroup:isExist()
+if not GroupExists then
+DCSGroup=Group.getByName(ObjectName)
+GroupExists=DCSGroup and DCSGroup:isExist()
 end
-elseif Object:IsAlive()then
-size=Object:CountAliveUnits()
+if GroupExists then
+if Event.id==EVENTS.PlayerLeaveUnit then
+if DCSGroup:getSize()~=1 then return end
+else
+for _,DCSUnit in pairs(DCSGroup:getUnits()or{})do
+if DCSUnit:isExist()and DCSUnit:getName()~=Event.IniDCSUnitName and DCSUnit:getLife()>1 then
+return
 end
-if size==1 then
+end
+end
+end
 self:Remove(ObjectName)
-end
 end
 end
 end
@@ -38304,13 +38309,20 @@ end
 SEAD={
 ClassName="SEAD",
 TargetSkill={
-Average={Evade=30,DelayOn={40,60}},
-Good={Evade=20,DelayOn={30,50}},
-High={Evade=15,DelayOn={20,40}},
-Excellent={Evade=10,DelayOn={10,30}}
+Average={Evade=30,DelayOn={40,60},Margin=3},
+Good={Evade=20,DelayOn={30,50},Margin=6},
+High={Evade=15,DelayOn={20,40},Margin=10},
+Excellent={Evade=10,DelayOn={10,30},Margin=15}
 },
 SEADGroupPrefixes={},
 SuppressedGroups={},
+SuppressionState={},
+WeaponTracks={},
+TrackInterval=0.5,
+StayActive=90,
+FarShot=600,
+GlideRatio=10,
+StaticTargetRadius=3000,
 EngagementRange=75,
 Padding=15,
 CallBack=nil,
@@ -38378,7 +38390,7 @@ self:HandleEvent(EVENTS.Shot,self.HandleEventShot)
 self:SetStartState("Running")
 self:AddTransition("*","ManageEvasion","*")
 self:AddTransition("*","CalculateHitZone","*")
-self:I("*** SEAD - Started Version 0.4.11")
+self:I("*** SEAD - Started Version 0.5.0")
 return self
 end
 function SEAD:UpdateSet(SEADGroupPrefixes)
@@ -38513,13 +38525,22 @@ wph=wph+2*math.pi
 end
 wph=math.deg(wph)
 local wpndata=SEAD.HarmData["AGM_88"]
-if string.find(SEADWeaponName,"154",1)then
+local isglide=false
+if string.find(SEADWeaponName,"154",1,true)then
 wpndata=SEAD.HarmData["AGM_154"]
+isglide=true
+end
+if string.find(SEADWeaponName,"45",1,true)then
+wpndata=SEAD.HarmData["AGM_45"]
 end
 local mveloc=math.floor(wpndata[2]*340.29)
+local Ropt
+if isglide then
+Ropt=math.min(mheight*self.GlideRatio,wpndata[1]*1000)
+else
 local c1=(2*mheight*9.81)/(mveloc^2)
 local c2=(mveloc^2)/9.81
-local Ropt=c2*math.sqrt(c1+1)
+Ropt=c2*math.sqrt(c1+1)
 if height<=5000 then
 Ropt=Ropt*0.72
 elseif height<=7500 then
@@ -38529,12 +38550,13 @@ Ropt=Ropt*0.87
 elseif height<=12500 then
 Ropt=Ropt*0.98
 end
+end
 local WeaponWrapper=WEAPON:New(SEADWeapon)
 for n=1,3 do
 local dist=Ropt-((n-1)*20000)
-local predpos=pos0:Translate(dist,wph)
+local predpos=(dist>0)and pos0:Translate(dist,wph)or nil
 if predpos then
-local targetzone=ZONE_RADIUS:New("Target Zone",predpos:GetVec2(),20000)
+local targetzone=ZONE_RADIUS:New("Target Zone",predpos:GetVec2(),20000,true)
 if self.debug then
 predpos:MarkToAll(string.format("height=%dm | heading=%d | velocity=%ddeg | Ropt=%dm",mheight,wph,mveloc,Ropt),false)
 targetzone:DrawZone(coalition.side.BLUE,{0,0,1},0.2,nil,nil,3,true)
@@ -38549,66 +38571,36 @@ _targetgroup=tgtgrp
 _targetgroupname=tgtgrp:GetName()
 _targetskill=tgtgrp:GetUnit(1):GetSkill()
 self:T("*** Found Target = ".._targetgroupname)
-self:ManageEvasion(_targetskill,_targetgroup,pos0,"AGM_88",SEADGroup,20,WeaponWrapper)
+self:ManageEvasion(_targetskill,_targetgroup,pos0,SEADWeaponName,SEADGroup,20,WeaponWrapper)
 end
 end
 end
 end
 return self
 end
-function SEAD:onafterManageEvasion(From,Event,To,_targetskill,_targetgroup,SEADPlanePos,SEADWeaponName,SEADGroup,timeoffset,Weapon)
-local timeoffset=timeoffset or 0
-if _targetskill=="Random"then
-local Skills={"Average","Good","High","Excellent"}
-_targetskill=Skills[math.random(1,4)]
-end
-if self.TargetSkill[_targetskill]then
-local _evade=math.random(1,100)
-if(_evade>self.TargetSkill[_targetskill].Evade)then
-self:T("*** SEAD - Evading")
-local _targetpos=_targetgroup:GetCoordinate()
-local _distance=self:_GetDistance(SEADPlanePos,_targetpos)
-local hit,data=self:_CheckHarms(SEADWeaponName)
-local wpnspeed=666
-local reach=10
-if hit then
-local wpndata=SEAD.HarmData[data]
-reach=wpndata[1]*1.1
-local mach=wpndata[2]
-wpnspeed=math.floor(mach*340.29)
-if Weapon and Weapon:GetSpeed()>0 then
-wpnspeed=Weapon:GetSpeed()
-self:T(string.format("*** SEAD - Weapon Speed from WEAPON: %f m/s",wpnspeed))
-end
-end
-local _tti=math.floor(_distance/wpnspeed)-timeoffset
-if _distance>0 then
-_distance=math.floor(_distance/1000)
-else
-_distance=0
-end
-self:T(string.format("*** SEAD - target skill %s, distance %dkm, reach %dkm, tti %dsec",_targetskill,_distance,reach,_tti))
-if reach>=_distance then
-self:T("*** SEAD - Shot in Reach")
-local function SuppressionStart(args)
-self:T(string.format("*** SEAD - %s Radar Off & Relocating",args[2]))
-local grp=args[1]
-local name=args[2]
-local attacker=args[3]
+function SEAD:_SuppressionStart(Rec)
+if Rec.started or Rec.stopped then return end
+Rec.started=true
+local grp=Rec.group
+self:T(string.format("*** SEAD - %s Radar Off & Relocating",Rec.name))
+if grp and grp:IsAlive()then
 if self.UseEmissionsOnOff then
 grp:EnableEmission(false)
 end
 grp:OptionAlarmStateGreen()
 grp:RelocateGroundRandomInRadius(20,300,false,false,"Diamond",true)
+end
 if self.UseCallBack then
-local object=self.CallBack
-object:SeadSuppressionStart(grp,name,attacker)
+self.CallBack:SeadSuppressionStart(grp,Rec.name,Rec.attacker)
 end
 end
-local function SuppressionStop(args)
-self:T(string.format("*** SEAD - %s Radar On",args[2]))
-local grp=args[1]
-local name=args[2]
+function SEAD:_SuppressionStop(Rec)
+if Rec.stopped then return end
+Rec.stopped=true
+local grp=Rec.group
+local name=Rec.name
+if Rec.started and grp and grp:IsAlive()then
+self:T(string.format("*** SEAD - %s Radar On",name))
 local ammo=grp:GetProperty("MANTIS_AMMO")
 if not(ammo and ammo.trLost)then
 if self.UseEmissionsOnOff then
@@ -38617,20 +38609,143 @@ end
 grp:OptionAlarmStateRed()
 end
 grp:OptionEngageRange(self.EngagementRange)
+elseif not Rec.started then
+self:T(string.format("*** SEAD - %s Weapon(s) down before the crew reacted",name))
+end
+for _weapon,_ in pairs(Rec.weapons)do
+local track=self.WeaponTracks[_weapon]
+if track then track.groups[name]=nil end
+end
+self.SuppressionState[name]=nil
 self.SuppressedGroups[name]=false
 if self.UseCallBack then
-local object=self.CallBack
-object:SeadSuppressionEnd(grp,name)
+self.CallBack:SeadSuppressionEnd(grp,name)
 end
 end
-local delay=math.random(self.TargetSkill[_targetskill].DelayOn[1],self.TargetSkill[_targetskill].DelayOn[2])
-if delay>_tti then delay=delay/2 end
-if _tti>600 then delay=_tti-90 end
-local SuppressionStartTime=timer.getTime()+delay
-local SuppressionEndTime=timer.getTime()+delay+_tti+self.Padding+delay
+function SEAD:_Watchdog(Rec)
+if self.SuppressionState[Rec.name]~=Rec then return end
+local now=timer.getTime()
+if Rec.startAt and not Rec.started and now>=Rec.startAt then
+self:_SuppressionStart(Rec)
+end
+if now>=Rec.endAt then
+self:T(string.format("*** SEAD - %s Watchdog ends suppression",Rec.name))
+self:_SuppressionStop(Rec)
+return
+end
+local nextcheck=Rec.endAt
+if Rec.startAt and not Rec.started then nextcheck=math.min(nextcheck,Rec.startAt)end
+timer.scheduleFunction(function()self:_Watchdog(Rec)end,nil,math.max(nextcheck,now+1))
+end
+function SEAD:_AddWeapon(Rec,Weapon,Info)
+Rec.weapons[Weapon]=Info
+local track=self.WeaponTracks[Weapon]
+if not track then
+track={groups={}}
+self.WeaponTracks[Weapon]=track
+Weapon:SetTimeStepTrack(self.TrackInterval)
+Weapon:SetFuncTrack(function(wpn)self:_OnWeaponTrack(wpn)end)
+Weapon:SetFuncImpact(function(wpn)self:_OnWeaponImpact(wpn)end)
+Weapon:StartTrack()
+end
+track.groups[Rec.name]=true
+end
+function SEAD:_OnWeaponTrack(Weapon)
+local track=self.WeaponTracks[Weapon]
+if not track then return end
+local now=timer.getTime()
+local wpos=Weapon:GetVec3()
+local speed=Weapon:GetSpeed()or 0
+for name,_ in pairs(track.groups)do
+local rec=self.SuppressionState[name]
+local info=rec and rec.weapons[Weapon]
+if info and not rec.started then
+local tgo=math.huge
+local gpos=rec.group:GetVec3()
+if wpos and gpos then
+tgo=UTILS.VecDist3D(wpos,gpos)/math.max(speed,info.minspeed)
+end
+local reacted=(now-info.t0>=info.delay)and((not info.far)or tgo<=self.StayActive)
+if reacted or tgo<=info.margin then
+self:T(string.format("*** SEAD - %s switch-off, weapon %.0fs out (%s)",name,tgo,reacted and"reaction"or"last moment"))
+self:_SuppressionStart(rec)
+end
+end
+end
+end
+function SEAD:_OnWeaponImpact(Weapon)
+local track=self.WeaponTracks[Weapon]
+self.WeaponTracks[Weapon]=nil
+if not track then return end
+for name,_ in pairs(track.groups)do
+local rec=self.SuppressionState[name]
+if rec then
+rec.weapons[Weapon]=nil
+if next(rec.weapons)==nil then
+self:T(string.format("*** SEAD - %s last weapon down, radar on in %ds",name,self.Padding))
+timer.scheduleFunction(
+function()
+if self.SuppressionState[name]==rec and next(rec.weapons)==nil then
+self:_SuppressionStop(rec)
+end
+end,nil,timer.getTime()+self.Padding)
+end
+end
+end
+end
+function SEAD:onafterManageEvasion(From,Event,To,_targetskill,_targetgroup,SEADPlanePos,SEADWeaponName,SEADGroup,timeoffset,Weapon)
+local timeoffset=timeoffset or 0
+if not(_targetgroup and _targetgroup:IsAlive())then return self end
+if _targetskill=="Random"then
+local Skills={"Average","Good","High","Excellent"}
+_targetskill=Skills[math.random(1,4)]
+end
+local skill=self.TargetSkill[_targetskill]
+if not skill then return self end
+local _evade=math.random(1,100)
+if _evade<=skill.Evade then
+self:T("*** SEAD - No evasion (skill roll)")
+return self
+end
+self:T("*** SEAD - Evading")
+local _targetpos=_targetgroup:GetCoordinate()
+local _distance=self:_GetDistance(SEADPlanePos,_targetpos)
+if _distance<0 then return self end
+local hit,data=self:_CheckHarms(SEADWeaponName)
+local wpnspeed=666
+local reach=10
+if hit then
+local wpndata=SEAD.HarmData[data]
+reach=wpndata[1]*1.1
+wpnspeed=math.floor(wpndata[2]*340.29)
+end
+local tracked=(Weapon~=nil)and(Weapon:IsExist()==true)
+if tracked and timeoffset>0 then
+local vnow=Weapon:GetSpeed()or 0
+if vnow>0.5*wpnspeed then
+wpnspeed=vnow
+self:T(string.format("*** SEAD - Weapon Speed from WEAPON: %f m/s",wpnspeed))
+end
+end
+local _tti=math.max(math.floor(_distance/wpnspeed)-timeoffset,0)
+local distkm=math.floor(_distance/1000)
+self:T(string.format("*** SEAD - target skill %s, distance %dkm, reach %dkm, tti %dsec, tracked %s",_targetskill,distkm,reach,_tti,tostring(tracked)))
+if reach<distkm then return self end
+self:T("*** SEAD - Shot in Reach")
 local _targetgroupname=_targetgroup:GetName()
-local shoradactive=_targetgroup:GetProperty("SHORAD_ACTIVE")
-if not self.SuppressedGroups[_targetgroupname]and shoradactive~=true then
+if _targetgroup:GetProperty("SHORAD_ACTIVE")==true then return self end
+local now=timer.getTime()
+local delay=math.random(skill.DelayOn[1],skill.DelayOn[2])
+local farshot=_tti>self.FarShot
+local info={t0=now,delay=delay,far=farshot,margin=skill.Margin or 0,minspeed=0.5*wpnspeed}
+local endAt=tracked and(now+2*_tti+delay+self.Padding)or(now+2*delay+_tti+self.Padding)
+local rec=self.SuppressionState[_targetgroupname]
+if rec then
+if tracked then self:_AddWeapon(rec,Weapon,info)end
+rec.endAt=math.max(rec.endAt,endAt)
+self:T(string.format("*** SEAD - %s | additional weapon, suppression extended",_targetgroupname))
+return self
+end
 local allow=true
 if self.UseCallBack and self.CallBack and self.CallBack.SeadAllowSuppression then
 allow=self.CallBack:SeadAllowSuppression(_targetgroup,_targetgroupname,SEADGroup,SEADWeaponName,Weapon,_tti,delay)
@@ -38639,17 +38754,33 @@ if not allow then
 self:T(string.format("*** SEAD - %s | Suppression vetoed by callback",_targetgroupname))
 return self
 end
-self:T(string.format("*** SEAD - %s | Parameters TTI %ds | Switch-Off in %ds",_targetgroupname,_tti,delay))
-timer.scheduleFunction(SuppressionStart,{_targetgroup,_targetgroupname,SEADGroup},SuppressionStartTime)
-timer.scheduleFunction(SuppressionStop,{_targetgroup,_targetgroupname},SuppressionEndTime)
+local startAt
+if farshot then
+startAt=(not tracked)and(now+_tti-self.StayActive)or nil
+elseif tracked then
+startAt=now+delay
+else
+startAt=now+math.min(delay,math.floor(_tti/2))
+end
+rec={
+group=_targetgroup,
+name=_targetgroupname,
+attacker=SEADGroup,
+started=false,
+stopped=false,
+weapons={},
+startAt=startAt,
+endAt=endAt,
+}
+self.SuppressionState[_targetgroupname]=rec
 self.SuppressedGroups[_targetgroupname]=true
+if tracked then self:_AddWeapon(rec,Weapon,info)end
+self:_Watchdog(rec)
+local SuppressionStartTime=startAt or(now+_tti-self.StayActive)
+local SuppressionEndTime=now+_tti+self.Padding
+self:T(string.format("*** SEAD - %s | Parameters TTI %ds | Reaction %ds | far %s | tracked %s",_targetgroupname,_tti,delay,tostring(farshot),tostring(tracked)))
 if self.UseCallBack then
-local object=self.CallBack
-object:SeadSuppressionPlanned(_targetgroup,_targetgroupname,SuppressionStartTime,SuppressionEndTime,SEADGroup)
-end
-end
-end
-end
+self.CallBack:SeadSuppressionPlanned(_targetgroup,_targetgroupname,SuppressionStartTime,SuppressionEndTime,SEADGroup)
 end
 return self
 end
@@ -38668,17 +38799,18 @@ local WeaponWrapper=WEAPON:New(EventData.Weapon)
 self:T("*** SEAD - Missile Launched = "..SEADWeaponName)
 self:T('*** SEAD - Weapon Match')
 if self.WeaponTrack==true then
-WeaponWrapper:SetFuncTrack(function(weapon)env.info(string.format("*** Weapon Speed: %d m/s",weapon:GetSpeed()or-1))end)
-WeaponWrapper:StartTrack(0.1)
-WeaponWrapper:StopTrack(30)
+local DebugWrapper=WEAPON:New(EventData.Weapon)
+DebugWrapper:SetFuncTrack(function(weapon)env.info(string.format("*** Weapon Speed: %d m/s",weapon:GetSpeed()or-1))end)
+DebugWrapper:StartTrack(0.1)
+DebugWrapper:StopTrack(30)
 end
 local _targetskill="Random"
 local _targetgroupname="none"
 local _target=EventData.Weapon:getTarget()
 if not _target or self.debug then
 self:E("***** SEAD - No target data for "..(SEADWeaponName or"None"))
-if string.find(SEADWeaponName,"AGM_88",1,true)or string.find(SEADWeaponName,"AGM_154",1,true)then
-self:T("**** Tracking AGM-88/154 with no target data.")
+if string.find(SEADWeaponName,"AGM_88",1,true)or string.find(SEADWeaponName,"AGM_154",1,true)or string.find(SEADWeaponName,"AGM_45",1,true)then
+self:T("**** Tracking AGM-45/88/154 with no target data.")
 local pos0=SEADPlane:GetCoordinate()
 local fheight=SEADPlane:GetHeight()
 self:__CalculateHitZone(20,SEADWeapon,pos0,fheight,SEADGroup,SEADWeaponName)
@@ -38701,9 +38833,10 @@ _targetskill=_targetUnit:GetSkill()
 end
 elseif targetcat==Object.Category.STATIC then
 self:T("*** Target Category STATIC")
-local seadset=self:_FilterOnceCached(SET_GROUP:New():FilterPrefixes(self.SEADGroupPrefixes))
 local targetpoint=_target:getPoint()or{x=0,y=0,z=0}
 local tgtcoord=COORDINATE:NewFromVec3(targetpoint)
+local tgtzone=ZONE_RADIUS:New("SEAD Static Target",tgtcoord:GetVec2(),self.StaticTargetRadius,true)
+local seadset=self:_FilterOnceCached(SET_GROUP:New():FilterPrefixes(self.SEADGroupPrefixes):FilterZones({tgtzone}))
 local tgtgrp=seadset:FindNearestGroupFromPointVec2(tgtcoord)
 if tgtgrp and tgtgrp:IsAlive()then
 _targetgroup=tgtgrp
@@ -78261,8 +78394,9 @@ requestNumber=perSet
 end
 local requestedSets=math.floor((requestNumber+perSet-1)/perSet)
 if requestedSets<1 then requestedSets=1 end
+local cgoname
 if not drop and not pack then
-local cgoname=Cargo:GetName()
+cgoname=Cargo:GetName()
 local instock=Cargo:GetStock()
 if type(instock)=="number"and tonumber(instock)<=0 and tonumber(instock)~=-1 then
 local msg=self:_GetEntryForGroup("RAN_OUT_OF",Group)
@@ -78270,39 +78404,6 @@ msg=string.format(msg,cgoname)
 self:_SendMessage(msg,10,false,Group)
 return false
 end
--- leka custom
-if CTLDCost==true and not warehouseRequest then
-local price=nil
-if self.GetCargoPrice and type(self.GetCargoPrice)=="function"then
-price=self:GetCargoPrice(cgoname,Cargo)
-end
-if type(price)~="number"then
-price=(priceOf and priceOf(cgoname))or CTLD_DEFAULT_PRICE or 0
-end
-local reqRank=nil
-if self.GetCargoReqRank and type(self.GetCargoReqRank)=="function"then
-reqRank=self:GetCargoReqRank(cgoname,Cargo)
-end
-if type(reqRank)~="number"then
-reqRank=(reqRankOf and reqRankOf(cgoname))or 0
-end
-local charge=price*requestedSets
-if charge>0 and bc then
-local coal=Group and Group:GetCoalition()or nil
-if not coal then return false end
-local dcs=Group and Group.GetDCSObject and Group:GetDCSObject()or nil
-local gid=dcs and dcs:getID()or nil
-local reason=string.format("%dx %s",requestedSets,cgoname)
-if type(bc.debit)=="function" then
-local ok=bc:debit(coal,charge,gid,dcs,reason,reqRank)
-if not ok then return false end
-else
-bc.accounts=bc.accounts or{}
-bc.accounts[coal]=(bc.accounts[coal] or 0)-charge
-end
-end
-end
---end of custom
 end
 local inzone=false
 local drop=drop or false
@@ -78352,6 +78453,39 @@ local msg=self:_GetEntryForGroup("ENOUGH_CRATES_NEARBY",Group)
 self:_SendMessage(msg,10,false,Group)
 return false
 end
+-- leka custom
+if not drop and not pack and CTLDCost==true and not warehouseRequest then
+local price=nil
+if self.GetCargoPrice and type(self.GetCargoPrice)=="function"then
+price=self:GetCargoPrice(cgoname,Cargo)
+end
+if type(price)~="number"then
+price=(priceOf and priceOf(cgoname))or CTLD_DEFAULT_PRICE or 0
+end
+local reqRank=nil
+if self.GetCargoReqRank and type(self.GetCargoReqRank)=="function"then
+reqRank=self:GetCargoReqRank(cgoname,Cargo)
+end
+if type(reqRank)~="number"then
+reqRank=(reqRankOf and reqRankOf(cgoname))or 0
+end
+local charge=price*requestedSets
+if charge>0 and bc then
+local coal=Group and Group:GetCoalition()or nil
+if not coal then return false end
+local dcs=Group and Group.GetDCSObject and Group:GetDCSObject()or nil
+local gid=dcs and dcs:getID()or nil
+local reason=string.format("%dx %s",requestedSets,cgoname)
+if type(bc.debit)=="function" then
+local ok=bc:debit(coal,charge,gid,dcs,reason,reqRank)
+if not ok then return false end
+else
+bc.accounts=bc.accounts or{}
+bc.accounts[coal]=(bc.accounts[coal] or 0)-charge
+end
+end
+end
+--end of custom
 if warehouseRequest then
 if not self:_prepareManagedWarehousePickup(warehouseRequest,Group,Unit,Cargo,pickupZoneName,ship,requestNumber,requestedSets,perSet)then return false end
 elseif not drop and not self:CanGetCrates(Group,Unit,Cargo,requestNumber,drop,pack,quiet,suppressGetEvent)then
@@ -79598,6 +79732,10 @@ end
 function CTLD:CanBuildCrates(Group,Unit,crates,number,Engineering,MultiDrop)
 return true
 end
+function CTLD:_IsBuildBlockedInLoadZone(Unit)
+local inLoadZone,zoneName=self:IsUnitInZone(Unit,CTLD.CargoZoneType.LOAD)
+return inLoadZone and not (self.CanBuildInLoadZone and self:CanBuildInLoadZone(zoneName))
+end
 function CTLD:_BuildCrates(Group,Unit,Engineering,MultiDrop,NotifyGroup)
 self:T(self.lid.." _BuildCrates")
 local helperTrace=nil
@@ -79617,8 +79755,7 @@ return self
 end
 end
 if not Engineering and self.nobuildinloadzones then
-local inloadzone=self:IsUnitInZone(Unit,CTLD.CargoZoneType.LOAD)
-if inloadzone then
+if self:_IsBuildBlockedInLoadZone(Unit)then
 local msg=self:_GetEntryForGroup("CANNOT_BUILD_LOADING_AREA",Group)
 self:_SendMessage(msg,10,false,Group)
 return self
@@ -80291,6 +80428,9 @@ spawn:InitGroupHeading(Build.Heading)
 end
 local spawnedGroup=spawn:SpawnFromVec2(randomcoord)
 self.DroppedTroops[self.TroopCounter]=spawnedGroup
+if spawnedGroup and self.directorRadarTemplates and self.directorRadarTemplates[_template]then
+self:RegisterDirectorRadarDeployment(spawnedGroup)
+end
 if Repair then
 self:__CratesRepaired(1,Group,Unit,spawnedGroup)
 else
@@ -80371,7 +80511,7 @@ return self
 end
 function CTLD:_DropAndBuild(Group,Unit)
 if self.nobuildinloadzones then
-if self:IsUnitInZone(Unit,CTLD.CargoZoneType.LOAD)then
+if self:_IsBuildBlockedInLoadZone(Unit)then
 local msg=self:_GetEntryForGroup("CANNOT_BUILD_LOADING_AREA",Group)
 self:_SendMessage(msg,10,false,Group)
 return self
@@ -80382,7 +80522,7 @@ timer.scheduleFunction(function()self:_BuildCrates(Group,Unit,false,true)end,{},
 end
 function CTLD:_DropSingleAndBuild(Group,Unit,setIndex)
 if self.nobuildinloadzones then
-if self:IsUnitInZone(Unit,CTLD.CargoZoneType.LOAD)then
+if self:_IsBuildBlockedInLoadZone(Unit)then
 local msg=self:_GetEntryForGroup("CANNOT_BUILD_LOADING_AREA",Group)
 self:_SendMessage(msg,10,false,Group)
 return self
@@ -82963,7 +83103,7 @@ end
 end
 end
 for _unitname,_loaded in pairs(self.Loaded_Cargo)do
-local _unit=UNIT:FindByName(_unitname)
+local _unit=_loaded.Cargo and next(_loaded.Cargo)~=nil and UNIT:FindByName(_unitname)
 if _unit and _unit:IsAlive()then
 local unitname=_unit:GetName()
 local loadedcargo=self.Loaded_Cargo[unitname].Cargo or{}
@@ -83317,9 +83457,60 @@ end
 end
 return self
 end
-function CTLD:InjectTroops(Zone,Cargo,Surfacetypes,PreciseLocation,Structure,TimeStamp)
+-- DCS classifies some aprons as RUNWAY too. Only relocate a unit whose
+-- final position is on that surface. Test terrain only, never nearby units.
+local function findCtldRestoreGround(position)
+if land.getSurfaceType(position)~=land.SurfaceType.RUNWAY then return position end
+local x,y=position.x,position.y
+local point={}
+local radius=8
+while radius<=4096 do
+for bearing=0,315,45 do
+local angle=math.rad(bearing)
+local dx,dy=math.cos(angle),math.sin(angle)
+point.x,point.y=x+dx*radius,y+dy*radius
+local surface=land.getSurfaceType(point)
+if surface==land.SurfaceType.LAND or surface==land.SurfaceType.ROAD then
+local low,high=0,radius
+while high-low>8 do
+local mid=(low+high)/2
+point.x,point.y=x+dx*mid,y+dy*mid
+surface=land.getSurfaceType(point)
+if surface==land.SurfaceType.LAND or surface==land.SurfaceType.ROAD then high=mid else low=mid end
+end
+point.x,point.y=x+dx*high,y+dy*high
+return point
+end
+end
+radius=radius*2
+end
+end
+local function ctldRestoreAnchor(ctld,position,row,name)
+local point=findCtldRestoreGround(position)
+if not point then
+ctld._unplacedRunwayRows=ctld._unplacedRunwayRows or {}
+table.insert(ctld._unplacedRunwayRows,row)
+ctld:E(ctld.lid.."No off-runway ground found for "..name.."; retaining saved row")
+end
+return point
+end
+local function ctldRestorePositionCheck(fallback)
+return function(_,template)
+for _,unit in ipairs(template.units)do
+local point=findCtldRestoreGround(unit) or fallback
+unit.x,unit.y=point.x,point.y
+end
+end
+end
+function CTLD:InjectTroops(Zone,Cargo,Surfacetypes,PreciseLocation,Structure,TimeStamp,RestoreRow)
 self:T(self.lid.." InjectTroops")
 local cargo=Cargo
+local checkRestorePositions
+if RestoreRow then
+local point=ctldRestoreAnchor(self,Zone:GetVec2(),RestoreRow,cargo:GetName())
+if not point then return self end
+checkRestorePositions=ctldRestorePositionCheck(point)
+end
 local function IsTroopsMatch(cargo)
 local match=false
 local cgotbl=self.Cargo_Troops
@@ -83402,8 +83593,9 @@ local randompositions=not PreciseLocation
 for _,_template in pairs(temptable)do
 self.TroopCounter=self.TroopCounter+1
 local alias=string.format("%s-%d",_template,math.random(1,100000))
-self.DroppedTroops[self.TroopCounter]=SPAWN:NewWithAlias(_template,alias)
-:InitRandomizeUnits(randompositions,20,2)
+local spawn=SPAWN:NewWithAlias(_template,alias)
+if checkRestorePositions then spawn:OnBeforeTemplateSpawnGroup(checkRestorePositions)end
+self.DroppedTroops[self.TroopCounter]=spawn:InitRandomizeUnits(randompositions,20,2)
 :InitCoalition(self.coalition)
 :InitValidateAndRepositionGroundUnits(self.validateAndRepositionUnits)
 :InitDelayOff()
@@ -83435,7 +83627,7 @@ end
 end
 return self
 end
-function CTLD:InjectVehicles(Zone,Cargo,Surfacetypes,PreciseLocation,Structure,TimeStamp)
+function CTLD:InjectVehicles(Zone,Cargo,Surfacetypes,PreciseLocation,Structure,TimeStamp,RestoreOffRunwayPoint)
 self:T(self.lid.." InjectVehicles")
 local cargo=Cargo
 local function IsVehicMatch(cargo)
@@ -83517,26 +83709,26 @@ if PreciseLocation then
 randomcoord=zone:GetCoordinate():GetVec2()
 end
 cargo:SetWasDropped(true)
-local canmove=false
-if type==CTLD_CARGO.Enum.VEHICLE then canmove=true end
+local checkRestorePositions=RestoreOffRunwayPoint and ctldRestorePositionCheck(RestoreOffRunwayPoint)
 for _,_template in pairs(temptable)do
 self.TroopCounter=self.TroopCounter+1
 local alias=string.format("%s-%d",_template,math.random(1,100000))
-if canmove then
-self.DroppedTroops[self.TroopCounter]=SPAWN:NewWithAlias(_template,alias)
-:InitRandomizeUnits(true,20,2)
-:InitCoalition(self.coalition)
+local spawn=SPAWN:NewWithAlias(_template,alias)
+if type==CTLD_CARGO.Enum.VEHICLE then spawn:InitRandomizeUnits(true,20,2) end
+if RestoreOffRunwayPoint then
+spawn:OnBeforeTemplateSpawnGroup(checkRestorePositions)
+end
+self.DroppedTroops[self.TroopCounter]=spawn:InitCoalition(self.coalition)
 :InitValidateAndRepositionGroundUnits(self.validateAndRepositionUnits)
 :InitDelayOff()
 :OnSpawnGroup(function(grp,TimeStamp)grp.spawntime=TimeStamp or timer.getTime()end,TimeStamp)
 :SpawnFromVec2(randomcoord)
-else
-self.DroppedTroops[self.TroopCounter]=SPAWN:NewWithAlias(_template,alias)
-:InitDelayOff()
-:InitCoalition(self.coalition)
-:InitValidateAndRepositionGroundUnits(self.validateAndRepositionUnits)
-:OnSpawnGroup(function(grp,TimeStamp)grp.spawntime=TimeStamp or timer.getTime()end,TimeStamp)
-:SpawnFromVec2(randomcoord)
+if self.directorRadarTemplates and self.directorRadarTemplates[_template]then
+local restored=self.DroppedTroops[self.TroopCounter]
+if restored then
+local known=RestoreOffRunwayPoint and Structure and (";"..Structure):find(";@FootholdRedKnown;",1,true)
+self:RegisterDirectorRadarDeployment(restored,known)
+end
 end
 if Structure then
 BASE:ScheduleOnce(0.5,PostSpawn,{self.DroppedTroops[self.TroopCounter],Structure})
@@ -83868,9 +84060,10 @@ local stcstable=self.Spawned_Cargo
 local statics=nil
 local statics={}
 self:T(self.lid.."Building Statics Table for Saving")
+local skipSavedCrates=self.skipSavedCrates
 for _,_cargo in pairs(stcstable)do
 local cargo=_cargo
-local object=cargo:GetPositionable()
+local object=(not skipSavedCrates or not skipSavedCrates[cargo.Name])and cargo:GetPositionable()
 if object and object:IsAlive()and(cargo:WasDropped()or not cargo:HasMoved())then
 statics[#statics+1]=cargo
 end
@@ -83898,27 +84091,32 @@ return match,cargo
 end
 local data="Group,x,y,z,CargoName,CargoTemplates,CargoType,CratesNeeded,CrateMass,Structure,StaticCategory,StaticType,StaticShape,SpawnTime,Latitude,Longitude,PlayerName\n"
 local n=0
+local savedDirectorRadarIds
 for _,_grp in pairs(grouptable)do
 local group=_grp
-if group and group:IsAlive()then
+local knownRadarId=self.directorRadarTemplates and group and group._directorRadarKnownId
+local knownRadarGroup=knownRadarId and group:GetDCSObject()
+if group and group:IsAlive(knownRadarGroup)then
 local name=group:GetName()
 local playername=""
 local ctldreward=self.PlayerCtldRewards and self.PlayerCtldRewards.groupsByName[name]
 if ctldreward then
 playername=tostring(ctldreward.playerName or""):gsub("[\r\n]"," ")
 end
-local template=name
-if string.find(template,"#")then
-template=string.gsub(name,"#(%d+)$","")
-end
 local template=string.gsub(name,"-(%d+)$","")
-local match,cargo=FindCargoType(template,cgotable)
-if not match then
-match,cargo=FindCargoType(template,cgovehic)
+local cargo
+if self.templateToCargoName then
+local deployed=name:gsub("#%d+$",""):gsub("%-%d+$","")
+local registered=self.templateToCargoName[deployed]
+if registered then cargo=self:_FindCratesCargoObject(registered)end
 end
-if match then
+if not cargo then
+local _
+_,cargo=FindCargoType(template,cgotable)
+if not cargo then _,cargo=FindCargoType(template,cgovehic)end
+end
+if cargo then
 n=n+1
-local cargo=cargo
 local cgoname=cargo.Name
 local cgotemp=cargo.Templates
 local cgotype=cargo.CargoType
@@ -83941,6 +84139,11 @@ cgotemp=templates
 end
 local location=group:GetVec3()
 if location then
+if knownRadarGroup and knownRadarGroup:getID()==knownRadarId and not(savedDirectorRadarIds and savedDirectorRadarIds[knownRadarId])then
+strucdata=strucdata.."@FootholdRedKnown;"
+savedDirectorRadarIds=savedDirectorRadarIds or{}
+savedDirectorRadarIds[knownRadarId]=true
+end
 local lat,lon=coord.LOtoLL(location)
 local txt=string.format("%s,%d,%d,%d,%s,%s,%s,%d,%d,%s,%s,%s,%s,%f,%f,%f,%s\n"
 ,template,location.x,location.y,location.z,cgoname,cgotemp,cgotype,cgoneed,cgomass,strucdata,scat,stype,sshape or"none",spawntime,lat,lon,playername)
@@ -83976,6 +84179,9 @@ data=data..txt
 else
 self:E(self.lid.."Skipping CTLD save row for static cargo "..cgoname..": position unavailable")
 end
+end
+if self._unplacedRunwayRows then
+data=data..table.concat(self._unplacedRunwayRows,"\n").."\n"
 end
 _savefile(filename,data)
 if self.enableLoadSave then
@@ -84052,6 +84258,8 @@ loadeddata[#loadeddata+1]=line
 end
 file:close()
 table.remove(loadeddata,1)
+local skipSavedCrates=self.skipSavedCrates
+self._unplacedRunwayRows=nil
 local n=0
 for _id,_entry in pairs(loadeddata)do
 local dataset=UTILS.Split(_entry,",")
@@ -84076,6 +84284,19 @@ if type(groupname)=="string"and groupname~="STATIC"then
 cargotemplates=string.gsub(cargotemplates,"{","")
 cargotemplates=string.gsub(cargotemplates,"}","")
 cargotemplates=UTILS.Split(cargotemplates,";")
+local base=cargotemplates[1]
+if cargotype==CTLD_CARGO.Enum.FOB and base and self.templateToCargoName and self.templateToCargoName[base]==cargoname
+and groupname:sub(1,#base+1)==base.."_"then
+-- Older saves could label a standalone add-on with its parent cargo.
+local exact=self:GetGenericCargoObjectFromGroupName(groupname)
+if exact and exact:GetType()==cargotype and exact:GetName()~=cargoname then
+cargoname=exact:GetName()
+cargotemplates=exact:GetTemplates()
+size=exact:GetCratesNeeded()
+mass=exact:GetMass()
+StaticCategory,StaticType,StaticShape=exact:GetStaticTypeAndShape()
+end
+end
 local structure=nil
 if dataset[10]and dataset[10]~="none"then
 structure=dataset[10]
@@ -84083,10 +84304,12 @@ structure=string.gsub(structure,",","")
 end
 local dropzone=ZONE_RADIUS:New("DropZone",vec2,20)
 if cargotype==CTLD_CARGO.Enum.VEHICLE or cargotype==CTLD_CARGO.Enum.FOB then
+local offRunwayPoint=ctldRestoreAnchor(self,vec2,_entry,groupname)
+if offRunwayPoint then
 local injectvehicle=CTLD_CARGO:New(nil,cargoname,cargotemplates,cargotype,true,true,size,nil,true,mass)
 injectvehicle:SetStaticTypeAndShape(StaticCategory,StaticType,StaticShape)
 injectvehicle.PlayerName=playername
-self:InjectVehicles(dropzone,injectvehicle,self.surfacetypes,self.useprecisecoordloads,structure,timestamp)
+self:InjectVehicles(dropzone,injectvehicle,self.surfacetypes,self.useprecisecoordloads,structure,timestamp,offRunwayPoint)
 if self.C130GetUnits then
 for _,_unit in pairs(self.C130GetUnits)do
 if _unit.Name==cargoname then
@@ -84098,12 +84321,13 @@ break
 end
 end
 end
+end
 elseif cargotype==CTLD_CARGO.Enum.TROOPS or cargotype==CTLD_CARGO.Enum.ENGINEERS then
 local injecttroops=CTLD_CARGO:New(nil,cargoname,cargotemplates,cargotype,true,true,size,nil,true,mass)
 injecttroops.PlayerName=playername
-self:InjectTroops(dropzone,injecttroops,self.surfacetypes,self.useprecisecoordloads,structure,timestamp)
+self:InjectTroops(dropzone,injecttroops,self.surfacetypes,self.useprecisecoordloads,structure,timestamp,_entry)
 end
-elseif self.loadSavedCrates and(type(groupname)=="string"and groupname=="STATIC")or cargotype==CTLD_CARGO.Enum.REPAIR then
+elseif (not skipSavedCrates or not skipSavedCrates[cargoname]) and (self.loadSavedCrates and(type(groupname)=="string"and groupname=="STATIC")or cargotype==CTLD_CARGO.Enum.REPAIR) then
 local dropzone=ZONE_RADIUS:New("DropZone",vec2,20)
 local injectstatic=nil
 if cargotype==CTLD_CARGO.Enum.VEHICLE or cargotype==CTLD_CARGO.Enum.FOB then

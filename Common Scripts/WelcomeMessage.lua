@@ -1232,34 +1232,52 @@ function getClosestFriendlyAirbaseInfo(client)
     end
 
     local minimumRunwayLength = env.mission.theatre == "GermanyCW" and GermanyCWMinRunwayLengthMeters or 0
-    local closestNormalZoneName,closestNormalDistance,closestNormalBearing = nil,math.huge,nil
+    local closestNormalZoneName,closestNormalDistance = nil,math.huge
     local closestNormalAirbase,closestNormalCoordinate
     for zoneName,details in pairs(atisZones) do
         local airbase = GetAirbaseByNameCached(details.airbaseName)
         if airbase and airbase:GetCoalition() == playerSide and details.maxRunwayLengthMeters >= minimumRunwayLength then
             local airbaseCoord = airbase:GetCoordinate()
             local dist     = playerCoord:Get2DDistance(airbaseCoord)
-            local trueBrg  = playerCoord:HeadingTo(airbaseCoord,nil)
-            magDecl = magDecl or playerCoord:GetMagneticDeclination()
-            local magBrg   = (trueBrg - magDecl + 360) % 360
             if not isCarrierZoneName(zoneName) and dist < closestNormalDistance then
                 closestNormalZoneName = zoneName
                 closestNormalDistance = dist
-                closestNormalBearing  = magBrg
                 closestNormalAirbase = airbase
                 closestNormalCoordinate = airbaseCoord
             end
         end
     end
 
+    local sideFarps = bc.dynamicFarpsBySide and bc.dynamicFarpsBySide[playerSide]
+    if sideFarps then
+        for _, site in ipairs(sideFarps) do
+            if site.capturedAirbase then
+                local dx, dz = playerCoord.x - site.x, playerCoord.z - site.z
+                local distance = math.sqrt(dx * dx + dz * dz)
+                if distance < closestNormalDistance and site.airport.native:getCoalition() == playerSide then
+                    local airbase = GetAirbaseByNameCached(site.airbaseName)
+                    if airbase and GetAirbaseMaxRunwayLength(airbase) > 2000 then
+                        closestNormalZoneName = site.zone
+                        closestNormalDistance = distance
+                        closestNormalAirbase = airbase
+                        closestNormalCoordinate = nil
+                    end
+                end
+            end
+        end
+    end
+
     if closestNormalZoneName then
+        closestNormalCoordinate = closestNormalCoordinate or closestNormalAirbase:GetCoordinate()
+        magDecl = magDecl or playerCoord:GetMagneticDeclination()
+        local closestNormalBearing = (playerCoord:HeadingTo(closestNormalCoordinate,nil) - magDecl + 360) % 360
         local distanceInNM   = closestNormalDistance * 0.000539957
         local displayName    = closestNormalZoneName .. (WaypointList[closestNormalZoneName] or "")
-        local windMessage,windDirection = getAirbaseWind(atisZones[closestNormalZoneName] and atisZones[closestNormalZoneName].airbaseName or "", T, closestNormalAirbase, closestNormalCoordinate)
+        local windMessage,windDirection = getAirbaseWind(nil, T, closestNormalAirbase, closestNormalCoordinate)
         local altimeterMessage,runwayInfo = "",""
         if windMessage ~= T:Get("WELCOME_WIND_UNAVAILABLE") and windMessage ~= T:Get("WELCOME_AIRBASE_NOT_FOUND") then
             altimeterMessage = getAltimeter(T)
-            runwayInfo       = fetchActiveRunway(closestNormalZoneName, T, true, closestNormalAirbase) or T:Get("WELCOME_RUNWAY_INFO_UNAVAILABLE")
+            runwayInfo       = formatActiveRunway(T, readActiveRunway(closestNormalAirbase, true)) or T:Get("WELCOME_RUNWAY_INFO_UNAVAILABLE")
         end
         local airfieldLine = T:Format("WELCOME_CLOSEST_AIRFIELD",
         displayName,distanceInNM,closestNormalBearing,windMessage,altimeterMessage~=""and(", " .. altimeterMessage)or"", runwayInfo~= ""and("\n\n" .. runwayInfo)or"")
@@ -1303,41 +1321,73 @@ local function getATISMenuEntries(playerSide)
     return entries
 end
 
+local function updateATISAirfieldRows(state, entries, T)
+    local first, pageNumber = 1, 1
+    repeat
+        local page = state.pages[pageNumber]
+        local capacity = pageNumber == 1 and state.hasMother and 7 or 9
+        local last = math.min(first + capacity - 1, #entries)
+        local wanted = first
+
+        -- DCS can remove individual commands and append new ones at the end of a page.
+        for slot, row in ipairs(page) do
+            local entry = entries[wanted]
+            if wanted <= last and row.zoneName == entry.zoneName and row.wpSuffix == entry.wpSuffix then
+                local keptSlot = wanted - first + 1
+                if keptSlot ~= slot then page[keptSlot] = row end
+                wanted = wanted + 1
+            else
+                row.command:Remove()
+            end
+        end
+        for slot = #page, wanted - first + 1, -1 do page[slot] = nil end
+
+        -- More must stay last. Removing it also removes all the pages beneath it.
+        local nextPage = state.pages[pageNumber + 1]
+        if nextPage and (wanted <= last or last == #entries) then
+            nextPage.menu:Remove()
+            for i = #state.pages, pageNumber + 1, -1 do state.pages[i] = nil end
+            nextPage = nil
+        end
+        for i = wanted, last do
+            local entry = entries[i]
+            local label = T:Format("WELCOME_MENU_ATIS_ZONE", entry.zoneName .. entry.wpSuffix)
+            local command = MENU_GROUP_COMMAND:New(state.root.Group, label, page.menu,
+                sendATISInformation, state.client, state.root.Group, entry.zoneName)
+            page[i - first + 1] = { zoneName = entry.zoneName, wpSuffix = entry.wpSuffix, command = command }
+        end
+        if last < #entries and not nextPage then
+            state.pages[pageNumber + 1] = { menu = MENU_GROUP:New(state.root.Group, T:Get("MENU_MORE"), page.menu) }
+        end
+        first, pageNumber = last + 1, pageNumber + 1
+    until first > #entries
+end
+
 function SetupATISMenu(client, knownGroup, knownTranslator, knownEntries, knownSide)
     local group = knownGroup or client:GetGroup()
     if not group then return end
-    local T = knownTranslator or getMooseGroupTranslator(group)
+    local groupName, groupID = group:GetName(), group:GetID()
+    local T = knownTranslator or L10N:ForGroup(groupID)
     local playerSide = knownSide or client:GetCoalition()
-
-    local groupID = group:GetName()
-
-    if MainMenu[groupID] then
-        MainMenu[groupID]:Remove()
-    end
-
-    local mainMenu = MENU_GROUP:New(group, T:Get("WELCOME_MENU_ATIS_CLOSEST"))
-    MainMenu[groupID] = mainMenu
-
-    local atisMenu = MENU_GROUP:New(group, T:Get("WELCOME_MENU_ATIS_INFO"), mainMenu)
-    MENU_GROUP_COMMAND:New(group, T:Get("WELCOME_MENU_CLOSEST_FRIENDLY"), mainMenu, getClosestFriendlyAirbaseInfo, client)
     local hasMother = playerSide == coalition.side.BLUE and IsThereACarrier()
-    if hasMother then
-    MENU_GROUP_COMMAND:New(group, T:Get("WELCOME_MENU_ATIS_MOTHER"), atisMenu, sendATISInformation, client, group, "Carrier")
+    local state = MainMenu[groupName]
+    if state and (not knownEntries or state.root.Group ~= group or state.root.GroupID ~= groupID
+        or state.client ~= client or state.locale ~= T.Locale or state.side ~= playerSide or state.hasMother ~= hasMother) then
+        state.root:Remove()
+        state = nil
     end
-    local currentMenu = atisMenu
-    local menuItemCount = hasMother and 2 or 0
-
-    local entries = knownEntries or getATISMenuEntries(playerSide)
-
-    for _, entry in ipairs(entries) do
-        if menuItemCount >= 9 then
-            currentMenu = MENU_GROUP:New(group, T:Get("MENU_MORE"), currentMenu)
-            menuItemCount = 0
+    if not state then
+        local root = MENU_GROUP:New(group, T:Get("WELCOME_MENU_ATIS_CLOSEST"))
+        local atisMenu = MENU_GROUP:New(group, T:Get("WELCOME_MENU_ATIS_INFO"), root)
+        MENU_GROUP_COMMAND:New(group, T:Get("WELCOME_MENU_CLOSEST_FRIENDLY"), root, getClosestFriendlyAirbaseInfo, client)
+        if hasMother then
+            MENU_GROUP_COMMAND:New(group, T:Get("WELCOME_MENU_ATIS_MOTHER"), atisMenu, sendATISInformation, client, group, "Carrier")
         end
-        local zoneDisplayName = entry.zoneName .. entry.wpSuffix
-        MENU_GROUP_COMMAND:New(group, T:Format("WELCOME_MENU_ATIS_ZONE", zoneDisplayName), currentMenu, sendATISInformation, client, group, entry.zoneName)
-        menuItemCount = menuItemCount + 1
+        state = { root = root, client = client, locale = T.Locale, side = playerSide, hasMother = hasMother,
+            pages = { { menu = atisMenu } } }
+        MainMenu[groupName] = state
     end
+    updateATISAirfieldRows(state, knownEntries or getATISMenuEntries(playerSide), T)
 end
 
 local captureATISRefresh
@@ -1518,10 +1568,25 @@ function static:processPlayerSpawn(player, zoneNameOverride)
 		local foundZone = false
 		local playerCoord = player:GetCoordinate()
 		
-		for _, zoneName in ipairs(allZones) do
-			if not zoneNameOverride or zoneName == zoneNameOverride then
+		for i = 1, #allZones + 1 do
+			local zoneName = allZones[i]
+			local capturedAirbase
+			-- After the regular zones, check CTLD's live airbase records for this spawn.
+			if not zoneName and playerCoord and Foothold_ctld and Foothold_ctld.FindCapturedAirbaseAtPoint then
+				local side = player:GetCoalition()
+				if zoneNameOverride then
+					capturedAirbase = Foothold_ctld.GetCapturedAirbase(zoneNameOverride, side)
+					if capturedAirbase and not capturedAirbase.mooseZone:IsCoordinateInZone(playerCoord) then
+						capturedAirbase = nil
+					end
+				else
+					capturedAirbase = Foothold_ctld.FindCapturedAirbaseAtPoint(playerCoord:GetVec3(), side)
+				end
+				if capturedAirbase then zoneName = capturedAirbase.airbaseName end
+			end
+			if zoneName and (capturedAirbase or not zoneNameOverride or zoneName == zoneNameOverride) then
 				local zone = allZoneObjects[zoneName]
-				if zone and playerCoord and zone:IsCoordinateInZone(playerCoord) then
+				if capturedAirbase or (zone and playerCoord and zone:IsCoordinateInZone(playerCoord)) then
 	                foundZone = true
 	                
 	                local playerUnitID = player:GetID()
@@ -1537,17 +1602,24 @@ function static:processPlayerSpawn(player, zoneNameOverride)
 		                local temperatureMessage = getPlayerTemperature(playerCoord, T)
 		                local greetingMessage, detailedMessage
 		                local windMessage, displayWindDirection
-                    local airbase
-		                if atisZones[zoneName] then
-                        airbase = GetAirbaseByNameCached(atisZones[zoneName].airbaseName) or false
-		                    windMessage, displayWindDirection = getAirbaseWind(atisZones[zoneName].airbaseName, T, airbase)
+                    local atisZone = atisZones[zoneName]
+                    local airbaseName = capturedAirbase and capturedAirbase.airbaseName or (atisZone and atisZone.airbaseName)
+                    local activeRunwayMessage = "N/A"
+		                if airbaseName then
+                        local airbase = GetAirbaseByNameCached(airbaseName) or false
+		                    windMessage, displayWindDirection = getAirbaseWind(airbaseName, T, airbase)
+                        if capturedAirbase then
+                            activeRunwayMessage = airbase and formatActiveRunway(T, readActiveRunway(airbase))
+                                or T:Get("WELCOME_RUNWAY_INFO_UNAVAILABLE")
+                        else
+                            activeRunwayMessage = fetchActiveRunway(zoneName, T, nil, airbase)
+                        end
 		                else
 		                    windMessage, displayWindDirection = getPlayerWind(playerCoord, T)
 		                end
-		                local activeRunwayMessage = atisZones[zoneName] and fetchActiveRunway(zoneName, T, nil, airbase) or "N/A"
 
 	                    local carrierHull,carrierCoordinate
-                    local carrierZone=isCarrierZoneName(zoneName)
+                    local carrierZone = not capturedAirbase and isCarrierZoneName(zoneName)
                     if carrierZone then
                         carrierHull,carrierCoordinate=getNearestCarrierName(playerCoord)
                     end
@@ -1578,7 +1650,7 @@ function static:processPlayerSpawn(player, zoneNameOverride)
                         end
                     end
 	                else
-	                    if atisZones[zoneName] then
+	                    if airbaseName then
 
 	                        if isNewVisit then
 	                            if assignedCallsign and assignedIFF then
@@ -2830,7 +2902,7 @@ end
 function HandleWelcomePlayerUnavailable(playerName, groupName, groupId)
     if groupName then
         if MainMenu[groupName] then
-            MainMenu[groupName]:Remove()
+            MainMenu[groupName].root:Remove()
             MainMenu[groupName] = nil
         end
         CleanupEscortForGroupName(groupName, true, false)
