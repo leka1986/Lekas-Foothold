@@ -6,6 +6,8 @@ Foothold was originally created by dzsekeb. All credit for the original mission 
 
 Today, Foothold is almost an entirely different mission that retains the old name. Nearly everything has changed.
 
+Get your squad flying without spending the evening building a mission. Foothold gives you a ready-to-play DCS campaign, and the Config Manager lets you adjust the difficulty to suit whoever’s flying that night.
+
 Lekas Foothold is officially supported on:
 
 - Caucasus
