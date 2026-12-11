@@ -1229,26 +1229,46 @@ function RunwayStrikeAltitude() return math.random(23,28)*1000 end
 
 -- AirBase names
 zones.batumi.airbaseName = 'Batumi'
+zones.batumi.c130DeliveryOrigin = "dynamic"
 zones.kobuleti.airbaseName = 'Kobuleti'
+zones.kobuleti.c130DeliveryOrigin = "dynamic"
 zones.kutaisi.airbaseName = 'Kutaisi'
+zones.kutaisi.c130DeliveryOrigin = "dynamic"
 zones.maykop.airbaseName = 'Maykop-Khanskaya'
+zones.maykop.c130DeliveryOrigin = "dynamic"
 zones.anapa.airbaseName = 'Anapa-Vityazevo'
+zones.anapa.c130DeliveryOrigin = "dynamic"
 zones.senaki.airbaseName = 'Senaki-Kolkhi'
+zones.senaki.c130DeliveryOrigin = "dynamic"
 zones.sukhumi.airbaseName = 'Sukhumi-Babushara'
+zones.sukhumi.c130DeliveryOrigin = "dynamic"
 zones.gudauta.airbaseName = 'Gudauta'
+zones.gudauta.c130DeliveryOrigin = "dynamic"
 zones.sochi.airbaseName = 'Sochi-Adler'
+zones.sochi.c130DeliveryOrigin = "dynamic"
 zones.mineralnye.airbaseName = 'Mineralnye Vody'
+zones.mineralnye.c130DeliveryOrigin = "dynamic"
 zones.nalchik.airbaseName = 'Nalchik'
+zones.nalchik.c130DeliveryOrigin = "dynamic"
 zones.mozdok.airbaseName = 'Mozdok'
+zones.mozdok.c130DeliveryOrigin = "dynamic"
 zones.beslan.airbaseName = 'Beslan'
 zones.krasnodarp.airbaseName = 'Krasnodar-Pashkovsky'
+zones.krasnodarp.c130DeliveryOrigin = "dynamic"
 zones.krasnodarc.airbaseName = 'Krasnodar-Center'
+zones.krasnodarc.c130DeliveryOrigin = "dynamic"
 zones.krymsk.airbaseName = 'Krymsk'
+zones.krymsk.c130DeliveryOrigin = "dynamic"
 zones.gelendzhik.airbaseName = 'Gelendzhik'
+zones.gelendzhik.c130DeliveryOrigin = "dynamic"
 zones.novorossiysk.airbaseName = 'Novorossiysk'
+zones.novorossiysk.c130DeliveryOrigin = "dynamic"
 zones.tbilisi.airbaseName = 'Tbilisi-Lochini'
+zones.tbilisi.c130DeliveryOrigin = "dynamic"
 zones.vaziani.airbaseName = 'Vaziani'
+zones.vaziani.c130DeliveryOrigin = "dynamic"
 zones.soganlug.airbaseName = 'Soganlug'
+zones.soganlug.c130DeliveryOrigin = "dynamic"
 
 -- FARP Zones
 zones.lima.airbaseName = 'Lima'

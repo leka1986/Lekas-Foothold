@@ -780,7 +780,12 @@ if pvpEnabled then
     end
 end
 
-if pvpEnabled then Foothold_ctld.RegisterAirbaseCaptureCargo(Foothold_redCtld) end
+if pvpEnabled then
+    Foothold_ctld.RegisterAirbaseCaptureCargo(Foothold_redCtld)
+    Foothold_redCtld.upgradeTransfers = Foothold_ctld.upgradeTransfers
+    Foothold_redCtld.skipSavedCrates = Foothold_redCtld.skipSavedCrates or {}
+    function Foothold_redCtld:_readCargoPolicy(name) return readRedCtldPolicy(name) end
+end
 
 local standardCargoStock = pvpEnabled and 10 or 6
 local artilleryCargoStock = pvpEnabled and 12 or 6
@@ -1612,6 +1617,9 @@ function Foothold_redCtld:OnAfterGetCrates(From, Event, To, GroupObj, Unit, Carg
 end
 
 function Foothold_redCtld:OnAfterCratesPickedUp(From, Event, To, GroupObj, Unit, Cargo)
+    if type(Cargo) == "table" and Cargo.GetName and Cargo._paidTransferPiece and not Cargo._airbaseCaptureEntry then
+        return Foothold_ctld.OnAfterCratesPickedUp(self, From, Event, To, GroupObj, Unit, Cargo)
+    end
     local cargoItems = redCtldExtractCargoItems(Cargo)
     if #cargoItems == 0 then return end
 
@@ -1629,6 +1637,8 @@ function Foothold_redCtld:OnAfterCratesPickedUp(From, Event, To, GroupObj, Unit,
       local captureEntry = cargoItem._airbaseCaptureEntry
       if captureEntry then
         Foothold_ctld.PickUpAirbaseCaptureCrate(self, cargoItem, Unit, captureEntry, carrierUnitObject or false)
+      elseif cargoItem._paidTransferPiece then
+        Foothold_ctld.OnAfterCratesPickedUp(self, From, Event, To, GroupObj, Unit, cargoItem)
       else
       if pvpEnabled and loaded then
         local entry = Foothold_ctld.C130AutoBuildCrates[cargoItem]
@@ -2198,6 +2208,10 @@ local function redCtldZoneEligible(zoneName)
 end
 
 for _, zoneObj in ipairs(bc:getZones()) do
+    if pvpEnabled then
+        if zoneObj.transferReservations then Foothold_redCtld.upgradeTransfers.restoreZone(zoneObj,Foothold_redCtld) end
+        if zoneObj.suspended and zoneObj.side==1 and zoneObj.extraUpgrade and next(zoneObj.extraUpgrade) then zoneObj:updateLabel(1) end
+    end
     local zoneName = zoneObj.zone
     if redCtldZoneEligible(zoneName) then
         Foothold_redCtld:AddCTLDZone(zoneName, CTLD.CargoZoneType.LOAD, SMOKECOLOR.Red, false, false)
@@ -2372,9 +2386,11 @@ function Foothold_redCtld:OnAfterLoaded(From, Event, To, LoadedGroups)
     if self.Spawned_Cargo then
         for i = #self.Spawned_Cargo, 1, -1 do
             local c = self.Spawned_Cargo[i]
-            local s = c:GetPositionable()
-            if s and s:IsAlive() then s:Destroy(false) end
-            table.remove(self.Spawned_Cargo, i)
+            if not c._paidTransferPiece then
+                local s = c:GetPositionable()
+                if s and s:IsAlive() then s:Destroy(false) end
+                table.remove(self.Spawned_Cargo, i)
+            end
         end
     end
     -- end of that.

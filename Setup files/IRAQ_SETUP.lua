@@ -1079,10 +1079,13 @@ zones.bashurairport.LogisticCenter = true
 zones.barzan.LogisticCenter = true
 
 zones.bashurairport.airbaseName = 'Bashur Airport'
+zones.bashurairport.c130DeliveryOrigin = "fixed"
 zones.erbilairport.airbaseName = 'Erbil International Airport'
 zones.qayyarah.airbaseName = 'Qayyarah Airfield West'
 zones.sulaimaniyah.airbaseName = 'Sulaimaniyah International Airport'
+zones.sulaimaniyah.c130DeliveryOrigin = "dynamic"
 zones.alsahra.airbaseName = 'Al-Sahra Airport'
+zones.alsahra.c130DeliveryOrigin = "fixed"
 zones.barzan.airbaseName = 'Barzan'
 zones.chamanki.airbaseName = 'Chamanki'
 zones.outpost.airbaseName = 'OutPost'
@@ -1096,11 +1099,13 @@ zones.talafar.airbaseName = 'Tal Afar'
 zones.duhokcity.airbaseName = 'Duhok City'
 zones.khormato.airbaseName = 'Khormato'
 zones.mosulcity.airbaseName = 'Mosul International Airport'
+zones.mosulcity.c130DeliveryOrigin = "fixed"
 zones.alsalamairbase.airbaseName = 'Al-Salam Airbase'
 zones.ramadi.airbaseName = 'Ramadi'
 zones.baladairbase.airbaseName = 'Balad Airbase'
 zones.alasadairbase.airbaseName = 'Al-Asad Airbase'
 zones.kirkuk.airbaseName = 'Kirkuk International Airport'
+zones.kirkuk.c130DeliveryOrigin = "fixed"
 zones.dukan.airbaseName = 'Dukan'
 zones.koya.airbaseName = 'Koya'
 

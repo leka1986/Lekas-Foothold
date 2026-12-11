@@ -400,8 +400,8 @@ CarrierNavigationLink4 = {
 -- F10 Map
 -- ============================================================================
 -- Controls how supply connections are drawn on the F10 map.
--- "arrow" keeps the current arrow display. "line" draws dashed lines instead.
--- @gui label="Connection Display" validValues="Arrows=arrow | Lines=line"
+-- "arrow" shows arrows, "line" shows dashed lines, and "none" hides the connections on the map.
+-- @gui label="Connection Display" validValues="Arrows=arrow | Lines=line | None=none"
 ConnectionMapStyle = "line"
 
 -- Controls the connection display color on the F10 map.
@@ -1271,6 +1271,19 @@ EscortTypeByPlayerType = {
 -- Plane escort option for takeoff from the ground.
 -- @gui disabledWhen="PvP:true;PvPEscorts:false"
 EscortTakeoffFromGround = true -- If true, the escort will takeoff from the ground instead of airspawn.
+
+-- Allow each eligible Blue player group to request one fighter or attack wingman in PvE.
+-- @gui label="Enable wingman" disabledWhen="PvP:true"
+EnableWingMan = false
+
+-- Wingmen are available up to this many counted Blue players. Above this limit, active wingmen return to base.
+-- Aircraft listed in BlueCasCountIgnoreTypes do not count.
+-- @gui label="Wingman player limit" disabledWhen="EnableWingMan:false"
+WingManMaxPlayers = 1
+
+-- Coalition credits per wingman launch. Set to 0 for free wingmen.
+-- @gui label="Wingman cost" disabledWhen="EnableWingMan:false"
+WingManCost = 300
 
 -- ============================================================================
 -- Logistics / Warehouse
@@ -2260,6 +2273,7 @@ AllowedCsar = {
     ["MH-6J"]         = 4,
     ["AH-6J"]         = 4,
     ["MH-60R"]        = 10,
+    ["AH-6L"]         = 2,
 }
 
 -- Chance (0-100) to spawn a downed pilot when the landing pilot has no credits. This applies both to players and AI.
@@ -2455,6 +2469,7 @@ phaseCycleTimerIdle = 0.5      -- Relaxed cadence when idle. Raise to 0.8-1.0 if
 -- @gui label="Modern Allowed BLUE Aircraft" installPolicy="mergeRows" newItemPolicy="commentWhenVisible" editor="bucket" visibleWhen="Era:Modern;PvP:true;PvPSeparateAircraftLists:true" activeLabel="Allowed aircraft"
 -- @gui requiredSets="AircraftRequirements01" requiredWhen="Era:Modern;PvP:true;PvPSeparateAircraftLists:true"
 allowedPlanesModern = {
+    "F-104G",
     "A-10A",
     "F-111C",
     "A-10C",
@@ -2555,6 +2570,7 @@ allowedPlanesModern = {
 -- @gui label="Modern Allowed RED Aircraft" installPolicy="mergeRows" newItemPolicy="commentWhenVisible" editor="bucket" visibleWhen="Era:Modern;PvP:true;PvPSeparateAircraftLists:true" activeLabel="Allowed aircraft"
 -- @gui requiredSets="AircraftRequirements06|AircraftRequirements07" requiredWhen="Era:Modern;PvP:true;PvPSeparateAircraftLists:true"
 allowedPlanesRedModern = {
+    "F-104G",
     "MiG-29A",
     "F-111C",
     "MiG-29S",
@@ -2655,6 +2671,7 @@ allowedPlanesRedModern = {
 -- @gui label="Allowed Aircraft" installPolicy="mergeRows" newItemPolicy="commentWhenVisible" editor="bucket" visibleWhen="Era:Coldwar|Gulfwar;PvP:false" activeLabel="Allowed aircraft"
 -- @gui requiredSets="AircraftRequirements09|AircraftRequirements10|AircraftRequirements12" requiredWhen="Era:Coldwar|Gulfwar;PvP:false"
 allowedPlanes = {
+    "F-104G",
     "A-10A",
     "F-111C",
     "A-10C",
@@ -2719,6 +2736,7 @@ allowedPlanes = {
 -- @gui label="Coldwar Allowed Aircraft (PvP)" installPolicy="keepTable" editor="bucket" visibleWhen="Era:Coldwar|Gulfwar;PvP:true;PvPSeparateAircraftLists:false" activeLabel="Allowed aircraft"
 -- @gui requiredSets="AircraftRequirements09|AircraftRequirements10|AircraftRequirements06|AircraftRequirements16" requiredWhen="Era:Coldwar|Gulfwar;PvP:true;PvPSeparateAircraftLists:false"
 allowedPlanesSharedColdwarPvP = {
+    "F-104G",
     "A-10A",
     "F-111C",
     "A-10C",
@@ -2791,6 +2809,7 @@ allowedPlanesSharedColdwarPvP = {
 -- @gui label="Coldwar Allowed BLUE Aircraft (PvP)" installPolicy="keepTable" editor="bucket" visibleWhen="Era:Coldwar|Gulfwar;PvP:true;PvPSeparateAircraftLists:true" activeLabel="Allowed aircraft"
 -- @gui requiredSets="AircraftRequirements09|AircraftRequirements10" requiredWhen="Era:Coldwar|Gulfwar;PvP:true;PvPSeparateAircraftLists:true"
 allowedPlanesBlueColdwarPvP = {
+    "F-104G",
     "F-111C",
     "A-10A",
     "A-10C",
@@ -2855,6 +2874,7 @@ allowedPlanesBlueColdwarPvP = {
 -- Legacy compatibility values are retained; the Manager uses the dedicated PvP coalition lists.
 -- @gui label="Allowed RED Aircraft" installPolicy="mergeRows" newItemPolicy="commentWhenVisible" editor="bucket" visibleWhen="Era:Coldwar|Gulfwar;PvP:true;PvPSeparateAircraftLists:true;PvP:false" activeLabel="Allowed aircraft"
 allowedPlanesRed = {
+    "F-104G",
     "A-10A",
     "F-111C",
     "A-10C",
@@ -2920,6 +2940,7 @@ allowedPlanesRed = {
 -- @gui label="Coldwar Allowed RED Aircraft (PvP)" installPolicy="keepTable" editor="bucket" visibleWhen="Era:Coldwar|Gulfwar;PvP:true;PvPSeparateAircraftLists:true" activeLabel="Allowed aircraft"
 -- @gui requiredSets="AircraftRequirements06|AircraftRequirements16" requiredWhen="Era:Coldwar|Gulfwar;PvP:true;PvPSeparateAircraftLists:true"
 allowedPlanesRedColdwarPvP = {
+    "F-104G",
     "A-10A",
     "F-111C",
     "A-10C",
@@ -2989,6 +3010,7 @@ allowedPlanesRedColdwarPvP = {
 -- @gui label="Vietnam Allowed Aircraft" installPolicy="mergeRows" newItemPolicy="commentWhenVisible" editor="bucket" visibleWhen="Era:Vietnam;PvP:false" activeLabel="Allowed aircraft"
 -- @gui requiredSets="AircraftRequirements09|AircraftRequirements18|AircraftRequirements12" requiredWhen="Era:Vietnam;PvP:false"
 allowedPlanesVietnam = {
+    "F-104G",
     "A-4E-C",
     "F-111C",
     "Bronco-OV-10A",
@@ -3022,6 +3044,7 @@ allowedPlanesVietnam = {
 -- @gui label="Vietnam Allowed Aircraft (PvP)" installPolicy="keepTable" editor="bucket" visibleWhen="Era:Vietnam;PvP:true;PvPSeparateAircraftLists:false" activeLabel="Allowed aircraft"
 -- @gui requiredSets="AircraftRequirements09|AircraftRequirements18|AircraftRequirements06|AircraftRequirements20" requiredWhen="Era:Vietnam;PvP:true;PvPSeparateAircraftLists:false"
 allowedPlanesSharedVietnamPvP = {
+    "F-104G",
     "A-4E-C",
     "F-111C",
     "Bronco-OV-10A",
@@ -3072,6 +3095,7 @@ allowedPlanesSharedVietnamPvP = {
 -- @gui label="Vietnam Allowed BLUE Aircraft (PvP)" installPolicy="keepTable" editor="bucket" visibleWhen="Era:Vietnam;PvP:true;PvPSeparateAircraftLists:true" activeLabel="Allowed aircraft"
 -- @gui requiredSets="AircraftRequirements09|AircraftRequirements18" requiredWhen="Era:Vietnam;PvP:true;PvPSeparateAircraftLists:true"
 allowedPlanesBlueVietnamPvP = {
+    "F-104G",
     "A-4E-C",
     "F-111C",
     "Bronco-OV-10A",
@@ -3111,6 +3135,7 @@ allowedPlanesBlueVietnamPvP = {
 -- Legacy compatibility values are retained; the Manager uses the dedicated PvP coalition lists.
 -- @gui label="Vietnam Allowed RED Aircraft" installPolicy="mergeRows" newItemPolicy="commentWhenVisible" editor="bucket" visibleWhen="Era:Vietnam;PvP:true;PvPSeparateAircraftLists:true;PvP:false" activeLabel="Allowed aircraft"
 allowedPlanesRedVietnam = {
+    "F-104G",
     "Mi-8MT",
     "MiG-15bis",
     "MiG-15bis_FC",
@@ -3138,6 +3163,7 @@ allowedPlanesRedVietnam = {
 -- @gui label="Vietnam Allowed RED Aircraft (PvP)" installPolicy="keepTable" editor="bucket" visibleWhen="Era:Vietnam;PvP:true;PvPSeparateAircraftLists:true" activeLabel="Allowed aircraft"
 -- @gui requiredSets="AircraftRequirements06|AircraftRequirements20" requiredWhen="Era:Vietnam;PvP:true;PvPSeparateAircraftLists:true"
 allowedPlanesRedVietnamPvP = {
+    "F-104G",
     "Mi-8MT",
     "MiG-15bis",
     "MiG-15bis_FC",
@@ -3180,6 +3206,7 @@ restockAircraft = {
     "A-29B",
     "F-111C",
     "A-4E-C",
+    "AH-6L",
     "Bronco-OV-10A",
     "EA-18G",
     "Eurofighter",

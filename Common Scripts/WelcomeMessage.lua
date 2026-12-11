@@ -1532,16 +1532,23 @@ function static:processPlayerSpawn(player, zoneNameOverride)
 	end
 	local group = player:GetGroup()
 	local T = getMooseGroupTranslator(group)
-	if player:GetUnitCategory() == Unit.Category.AIRPLANE then
+	local playerCategory = player:GetUnitCategory()
+	if playerCategory == Unit.Category.AIRPLANE then
 		SetupATISMenu(player, group, T)
 	end
 	local groupName = group:GetName()
 	local playerType = player:GetTypeName()
 
-	if IsEscortEligibleType(playerType, GlobalSettings.pvpEnabled == true and player:GetCoalition() or coalition.side.BLUE) then
-		EnsureEscortSpawnState(groupName, playerName)
+	local pvpEnabled = GlobalSettings.pvpEnabled == true
+	local escortEligible = IsEscortEligibleType(playerType, pvpEnabled and player:GetCoalition() or coalition.side.BLUE)
+	local wingManEligible = EnableWingMan == true and not pvpEnabled and not escortEligible
+		and playerCategory == Unit.Category.AIRPLANE and player:GetCoalition() == coalition.side.BLUE
+	if escortEligible or wingManEligible then
+		local state = EnsureEscortSpawnState(groupName, playerName)
+		state.wingManEligible = wingManEligible or nil
 		if not escortGroups[groupName] and not escortRequestMenus[groupName] then
 			SCHEDULER:New(nil, function(unitName, expectedGroupName, fallbackPlayerName)
+				if spawnedGroups[expectedGroupName] ~= state or state.playerName ~= fallbackPlayerName then return end
 				local delayedPlayer = UNIT:FindByName(unitName)
 				if not (delayedPlayer and delayedPlayer:IsAlive()) then
 					return
@@ -1556,11 +1563,12 @@ function static:processPlayerSpawn(player, zoneNameOverride)
 					return
 				end
 
-				local delayedPlayerName = delayedPlayer:GetPlayerName() or fallbackPlayerName
-				local TDelayed = getMooseGroupTranslator(delayedGroup)
-				MESSAGE:New(TDelayed:Format("WELCOME_ESCORT_AVAILABLE_PLAYER", delayedPlayerName), 10, ""):ToGroup(delayedGroup)
-				trigger.action.outSoundForGroup(delayedGroup:GetID(), "ding.ogg")
-				AddEscortRequestMenu(delayedGroup)
+				local TDelayed = AddEscortRequestMenu(delayedGroup)
+				if TDelayed then
+					local delayedPlayerName = delayedPlayer:GetPlayerName() or fallbackPlayerName
+					MESSAGE:New(TDelayed:Format("WELCOME_ESCORT_AVAILABLE_PLAYER", delayedPlayerName), 10, ""):ToGroup(delayedGroup)
+					trigger.action.outSoundForGroup(delayedGroup:GetID(), "ding.ogg")
+				end
 			end, {UnitName, groupName, playerName}, 10)
 		end
 	end
@@ -1793,22 +1801,75 @@ function static:processPlayerSpawn(player, zoneNameOverride)
     end
 
 
+local function CanOfferWingManRequest(groupName, state)
+    return not (escortGroups[groupName] or state.escortLaunching or state.wingMan)
+end
+
+local function BuildEscortRequestMenu(group, groupName, wingManEligible)
+    local T = getMooseGroupTranslator(group)
+    RemoveEscortRequestMenuHandle(groupName)
+    local requestMenu = MENU_GROUP:New(group, T:Get("WELCOME_MENU_REQUEST_ESCORT"))
+    escortRequestMenus[groupName] = requestMenu
+    menuEscortRequest[groupName] = requestMenu
+    if wingManEligible then
+        bc:_addWingManRequestCommands(group, requestMenu, T)
+    else
+        MENU_GROUP_COMMAND:New(group, T:Get("WELCOME_MENU_ESCORT_SAME_ALTITUDE"), requestMenu, EscortClientGroup, group, 0)
+        MENU_GROUP_COMMAND:New(group, T:Format("WELCOME_MENU_ESCORT_ABOVE", 2000), requestMenu, EscortClientGroup, group, 2000)
+        MENU_GROUP_COMMAND:New(group, T:Format("WELCOME_MENU_ESCORT_ABOVE", 5000), requestMenu, EscortClientGroup, group, 5000)
+        MENU_GROUP_COMMAND:New(group, T:Format("WELCOME_MENU_ESCORT_ABOVE", 10000), requestMenu, EscortClientGroup, group, 10000)
+    end
+    return T
+end
+
 function AddEscortRequestMenu(group)
     if GlobalSettings.pvpEnabled == true and PvPEscorts ~= true then return end
     if not group then
         return
     end
-    local T = getMooseGroupTranslator(group)
     local groupName = group:GetName()
-    RemoveEscortRequestMenuHandle(groupName)
-    local requestMenu = MENU_GROUP:New(group, T:Get("WELCOME_MENU_REQUEST_ESCORT"))
-    escortRequestMenus[groupName] = requestMenu
-    menuEscortRequest[groupName] = requestMenu
-    MENU_GROUP_COMMAND:New(group, T:Get("WELCOME_MENU_ESCORT_SAME_ALTITUDE"), requestMenu, EscortClientGroup, group, 0)
-    MENU_GROUP_COMMAND:New(group, T:Format("WELCOME_MENU_ESCORT_ABOVE", 2000), requestMenu, EscortClientGroup, group, 2000)
-    MENU_GROUP_COMMAND:New(group, T:Format("WELCOME_MENU_ESCORT_ABOVE", 5000), requestMenu, EscortClientGroup, group, 5000)
-    MENU_GROUP_COMMAND:New(group, T:Format("WELCOME_MENU_ESCORT_ABOVE", 10000), requestMenu, EscortClientGroup, group, 10000)
+    local state = spawnedGroups[groupName]
+    local wingManEligible = EnableWingMan == true and state and state.wingManEligible
+    if wingManEligible then
+        if not CanOfferWingManRequest(groupName, state) then return end
+        -- Keep the slot ID even when population blocks its request menu.
+        state.wingManMenuGroupId = group:GetID()
+        if bc:_wingManPlayerCount() > bc:_wingManPlayerLimit() then
+            RemoveEscortRequestMenuHandle(groupName)
+            state.wingManMenuPopulationBlocked = true
+            return
+        end
+        state.wingManMenuPopulationBlocked = nil
+    end
+    return BuildEscortRequestMenu(group, groupName, wingManEligible)
 end
+
+function RefreshWingManRequestMenus(bluePlayers, blueCasPlayerCount)
+    local groupNames = bc.groupNameByPlayer
+    if not groupNames then return end
+    local groupIds = bc.groupByPlayer
+    local overLimit = blueCasPlayerCount > bc:_wingManPlayerLimit()
+    for _, player in ipairs(bluePlayers) do
+        local groupName = player.isAirplane and groupNames[player.playerName]
+        local state = groupName and spawnedGroups[groupName]
+        local groupId = state and state.wingManMenuGroupId
+        if groupId and state.wingManEligible and groupId == groupIds[player.playerName]
+            and CanOfferWingManRequest(groupName, state) then
+            local requestMenu = escortRequestMenus[groupName]
+            if overLimit and requestMenu then
+                RemoveEscortRequestMenuHandle(groupName)
+                state.wingManMenuPopulationBlocked = true
+            elseif not overLimit and state.wingManMenuPopulationBlocked then
+                local group = GROUP:FindByName(groupName)
+                if group and group:IsAlive() and group:GetID() == groupId then
+                    state.wingManMenuPopulationBlocked = nil
+                    BuildEscortRequestMenu(group, groupName, true)
+                end
+            end
+        end
+    end
+end
+
 function EnableEscortRequestMenu(group)
     if not group then
         return
@@ -1851,14 +1912,18 @@ local function BuildEscortEngageAirTask(rangeNm)
     }
 end
 
-local function BuildEscortFollowTask(clientGroup, relativePosition)
+local function EscortAutoAirRangeNm(state)
+    return state and state.wingMan and 20 or 40
+end
+
+local function BuildEscortFollowTask(clientGroup, relativePosition, state)
     return {
         id = "Escort",
         params = {
             groupId = clientGroup:GetID(),
             pos = relativePosition,
             lastWptIndexFlag = false,
-            engagementDistMax = UTILS.NMToMeters(40),
+            engagementDistMax = UTILS.NMToMeters(EscortAutoAirRangeNm(state)),
             targetTypes = { "Air" },
         },
     }
@@ -1971,7 +2036,7 @@ local function BuildEscortOrbitCommandTask(escortGroup, center, altitudeFeet, sp
     return escortGroup:TaskRoute(waypoints), needsTransit
 end
 
-local function SetEscortNativeTask(escortGroup, primaryTask, rot)
+local function SetEscortNativeTask(escortGroup, primaryTask, rot, state)
     if not escortGroup or not escortGroup:IsAlive() then
         return false
     end
@@ -1994,7 +2059,7 @@ local function SetEscortNativeTask(escortGroup, primaryTask, rot)
             id = "ComboTask",
             params = {
                 tasks = {
-                    BuildEscortEngageAirTask(40),
+                    BuildEscortEngageAirTask(EscortAutoAirRangeNm(state)),
                     primaryTask,
                 },
             },
@@ -2008,10 +2073,10 @@ local function SetEscortFollowMode(groupName, clientGroup, relativePosition)
     if not escortGroup then
         return false
     end
-    if not SetEscortNativeTask(escortGroup, BuildEscortFollowTask(clientGroup, relativePosition), 2) then
+    local state = spawnedGroups[groupName]
+    if not SetEscortNativeTask(escortGroup, BuildEscortFollowTask(clientGroup, relativePosition, state), 2) then
         return false
     end
-    local state = spawnedGroups[groupName]
     if state then
         state.escortMode = "follow"
     end
@@ -2052,7 +2117,7 @@ local function ScheduleInitialEscortTask(groupName, clientGroup, escortGroup, es
         else
             local orbitCenter = args.escortHomeCoord or args.clientGroup:GetPointVec2()
             if orbitCenter then
-                if SetEscortNativeTask(args.escortGroup, BuildEscortOrbitTask(orbitCenter, 10000, 350), 3) then
+                if SetEscortNativeTask(args.escortGroup, BuildEscortOrbitTask(orbitCenter, 10000, 350), 3, initialState) then
                     local state = spawnedGroups[args.groupName]
                     if state then
                         state.escortMode = "holding"
@@ -2102,10 +2167,14 @@ function HandleEscortLandingForGroupName(groupName, orbitCenter)
         return
     end
 
+    local state = spawnedGroups[groupName]
+    if state and state.wingMan then
+        ReturnWingManEscort(state.wingMan)
+        return
+    end
     local escortGroup = escortGroups[groupName]
     if escortGroup then
         local clientGroup = GROUP:FindByName(groupName)
-        local state = spawnedGroups[groupName]
         if state and state.escortMode ~= "follow" then
             return
         end
@@ -2127,8 +2196,11 @@ function HandleEscortLandingForGroupName(groupName, orbitCenter)
         return
     end
 
-    if EscortTakeoffFromGround ~= true and (escortRequestMenus[groupName] or menuEscortRequest[groupName]) then
-        RemoveEscortRequestMenuHandle(groupName)
+    if EscortTakeoffFromGround ~= true then
+        if state then state.wingManMenuPopulationBlocked = nil end
+        if escortRequestMenus[groupName] or menuEscortRequest[groupName] then
+            RemoveEscortRequestMenuHandle(groupName)
+        end
     end
 end
 
@@ -2202,7 +2274,7 @@ function GetClosestEscortAirdromeZone(clientGroup, knownClientUnit, knownSide)
     return closestZoneName, closestAirbase
 end
 
-function SpawnEscortInAirBehindClient(clientGroup, templateName, alias, onSpawn, spawnCenterCoord, knownSide, knownCountry)
+function SpawnEscortInAirBehindClient(clientGroup, templateName, alias, onSpawn, spawnCenterCoord, knownSide, knownCountry, aircraftCount)
     if not clientGroup or not templateName or not alias then
         return nil
     end
@@ -2227,7 +2299,7 @@ function SpawnEscortInAirBehindClient(clientGroup, templateName, alias, onSpawn,
     local spawnHeading = tonumber(clientHeading) or 0
     spawnHeading = ((spawnHeading % 360) + 360) % 360
 
-    local sp = SPAWN:NewWithAlias(templateName, alias):InitGrouping(2)
+    local sp = SPAWN:NewWithAlias(templateName, alias):InitGrouping(aircraftCount or 2)
     if GlobalSettings.pvpEnabled == true then
         local clientUnit
         if knownSide == nil or knownCountry == nil then clientUnit = clientGroup:GetUnit(1) end
@@ -2243,7 +2315,7 @@ function SpawnEscortInAirBehindClient(clientGroup, templateName, alias, onSpawn,
     return sp:SpawnFromCoordinate(coord)
 end
 
-function SpawnEscortFromGround(clientGroup, templateName, alias, onSpawn, knownHomebase, knownSide, knownCountry)
+function SpawnEscortFromGround(clientGroup, templateName, alias, onSpawn, knownHomebase, knownSide, knownCountry, aircraftCount)
     if not clientGroup or not templateName or not alias then
         return nil
     end
@@ -2257,7 +2329,8 @@ function SpawnEscortFromGround(clientGroup, templateName, alias, onSpawn, knownH
         return nil
     end
 
-    local sp = SPAWN:NewWithAlias(templateName, alias):InitGrouping(2)
+    local need = aircraftCount or 2
+    local sp = SPAWN:NewWithAlias(templateName, alias):InitGrouping(need)
     if GlobalSettings.pvpEnabled == true then
         local clientUnit
         if knownSide == nil or knownCountry == nil then clientUnit = clientGroup:GetUnit(1) end
@@ -2273,7 +2346,6 @@ function SpawnEscortFromGround(clientGroup, templateName, alias, onSpawn, knownH
         end
     end)
 
-    local need = 2
     local terminalType = AIRBASE.TerminalType.OpenMedOrBig
     local freeSpots = homebase:GetFreeParkingSpotsTable(terminalType, false) or {}
     if #freeSpots < need then
@@ -2288,8 +2360,13 @@ function SpawnEscortFromGround(clientGroup, templateName, alias, onSpawn, knownH
     if parkingIds then
         local manifest
         if WarehouseLogistics == true then
-            manifest = bc:_getBlueAiWarehouseLoadout(templateName)
-            if manifest and manifest.unitCount == 1 then
+            if aircraftCount == 1 then
+                manifest = bc:_getWingManWarehouseLoadout(templateName)
+                if not manifest then return nil end
+            else
+                manifest = bc:_getBlueAiWarehouseLoadout(templateName)
+            end
+            if need == 2 and manifest and manifest.unitCount == 1 then
                 local items = {}
                 for index, item in ipairs(manifest.items) do
                     items[index] = { key = item.key, count = item.count * 2 }
@@ -2297,20 +2374,28 @@ function SpawnEscortFromGround(clientGroup, templateName, alias, onSpawn, knownH
                 manifest = { items = items }
             end
         end
-        bc:_prepareBlueAiWarehouseSpawn(templateName, homebase, manifest)
-        spawned = sp:SpawnAtParkingSpot(homebase, parkingIds, SPAWN.Takeoff.Hot)
+        local ready = bc:_prepareBlueAiWarehouseSpawn(templateName, homebase, manifest)
+        if aircraftCount ~= 1 or ready then
+            spawned = sp:SpawnAtParkingSpot(homebase, parkingIds, SPAWN.Takeoff.Hot)
+        end
     end
 
     return spawned
 end
 
-function EscortClientGroup(clientGroup, altitudeAboveFeet)
+function EscortClientGroup(clientGroup, altitudeAboveFeet, wingMan, knownClientUnit)
     if GlobalSettings.pvpEnabled == true and PvPEscorts ~= true then return end
     local T = getMooseGroupTranslator(clientGroup)
     local groupName = clientGroup:GetName()
-    local clientUnit = clientGroup:GetUnit(1)
-    local playerName = clientUnit:GetPlayerName() or groupName
+    local clientUnit = knownClientUnit or clientGroup:GetUnit(1)
+    local playerName = wingMan and wingMan.playerName or clientUnit:GetPlayerName() or groupName
     local escortState = EnsureEscortSpawnState(groupName, playerName)
+    local sharedSlot = EnableWingMan == true and (wingMan or escortState.wingManEligible)
+    if sharedSlot and (escortState.escortLaunching or escortGroups[groupName]) then
+        if wingMan then bc:_releaseWingMan(wingMan) end
+        MESSAGE:New(T:Get("WINGMAN_ESCORT_BUSY"), 10):ToGroup(clientGroup)
+        return
+    end
     local spawnCount = escortState.escortSpawnCount or 1
     local safePlayerName = playerName:gsub("%s+", "_"):gsub("[^%w_%-]", "_")
     local alias = groupName .. "_" .. safePlayerName .. "_Escort_" .. string.format("%03d", spawnCount)
@@ -2329,13 +2414,32 @@ function EscortClientGroup(clientGroup, altitudeAboveFeet)
         escortAltitudeAboveMeters = UTILS.FeetToMeters(altitudeAboveFeet)
     end
     local templateName
-    templateName, escortAltitudeAboveMeters = FindEscortTemplateWithAlias(clientGroup, alias, clientUnit, clientSide, escortAltitudeAboveMeters)
-    if not templateName then return end
+    if wingMan then
+        templateName = wingMan.templateName
+        if not escortHomeBase then
+            bc:_releaseWingMan(wingMan)
+            MESSAGE:New(T:Get("SHOP_NOT_AVAILABLE_NOW"), 10):ToGroup(clientGroup)
+            return
+        end
+    else
+        templateName, escortAltitudeAboveMeters = FindEscortTemplateWithAlias(clientGroup, alias, clientUnit, clientSide, escortAltitudeAboveMeters)
+        if not templateName then return end
+    end
     local escortHomeCoord = escortHomeBase and escortHomeBase:GetCoordinate()
     local spawnedDcsGroup
+    local aircraftCount = wingMan and 1 or nil
+    if sharedSlot then escortState.escortLaunching = true end
+    escortState.wingMan = wingMan
 
     local function OnEscortSpawn(g)
-        if spawnedGroups[groupName] ~= escortState then
+        if spawnedGroups[groupName] ~= escortState or (wingMan and escortState.wingMan ~= wingMan) then
+            if spawnedDcsGroup and spawnedDcsGroup:isExist() then spawnedDcsGroup:destroy() end
+            return
+        end
+        escortState.escortLaunching = nil
+        if wingMan and (not spawnedDcsGroup or not spawnedDcsGroup:isExist() or not bc:_confirmWingMan(wingMan)) then
+            bc:_releaseWingMan(wingMan)
+            escortState.wingMan = nil
             if spawnedDcsGroup and spawnedDcsGroup:isExist() then spawnedDcsGroup:destroy() end
             return
         end
@@ -2372,7 +2476,7 @@ function EscortClientGroup(clientGroup, altitudeAboveFeet)
         if GlobalSettings.pvpEnabled == true then
             spawned = SpawnEscortFromGround(clientGroup, templateName, alias, OnEscortSpawn, escortHomeBase or false, clientSide, clientCountry)
         else
-            spawned = SpawnEscortFromGround(clientGroup, templateName, alias, OnEscortSpawn, escortHomeBase or false)
+            spawned = SpawnEscortFromGround(clientGroup, templateName, alias, OnEscortSpawn, escortHomeBase or false, nil, nil, aircraftCount)
         end
         if not spawned then
             escortSpawnedFromGround = false
@@ -2383,11 +2487,19 @@ function EscortClientGroup(clientGroup, altitudeAboveFeet)
         if GlobalSettings.pvpEnabled == true then
             spawned = SpawnEscortInAirBehindClient(clientGroup, templateName, alias, OnEscortSpawn, escortHomeCoord, clientSide, clientCountry)
         else
-            spawned = SpawnEscortInAirBehindClient(clientGroup, templateName, alias, OnEscortSpawn, escortHomeCoord)
+            spawned = SpawnEscortInAirBehindClient(clientGroup, templateName, alias, OnEscortSpawn, escortHomeCoord, nil, nil, aircraftCount)
         end
     end
 
     spawnedDcsGroup = spawned and spawned:GetDCSObject()
+    if not spawned then
+        escortState.escortLaunching = nil
+        escortState.wingMan = nil
+        if wingMan then
+            bc:_releaseWingMan(wingMan)
+            MESSAGE:New(T:Get("SHOP_NOT_AVAILABLE_NOW"), 10):ToGroup(clientGroup)
+        end
+    end
     escortState.escortSpawnCount = spawnCount + 1
 end
 function AddEscortMenu(group)
@@ -2400,14 +2512,23 @@ function AddEscortMenu(group)
         escortMenus[groupName]:Remove()
     end
 
-    escortMenus[groupName] = MENU_GROUP:New(group, T:Get("WELCOME_MENU_ESCORT"))
-    MENU_GROUP_COMMAND:New(group, T:Get("WELCOME_MENU_PATROL_AHEAD"), escortMenus[groupName], PatrolAhead, group)
-    MENU_GROUP_COMMAND:New(group, T:Get("WELCOME_MENU_RACETRACK_NOSE"), escortMenus[groupName], RaceTrackOnNose, group)
-    MENU_GROUP_COMMAND:New(group, T:Get("WELCOME_MENU_RACETRACK_LEFT_RIGHT"), escortMenus[groupName], RaceTrackLeftToRight, group)
-    MENU_GROUP_COMMAND:New(group, T:Get("WELCOME_MENU_RACETRACK_RIGHT_LEFT"), escortMenus[groupName], RaceTrackRightToLeft, group)
-    MENU_GROUP_COMMAND:New(group, T:Get("WELCOME_MENU_START_ORBIT"), escortMenus[groupName], EscortOrbit, group)
-    MENU_GROUP_COMMAND:New(group, T:Get("WELCOME_MENU_REJOIN"), escortMenus[groupName], EscortRejoin, group)
-    MENU_GROUP_COMMAND:New(group, T:Get("WELCOME_MENU_ESCORT_RTB"), escortMenus[groupName], EscortAbort, group)
+    local menu = MENU_GROUP:New(group, T:Get("WELCOME_MENU_ESCORT"))
+    escortMenus[groupName] = menu
+    local state = spawnedGroups[groupName]
+    if state and state.wingMan then
+        bc:_addWingManOrderCommands(group, menu, T, state.wingMan)
+    else
+        MENU_GROUP_COMMAND:New(group, T:Get("WELCOME_MENU_PATROL_AHEAD"), menu, PatrolAhead, group)
+        MENU_GROUP_COMMAND:New(group, T:Get("WELCOME_MENU_RACETRACK_NOSE"), menu, RaceTrackOnNose, group)
+        MENU_GROUP_COMMAND:New(group, T:Get("WELCOME_MENU_RACETRACK_LEFT_RIGHT"), menu, RaceTrackLeftToRight, group)
+        MENU_GROUP_COMMAND:New(group, T:Get("WELCOME_MENU_RACETRACK_RIGHT_LEFT"), menu, RaceTrackRightToLeft, group)
+        MENU_GROUP_COMMAND:New(group, T:Get("WELCOME_MENU_START_ORBIT"), menu, EscortOrbit, group)
+    end
+    MENU_GROUP_COMMAND:New(group, T:Get("WELCOME_MENU_REJOIN"), menu, EscortRejoin, group)
+    MENU_GROUP_COMMAND:New(group, T:Get("WELCOME_MENU_ESCORT_RTB"), menu, EscortAbort, group)
+    if state and state.wingMan then
+        bc:_addWingManRangeMenus(group, menu, T, state.wingMan)
+    end
 end
 function RemoveEscortMenu(group)
     local groupName = group:GetName()
@@ -2447,10 +2568,20 @@ local function CleanupEscortForGroupName(groupName, destroyEscort, notifyDestroy
     local clientGroup = GROUP:FindByName(groupName)
     if clientGroup then
         RemoveEscortMenu(clientGroup)
+    else
+        escortMenus[groupName] = nil
     end
 
     local state = spawnedGroups[groupName]
+    local wasWingMan = state and state.wingMan
     if state then
+        if wasWingMan then bc:_releaseWingMan(wasWingMan) end
+        state.wingMan = nil
+        state.escortLaunching = nil
+        if state.escortLandingCleanup then
+            timer.removeFunction(state.escortLandingCleanup)
+            state.escortLandingCleanup = nil
+        end
         state.escortHomebase = nil
         state.escortHomeCoord = nil
         if not notifyDestroyed then state.escortAltitudeAboveMeters = nil end
@@ -2460,7 +2591,13 @@ local function CleanupEscortForGroupName(groupName, destroyEscort, notifyDestroy
         state.escortLossCheckScheduled = nil
     end
 
-    if notifyDestroyed and clientGroup and clientGroup:IsAlive() then
+    if wasWingMan and clientGroup and clientGroup:IsAlive()
+        and lc.groupMenuTokens[wasWingMan.groupId] == wasWingMan.token then
+        if notifyDestroyed then
+            trigger.action.outTextForGroup(wasWingMan.groupId, L10N:ForGroup(wasWingMan.groupId):Get("WINGMAN_LOST"), 10)
+        end
+        AddEscortRequestMenu(clientGroup)
+    elseif notifyDestroyed and not wasWingMan and clientGroup and clientGroup:IsAlive() then
         local groupId = clientGroup:GetID()
         local groupMenuToken = lc.groupMenuTokens[groupId]
         local spawnCount = state.escortSpawnCount
@@ -2494,6 +2631,80 @@ local function CleanupEscortForGroupName(groupName, destroyEscort, notifyDestroy
         state.escortReplacementTimer = replacementTimer
         local T = getMooseGroupTranslator(clientGroup)
         MESSAGE:New(T:Get("WELCOME_ESCORT_DESTROYED"), 10):ToGroup(clientGroup)
+    end
+end
+
+function FinishWingManEscort(wingMan)
+    local state = spawnedGroups[wingMan.groupName]
+    if state and state.wingMan == wingMan then
+        CleanupEscortForGroupName(wingMan.groupName, true, false)
+    else
+        bc:_releaseWingMan(wingMan)
+    end
+end
+
+function ReturnWingManEscort(wingMan)
+    local state = spawnedGroups[wingMan.groupName]
+    if not state or state.wingMan ~= wingMan or wingMan.returning then return end
+    wingMan.returning = true
+    wingMan.returnDeadline = timer.getTime() + 2400
+    local escortGroup = escortGroups[wingMan.groupName]
+    if not escortGroup or not escortGroup:IsAirborne() then
+        CleanupEscortForGroupName(wingMan.groupName, true, false)
+        return
+    end
+    escortPendingJoin[wingMan.groupName] = nil
+    local clientGroup = GROUP:FindByName(wingMan.groupName)
+    if clientGroup then RemoveEscortMenu(clientGroup) end
+    RouteEscortHome(wingMan.groupName, escortGroup)
+end
+
+function HandleReturningEscortLanding(nativeGroup, unitName)
+    local owner = escortOwnerByUnitName[unitName]
+    local state = owner and spawnedGroups[owner]
+    local flight = state and escortGroups[owner]
+    if not state or not state.wingManEligible or state.escortMode ~= "rtb" or state.escortLandingCleanup or not flight
+        or flight:GetDCSObject() ~= nativeGroup or not flight:AllOnGround() then return end
+    state.escortLandingCleanup = timer.scheduleFunction(function()
+        if spawnedGroups[owner] == state and escortGroups[owner] == flight then
+            local wasWingMan = state.wingMan
+            state.escortLandingCleanup = nil
+            CleanupEscortForGroupName(owner, true, false)
+            if not wasWingMan and state.wingManMenuGroupId then
+                local clientGroup = GROUP:FindByName(owner)
+                if clientGroup and clientGroup:IsAlive() and clientGroup:GetID() == state.wingManMenuGroupId then
+                    AddEscortRequestMenu(clientGroup)
+                end
+            end
+        end
+        return nil
+    end, nil, timer.getTime() + 60)
+end
+
+function PruneWingManEscortMenus(groupName, state, groupId, removeNativeMenus)
+    if state.wingManMenuGroupId ~= groupId then return end
+    state.wingManMenuGroupId = nil
+    state.wingManMenuPopulationBlocked = nil
+    if removeNativeMenus then
+        RemoveEscortRequestMenuHandle(groupName)
+        local menu = escortMenus[groupName]
+        if menu then menu:Remove() end
+    else
+        -- Remove the retired menu entries without refreshing the native group name.
+        local groupIndex = MENU_INDEX.Group[groupName]
+        local function retire(menu)
+            if not menu or not groupIndex or groupIndex.Menus[menu.Path] ~= menu then return end
+            for _, child in pairs(menu.Menus or {}) do retire(child) end
+            MENU_INDEX:ClearGroupMenu(menu.Group, menu.Path)
+        end
+        retire(escortRequestMenus[groupName] or menuEscortRequest[groupName])
+        retire(escortMenus[groupName])
+        escortRequestMenus[groupName] = nil
+        menuEscortRequest[groupName] = nil
+    end
+    escortMenus[groupName] = nil
+    if state.wingMan and state.wingMan.groupId == groupId then
+        CleanupEscortForGroupName(groupName, true, false)
     end
 end
 
@@ -2644,6 +2855,10 @@ function RaceTrackRightToLeft(group)
 end
 function EscortRejoin(group)
     local T = getMooseGroupTranslator(group)
+    if EnableWingMan == true then
+        local state = spawnedGroups[group:GetName()]
+        if state and state.wingMan and state.wingMan.returning then return end
+    end
     local groupName = group:GetName()
     local escortGroup = escortGroups[groupName]
     if escortGroup then
@@ -2659,8 +2874,8 @@ function EscortRejoin(group)
             end
         else
             local clientCoord = group:GetPointVec2()
-            if SetEscortNativeTask(escortGroup, BuildEscortOrbitTask(clientCoord, 10000, 350), 2) then
-                local state = spawnedGroups[group:GetName()]
+            local state = spawnedGroups[groupName]
+            if SetEscortNativeTask(escortGroup, BuildEscortOrbitTask(clientCoord, 10000, 350), 2, state) then
                 if state then
                     state.escortMode = "landing_hold"
                 end
@@ -2681,6 +2896,11 @@ function EscortAbort(group)
         escortGroup = nil
     end
     if escortGroup then
+        local state = spawnedGroups[groupName]
+        if state and state.wingMan then
+            ReturnWingManEscort(state.wingMan)
+            return
+        end
         escortPendingJoin[groupName] = nil
         RemoveEscortMenu(group)
         RouteEscortHome(groupName, escortGroup)
@@ -2739,7 +2959,7 @@ function HandleEscortTakeoff(unitName, playerName, playerGroupName, unitType)
             end, nil, timer.getTime() + 30)
         elseif state.escortHomeCoord then
             if not escortPendingJoin[escortOwnerGroupName] then
-                if not SetEscortNativeTask(escortGroup, BuildEscortOrbitTask(state.escortHomeCoord, 10000, 350), 3) then
+                if not SetEscortNativeTask(escortGroup, BuildEscortOrbitTask(state.escortHomeCoord, 10000, 350), 3, state) then
                     return
                 end
                 state.escortMode = "holding"
@@ -2755,7 +2975,9 @@ function HandleEscortTakeoff(unitName, playerName, playerGroupName, unitType)
     if not playerName or playerName == "" then
         return
     end
-    if not IsEscortEligibleType(unitType) then
+    local currentState = spawnedGroups[playerGroupName]
+    if not (EnableWingMan == true and currentState and currentState.wingManEligible)
+        and not IsEscortEligibleType(unitType) then
         return
     end
     local playerGroup = GROUP:FindByName(playerGroupName)
@@ -2763,10 +2985,10 @@ function HandleEscortTakeoff(unitName, playerName, playerGroupName, unitType)
         return
     end
 
-    local T = getMooseGroupTranslator(playerGroup)
     EnsureEscortSpawnState(playerGroupName, playerName)
     local escortGroup = escortGroups[playerGroupName]
     if escortGroup and (not escortGroup:IsAlive() or spawnedGroups[playerGroupName].escortMode == "rtb") then
+        if EnableWingMan == true and currentState and currentState.wingManEligible and escortGroup:IsAlive() then return end
         CleanupEscortForGroupName(playerGroupName, false, false)
         escortGroup = nil
     end
@@ -2787,16 +3009,17 @@ function HandleEscortTakeoff(unitName, playerName, playerGroupName, unitType)
             local messageKey = escortGroup:IsAirborne(true)
                 and "WELCOME_ESCORT_HEADING_TO_POSITION"
                 or "WELCOME_ESCORT_STILL_GROUND"
+            local T = getMooseGroupTranslator(playerGroup)
             MESSAGE:New(T:Get(messageKey), 20):ToGroup(playerGroup)
         end
     end
 
     if not escortGroup and not escortRequestMenus[playerGroupName] then
-        if EscortTakeoffFromGround ~= true then
+        local requestTranslator = AddEscortRequestMenu(playerGroup)
+        if requestTranslator and EscortTakeoffFromGround ~= true then
             local playerUnit = UNIT:FindByName(unitName)
-            MESSAGE:New(T:Format("WELCOME_ESCORT_AVAILABLE_PLAYER", playerName), 10, ""):ToUnit(playerUnit)
+            MESSAGE:New(requestTranslator:Format("WELCOME_ESCORT_AVAILABLE_PLAYER", playerName), 10, ""):ToUnit(playerUnit)
         end
-        AddEscortRequestMenu(playerGroup)
     end
 end
 
@@ -2944,6 +3167,19 @@ function static:OnEventPlayerLeaveUnit(EventData)
     if EventData.IniUnit and EventData.IniPlayerName then
         local playerName = EventData.IniPlayerName
         local playerUnit = EventData.IniUnit
+        local playerGroup = playerUnit:GetGroup()
+        local groupId = playerGroup and playerGroup:GetID()
+        local groupName = EventData.IniGroupName
+        if not groupName or groupName == "" then
+            groupName = playerGroup and playerGroup:GetName() or playerUnit.GroupName
+        end
+        local currentId = bc.groupByPlayer and bc.groupByPlayer[playerName]
+        if currentId then
+            local currentName = bc.groupNameByPlayer[playerName]
+            local owner = groupId and bc.playerNames[groupId]
+            if (groupId and groupId ~= currentId) or (groupName and groupName ~= currentName)
+                or (owner and owner ~= playerName) then return end
+        end
         bc:markCasMissionPlayerUnavailable(playerName)
         bc:markSeadMissionPlayerUnavailable(playerName)
         local side = playerUnit:GetCoalition()
@@ -2958,13 +3194,11 @@ function static:OnEventPlayerLeaveUnit(EventData)
         bc:resetTempStats(playerName, true)
         bc:clearRefuelRewardState(playerName, playerUnit:GetName())
         if Hunt then bc.huntDone[playerName] = nil end
-        local playerGroup = playerUnit:GetGroup()
-        local groupName = playerGroup and playerGroup:GetName()
         if (not groupName) and globalCallsignAssignments[playerName] then
             groupName = globalCallsignAssignments[playerName].groupName
         end
 
-        local groupId = playerGroup and playerGroup:GetID() or (bc.groupByPlayer and bc.groupByPlayer[playerName])
+        groupId = groupId or currentId
         if groupId then
             lc:pruneGroupMenus(groupId, groupName)
         end

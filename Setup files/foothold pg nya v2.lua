@@ -85,10 +85,6 @@ local function BuildEnabledTemplateList(masterList, ...)
 end
 
 upgrades = {
-    carrier = {
-        blue = {},
-        red = {}
-    },
     reDcarrier = {
         blue = {},
         red = {"Molniya", "Grisha", "Rezky","Molniya","Grisha", "Molniya","Grisha", "Molniya","SpeedBoats", "SpeedBoats","Rezky","SpeedBoats"}
@@ -292,7 +288,6 @@ upgrades = {
 
 flavor = {
 	aldhafra = L10N:Format("PG_FLAVOR_AL_DHAFRA", 1),
-	carrier = L10N:Get("PG_FLAVOR_CARRIER"),
 	alain = L10N:Format("PG_FLAVOR_AL_AIN", 3),
 	alhuti = L10N:Format("PG_FLAVOR_AL_HUTI", 4),
 	minhad = L10N:Format("PG_FLAVOR_AL_MINHAD", 5),
@@ -679,7 +674,6 @@ zones = {
     minhad = ZoneCommander:new({facility='airbase', isPlaneSpawn=true, isHeloSpawn=true, zone='Al Minhad AFB', size='big', side=1, level=25, upgrades=upgrades.Minhad, crates={}, flavorText=flavor.minhad}),
     sharjah = ZoneCommander:new({facility='airbase', isPlaneSpawn=true, isHeloSpawn=true, zone='Sharjah', size='big', side=1, level=25, upgrades=upgrades.Sharjah, crates={}, flavorText=flavor.sharjah}),
     khaimah = ZoneCommander:new({facility='airbase', isPlaneSpawn=true, isHeloSpawn=true, zone='Ras Al Khaimah', size='big', side=1, level=25, upgrades=upgrades.regularzone, crates={}, flavorText=flavor.khaimah}),
-    carrier = ZoneCommander:new({facility='carrier', isHeloSpawn=Era ~= 'Vietnam' and true or nil, zone='Carrier Group', side=StartNormal and 2 or 0, level=25, upgrades=upgrades.carrier, crates={}, flavorText=flavor.carrier}),
     alpha = ZoneCommander:new({facility='farp', isHeloSpawn=true, zone='Alpha', size='small', side=1, level=25, upgrades=upgrades.regularzone, crates={}, flavorText=flavor.alpha}),
     khasab = ZoneCommander:new({facility='airbase', isPlaneSpawn=true, isHeloSpawn=true, zone='Khasab', size='big', side=1, level=25, upgrades=upgrades.Khasab, crates={}, flavorText=flavor.khasab}),
     charlie = ZoneCommander:new({facility='farp', isHeloSpawn=true, zone='Charlie', size='small', side=1, level=25, upgrades=upgrades.Charlie, crates={}, flavorText=flavor.charlie}),
@@ -1652,14 +1646,23 @@ if GlobalSettings.pvpEnabled ~= true then
 end
 
 zones.sharjah.airbaseName = "Sharjah Intl"
+zones.sharjah.c130DeliveryOrigin = "dynamic"
 zones.bandarlengeh.airbaseName = "Bandar Lengeh"
+zones.bandarlengeh.c130DeliveryOrigin = "fixed"
 zones.kish.airbaseName = "Kish Intl"
+zones.kish.c130DeliveryOrigin = "fixed"
 zones.khaimah.airbaseName = "Ras Al Khaimah Intl"
+zones.khaimah.c130DeliveryOrigin = "dynamic"
 zones.minhad.airbaseName = "Al Minhad AFB"
+zones.minhad.c130DeliveryOrigin = "dynamic"
 zones.fujairah.airbaseName = "Fujairah Intl"
+zones.fujairah.c130DeliveryOrigin = "dynamic"
 zones.alain.airbaseName = "Al Ain Intl"
+zones.alain.c130DeliveryOrigin = "dynamic"
 zones.bandarabbas.airbaseName = "Bandar Abbas Intl"
+zones.bandarabbas.c130DeliveryOrigin = "fixed"
 zones.khasab.airbaseName = "Khasab"
+zones.khasab.c130DeliveryOrigin = "fixed"
 zones.echo.airbaseName = "FARP Echo"
 zones.foxtrot.airbaseName = "Foxtrot"
 zones.sunny.airbaseName = "FARP Sunny"
@@ -1668,8 +1671,10 @@ zones.radio.airbaseName = "Radio Tower"
 zones.alhuti.airbaseName = "Al Huti"
 zones.alkhatim.airbaseName = "Al Khatim"
 zones.qeshmisland.airbaseName = "Qeshm Island"
+zones.qeshmisland.c130DeliveryOrigin = "fixed"
 zones.factory.airbaseName = "Factory"
 zones.aldhafra.airbaseName = "Al Dhafra AFB"
+zones.aldhafra.c130DeliveryOrigin = "fixed"
 zones.delta.airbaseName = "FARP Delta"
 zones.golf.airbaseName = "FARP Golf"
 zones.rampkongo.airbaseName = "Ramp-Kongo"
@@ -1684,8 +1689,10 @@ zones.moradi.airbaseName = "Moradi"
 zones.charlie.airbaseName = "Charlie"
 zones.alpha.airbaseName = "Alpha"
 zones.lar.airbaseName = "Lar"
+zones.lar.c130DeliveryOrigin = "fixed"
 zones.redcarrier.airbaseName = "CVN-73"
-zones.carrier.airbaseName = "CVN-72"
+-- Preserve the aircraft list previously selected by the disabled Carrier Group zone.
+bc.aircraftListSideByAirbase = { ["CVN-72"] = 0 }
 
 
 
@@ -5339,7 +5346,6 @@ supplyZones = {
     'Delta',
     'Echo',
     'Golf',
-    'Carrier Group',
     'Khamets',
     'Kish intl',
     'Bandar Lengeh',
@@ -5503,8 +5509,6 @@ if GlobalSettings.pvpEnabled ~= true and CustomFlags['StartNormalFalse'] == true
     zones.foxtrot.size = 'small'
 end
 
-local disableBlueCarrierAfterInit = GlobalSettings.pvpEnabled == true or not StartNormal
-
 if not bc.saveLoaded then
     applyRandomRedUpgrades()
     applyRandomBlueUpgrades()
@@ -5516,9 +5520,7 @@ if not bc.saveLoaded then
 			home._regularSupplyReady = home:_regularSupplyMaxStock()
 		end
     elseif not StartNormal then
-        if zones.carrier.active then
-            zones.lar.LogisticCenter = true
-        end
+        zones.lar.LogisticCenter = true
 		DestroyOnce = true
     else
 		DoItOnce = true
@@ -5562,16 +5564,11 @@ if GlobalSettings.pvpEnabled ~= true and DestroyOnce then
 	then
 		zones.hiddenwaters:MakeZoneRedAndUpgrade()
 	end
-    zones.carrier:disableZone(true)
     zones.lardefence:disableZone(true)
 	zones.dhafradefence:AwakenZoneAndUpgrade()
 	bc:addConnection("Al Dhafra-Defence", "Al Dhafra",true)
 	bc:addHiddenConnection("Al Dhafra", "Al Minhad AFB")
 	zones.hidden4:MakeZoneRedAndUpgrade()
-end
-
-if zones.carrier.active then
-	zones.carrier:disableZone(true)
 end
 
 local carriersShouldBeActive = Era ~= 'Vietnam' and (StartNormal or not zones.redcarrier.active)

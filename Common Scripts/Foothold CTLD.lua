@@ -513,6 +513,13 @@ end
 function addCTLDZonesForBlueControlled(zoneName, knownZone)
     if zoneName then
         local zoneObj = (GlobalSettings.pvpEnabled == true and knownZone) or bc:getZoneByName(zoneName)
+        if knownZone and knownZone.side ~= 0 and knownZone.transferReservations then
+            local transfers = Foothold_ctld.upgradeTransfers
+            for _, order in pairs(knownZone.transferReservations) do
+                local run = transfers.active[order]
+                if run then transfers.returnCapturedTransfer(run) end
+            end
+        end
         if zoneObj and not zoneName:lower():find("hidden") and not zoneName:lower():find("dropzone") and not 
             zoneName:lower():find("carrier") and not zoneName:lower():find("fob alpha") then
             if not zoneObj.active then
@@ -547,6 +554,8 @@ function addCTLDZonesForBlueControlled(zoneName, knownZone)
             end
         end
     end
+    local delivery = Foothold_ctld.specialDelivery
+    if delivery and zoneName then delivery.zoneChanged(zoneName) end
 end
 
 local scheduler = SCHEDULER:New(nil, function()
@@ -1444,6 +1453,8 @@ local function samMergeTryMergeComponentIntoNearbySystem(self, Group, Vehicle, c
   end
 
   if self.directorRadarTemplates then self:_inheritDirectorRadarDiscovery(systemGroup, mergedGroup) end
+  -- A delayed build callback can still hold the old system wrapper.
+  systemGroup._samMergeReplacement = mergedGroup
   if systemGroup and systemGroup:IsAlive() then systemGroup:Destroy() end
   if Vehicle and Vehicle:IsAlive() then Vehicle:Destroy() end
 
@@ -3217,11 +3228,9 @@ end
 
 local function ResolveTrackedCarrierDimensions(Entry, UnitObject)
   local UnitDimensions = Entry._unitDim
-  if UnitObject and UnitObject.isExist and UnitObject:isExist() then
-    if not UnitDimensions then
-      UnitDimensions = ZONE_SUPPLY_AIRCRAFT_DIMENSIONS[UnitObject:getTypeName()]
-      Entry._unitDim = UnitDimensions
-    end
+  if not UnitDimensions and UnitObject and UnitObject.isExist and UnitObject:isExist() then
+    UnitDimensions = ZONE_SUPPLY_AIRCRAFT_DIMENSIONS[UnitObject:getTypeName()]
+    Entry._unitDim = UnitDimensions
   end
   return UnitDimensions
 end
@@ -3257,6 +3266,7 @@ local function UpdateC130AttachDetachState(Entry, Key, CoordinatesVec3, UnitObje
   if Entry.detached and (InAir or CTLD_Logging) then
     c130SupplyLogOnce(Entry, Key, "_fhLogDetach", "DETACHED")
   end
+  return InAir
 end
 
 local function ClearZoneSupplyLandingState(Entry, StaticObject)
@@ -3366,8 +3376,29 @@ local function refreshZoneSupplyOnboardForEntry(Entry)
   end
 end
 
-local function removeTrackedZoneSupply(Key, ConsumeKit)
+local function removeTrackedZoneSupply(Key, ConsumeKit, lostCarrierId)
   local Entry = zoneSupplyCrates[Key]
+  if Entry and Entry.specialDeliveryRun then
+    zoneSupplyCrates[Key] = nil
+    Foothold_ctld.specialDelivery.recover(Entry)
+    return
+  end
+  if Entry and Entry.transferRun then
+    local run, i = Entry.transferRun, Entry.transferIndex
+    if lostCarrierId and run.order.pieces[i].aboard then
+      local losses = run.lostWithCarrier or {}
+      run.lostWithCarrier = losses
+      losses[i] = lostCarrierId
+      local allLost = true
+      for index = 1, #run.order.pieces do
+        if losses[index] ~= lostCarrierId then allLost = false; break end
+      end
+      if allLost then run.order.returnToOrigin = true end
+    end
+    zoneSupplyCrates[Key]=nil
+    Foothold_ctld.upgradeTransfers.recover(run,i)
+    return
+  end
   if Entry and Entry.airbaseKit then
     local kit = Entry.airbaseKit
     kit.invalid = true
@@ -3509,11 +3540,10 @@ local function BuildTrackedZoneSupplyEntry(CargoItem, StaticObject, PickupZoneNa
     InitialVec3 = InitialCoordinate and InitialCoordinate:GetVec3() or nil
   end
 
-  local UnitDimensions = nil
-  if CarrierUnitObject and CarrierUnitObject.isExist and CarrierUnitObject:isExist() then
-    UnitDimensions = ZONE_SUPPLY_AIRCRAFT_DIMENSIONS[CarrierUnitObject:getTypeName()]
-  end
-  local IsC130 = CarrierUnitObject and CarrierUnitObject.isExist and CarrierUnitObject:isExist() and CarrierUnitObject:getTypeName() == "C-130J-30"
+  local CarrierExists = CarrierUnitObject and CarrierUnitObject.isExist and CarrierUnitObject:isExist()
+  local CarrierType = CarrierExists and CarrierUnitObject:getTypeName()
+  local UnitDimensions = CarrierType and ZONE_SUPPLY_AIRCRAFT_DIMENSIONS[CarrierType] or nil
+  local IsC130 = CarrierExists and CarrierType == "C-130J-30"
 
   local EntryData = {
     cargo = CargoItem,
@@ -3523,8 +3553,7 @@ local function BuildTrackedZoneSupplyEntry(CargoItem, StaticObject, PickupZoneNa
     groupId = GroupId,
     playerName = PlayerName,
     unitName = UnitName,
-    aircraftId = CarrierUnitObject and CarrierUnitObject.isExist and CarrierUnitObject:isExist()
-      and bc:getCareerAircraftId(CarrierUnitObject:getTypeName()) or nil,
+    aircraftId = CarrierType and bc:getCareerAircraftId(CarrierType) or nil,
     _unitObj = CarrierUnitObject,
     _unitDim = UnitDimensions,
     _isC130 = IsC130,
@@ -3559,11 +3588,17 @@ local function BuildTrackedZoneSupplyEntry(CargoItem, StaticObject, PickupZoneNa
   return EntryData
 end
 
-local function getZoneSupplyCargoTrackingKey(CargoItem)
-  local cargoIdentifier = (CargoItem.GetID and CargoItem:GetID()) or CargoItem.ID
-  if cargoIdentifier then return cargoIdentifier end
-  local staticObject = (CargoItem.GetPositionable and CargoItem:GetPositionable()) or nil
-  return staticObject and getZoneSupplyStaticKey(staticObject) or nil
+-- A false argument means the caller already checked that field.
+local function getZoneSupplyCargoTrackingKey(CargoItem, CargoIdentifier, StaticObject)
+  if CargoItem._paidTransferPiece or CargoItem._specialDeliveryPiece then return CargoItem end
+  if CargoIdentifier == nil then
+    CargoIdentifier = (CargoItem.GetID and CargoItem:GetID()) or CargoItem.ID
+  end
+  if CargoIdentifier then return CargoIdentifier end
+  if StaticObject == nil then
+    StaticObject = (CargoItem.GetPositionable and CargoItem:GetPositionable()) or nil
+  end
+  return StaticObject and getZoneSupplyStaticKey(StaticObject) or nil
 end
 
 local function RegisterTrackedSupplyCargo(CargoItem, PickupZoneName, GroupName, GroupId, PlayerName, UnitName, CargoName, DeliveryType, WarehouseMeta, CarrierUnitObject)
@@ -3597,7 +3632,7 @@ local function RegisterTrackedSupplyCargo(CargoItem, PickupZoneName, GroupName, 
 
   local CargoIdentifier = (CargoItem.GetID and CargoItem:GetID()) or CargoItem.ID
   local StaticObject = (CargoItem.GetPositionable and CargoItem:GetPositionable()) or nil
-  local TrackingKey = getZoneSupplyCargoTrackingKey(CargoItem)
+  local TrackingKey = getZoneSupplyCargoTrackingKey(CargoItem, CargoIdentifier or false, StaticObject or false)
 
   if TrackingKey then
     if not zoneSupplyCrates[TrackingKey] then
@@ -4641,16 +4676,21 @@ local function zoneSupplyTryCleanup()
   end
 
   local now = timer.getTime()
-  local nextDue = nil
+  local nextDue, nativeCarriers
   for rkey, r in pairs(zoneSupplyPendingRemoval) do
     if r and r.due and r.due <= now then
-      local staticObj = r.static
-      if not (r.name and zoneSupplyDestroyStaticByName(r.name)) then
-        if staticObj and staticObj.IsAlive and staticObj:IsAlive() then
-          staticObj:Destroy(false)
+      if r.returnStock then
+        zoneSupplyPendingRemoval[rkey] = nil
+        nativeCarriers = r.returnStock(nativeCarriers)
+      else
+        local staticObj = r.static
+        if not (r.name and zoneSupplyDestroyStaticByName(r.name)) then
+          if staticObj and staticObj.IsAlive and staticObj:IsAlive() then
+            staticObj:Destroy(false)
+          end
         end
+        zoneSupplyPendingRemoval[rkey] = nil
       end
-      zoneSupplyPendingRemoval[rkey] = nil
     elseif r and r.due then
       if not nextDue or r.due < nextDue then
         nextDue = r.due
@@ -4672,7 +4712,7 @@ local function zoneSupplyScheduleCleanup()
   timer.scheduleFunction(zoneSupplyTryCleanup, {}, timer.getTime() + 1)
 end
 
-local function zoneSupplyEnqueueRemoval(staticObj, delaySeconds)
+local function zoneSupplyEnqueueRemoval(staticObj, delaySeconds, returnStock)
   if not staticObj then return end
 
   local delay = tonumber(delaySeconds)
@@ -4698,6 +4738,7 @@ local function zoneSupplyEnqueueRemoval(staticObj, delaySeconds)
     static = staticObj,
     name = sname,
     due = timer.getTime() + (delay or ZONE_SUPPLY_DESTROY_DELAY),
+    returnStock = returnStock,
   }
   zoneSupplyScheduleCleanup()
 end
@@ -5180,7 +5221,7 @@ function Foothold_ctld.RestoreStartupAirbases()
   for _, entry in ipairs(candidates) do
     local airport, record = entry.airport, entry.record
     local side = record.side
-    if (limit <= 0 or counts[side] < limit) and not bc:_restorePointTooFarFromEnemy(airport.point, 60, side)
+    if (limit <= 0 or counts[side] < limit) and not bc:_restorePointTooFarFromEnemy(airport.point, 80, side)
       and recordCapturedAirbase(airport, side, record.sequence, true, record.placement or findDepotPlacement(airport), record.supplyStock) then
       counts[side] = counts[side] + 1
       legacyWeapons[airport.name] = record.items
@@ -5462,10 +5503,10 @@ local function nextZoneSupplyEntryForCarrier(c130Only, previousKey)
   return key, entry
 end
 
-local function getGroundCrewSupplyCarriers()
-  local carriers = {}
-  for _, unit in ipairs(coalition.getPlayers(Foothold_ctld.coalition)) do
-    if unit:getCategoryEx() == Unit.Category.HELICOPTER then
+local function getGroundCrewSupplyCarriers(side, carriers)
+  carriers = carriers or {}
+  for _, unit in ipairs(coalition.getPlayers(side)) do
+    if unit:getCategoryEx() == Unit.Category.HELICOPTER or unit:getTypeName() == "C-130J-30" then
       for _, object in ipairs(unit:getCargosOnBoard() or {}) do
         local id = StaticObject.getID(object)
         if id then carriers[id] = unit end
@@ -5475,19 +5516,1265 @@ local function getGroundCrewSupplyCarriers()
   return carriers
 end
 
+local function canReturnUntouchedStock(entry)
+  if not entry.pickupZone or entry.wasAirborne or entry._wasUnloaded or isTrackedZoneSupplyOnboard(entry) then return false end
+  if entry.deliveryType == "zone" then
+    return entry._zoneSupplySourceConsumed and entry._zoneSupplySourceZone == entry.pickupZone
+  end
+  return entry.deliveryType == "warehouse" and WarehouseLogistics and entry.warehouseMeta and not entry.cargo._warehouseSettlementStatus
+end
+
+function Foothold_ctld:QueueAbandonedOriginStock(groupId)
+  for key, entry in pairs(zoneSupplyCrates) do
+    if entry.groupId == groupId and not entry._uncollectedReturn and canReturnUntouchedStock(entry) then
+      local static = entry.static
+      if static and static:IsAlive() then
+        local staticId = static:GetID()
+        local removalKey = getZoneSupplyStaticKey(static)
+        if removalKey and not zoneSupplyPendingRemoval[removalKey] then
+          entry._uncollectedReturn = true
+          zoneSupplyEnqueueRemoval(static, ZONE_SUPPLY_NOZONE_TTL, function(carriers)
+            entry._uncollectedReturn = nil
+            if zoneSupplyCrates[key] ~= entry or not static:IsAlive() or not canReturnUntouchedStock(entry) then return carriers end
+
+            -- A native pickup can happen after the tracker last checked the crate.
+            carriers = carriers or getGroundCrewSupplyCarriers(self.coalition)
+            local carrier = carriers[staticId]
+            if carrier then
+              local unit = UNIT:Find(carrier)
+              self:OnAfterCratesPickedUp(nil, nil, nil, unit:GetGroup(), unit, entry.cargo)
+            else
+              local point = static:GetVec3()
+              local zone = point and bc:getZoneOfPoint(point)
+              if zone and zone.zone == entry.pickupZone and point.y - land.getHeight({x=point.x,y=point.z}) <= ZONE_SUPPLY_AGL_THRESHOLD then
+                zoneSupplyApplyOne(key, true)
+              end
+            end
+            return carriers
+          end)
+        end
+      end
+    end
+  end
+end
+
+-- Transfer paid zone upgrades using the ordinary zone-supply cargo tracker.
+do (function()
+  local T = {active={}, kits={}}
+  Foothold_ctld.upgradeTransfers = T
+  Foothold_ctld.skipSavedCrates = Foothold_ctld.skipSavedCrates or {}
+  local single = {count=1}
+  local mediumSite = {count=4, heavy=true}
+  local largeSite = {count=8, heavy=true}
+  local armor = {count=4, armor=true}
+  local artillery = {count=4}
+  -- The shop ID stays the same when a map substitutes an era-specific group.
+  local redPacking = {
+    rzsa2=mediumSite, rzsa3=mediumSite, rzsa6=mediumSite, rzsa11=largeSite,
+    rzsa10=largeSite, rzarm1=armor, rzarm2=armor, rzarm3=armor, rzarty=artillery,
+  }
+  local function addKit(template, label, packing, shopId)
+    local name = (template == "Blue SAM PATRIOT" and "PATRIOT" or label) .. " upgrade transfer"
+    T.kits[template] = {name=name, label=label, count=packing.count, heavy=packing.heavy, armor=packing.armor, shopId=shopId}
+    Foothold_ctld.skipSavedCrates[name] = true
+  end
+  addKit("Blue SAM HAWK", "HAWK", mediumSite, "zhawk")
+  addKit("Blue SAM PATRIOT", "Patriot", largeSite, "zpat")
+  addKit("Blue SAM NASAMS", "NASAMS", mediumSite, "zsam")
+  for id,item in pairs(bc.shopItems) do
+    if item.upgradeTemplate and item.upgradeLabel and not T.kits[item.upgradeTemplate] then
+      addKit(item.upgradeTemplate, item.upgradeLabel, redPacking[id] or single, id)
+    end
+  end
+  for _,era in ipairs({"Modern", "Coldwar", "Vietnam"}) do
+    addKit("Blue Armor " .. era, "Armor", armor, "zarm")
+  end
+  addKit("blueInfantry", "Infantry", single, "zinf")
+  addKit("HiMars", "HIMARS", artillery, "zhimars")
+
+  local function canCarry(kit, unitType, ctld)
+    return unitType == "C-130J-30" or
+      (not kit.heavy and ctld:CanUnitTypeCarryZoneSupplies(unitType))
+  end
+
+  function T.canCarryEntry(entry,unitType)
+    local run=entry.transferRun
+    return (GlobalSettings.pvpEnabled~=true or run.source.side==run.order.side or run.order.pieces[entry.transferIndex].zone~=run.source.zone)
+      and canCarry(run.kit,unitType,run.ctld)
+  end
+
+  function T.register(run,i)
+    local ref=run.objects[i]
+    local entry=BuildTrackedZoneSupplyEntry(ref.cargo,ref.static,run.source.zone,nil,nil,nil,nil,
+      ref.cargo:GetName(),run.specialDelivery and "specialDelivery" or "transfer")
+    entry._isC130=run.order.carrierType==nil or run.order.carrierType=="C-130J-30"
+    entry.transferIndex=i
+    if run.specialDelivery then entry.specialDeliveryRun=run else entry.transferRun=run end
+    ref.entry=entry
+    zoneSupplyCrates[getZoneSupplyCargoTrackingKey(ref.cargo)]=entry
+  end
+
+  function T.bind(run, i, p)
+    local ctld = run.ctld
+    ctld.CargoCounter = ctld.CargoCounter + 1
+    local kit=run.kit
+    local crateType = run.order.crateType or "iso_container_small"
+    local mass = run.order.crateMass or 3000
+    local item = CTLD_CARGO:New(ctld.CargoCounter,kit.name,crateType,CTLD_CARGO.Enum.STATIC,
+      false,false,#run.order.pieces,nil,false,mass,nil,nil,true)
+    item:SetStaticTypeAndShape("Cargos",crateType)
+    local coordinate = COORDINATE:New(p.x, land.getHeight({x=p.x,y=p.z}), p.z)
+    if coordinate:GetSurfaceType() == land.SurfaceType.WATER then return false end
+    ctld.CrateCounter = ctld.CrateCounter + 1
+    local alias = string.format("%s-Container-%d-%d",kit.name,ctld.CrateCounter,ctld.CargoCounter)
+    if run.order.side==1 then alias=alias.."-Red" end
+    local obj = SPAWNSTATIC:NewFromType(crateType,"Cargos",ctld.cratecountry)
+      :InitCargoMass(mass):InitCargo(ctld.enableslingload):InitCoordinate(coordinate)
+      :Spawn(p.heading or 270,alias)
+    if not obj or not obj:IsAlive() then return false end
+    item.Positionable = obj
+    ctld.Spawned_Crates[ctld.CrateCounter] = obj
+    table.insert(ctld.Spawned_Cargo,item)
+    if run.specialDelivery then item._specialDeliveryPiece = true else item._paidTransferPiece = true end
+    run.objects[i] = {cargo=item, static=obj, crateIndex=ctld.CrateCounter, id=obj:GetID()}
+    T.register(run,i)
+    return true
+  end
+
+  function T.unbind(run, i, keepStatic)
+    local ref = run.objects[i]
+    if not ref then return end
+    local ctld = run.ctld
+    if ref.entry then
+      local key=getZoneSupplyCargoTrackingKey(ref.cargo)
+      if zoneSupplyCrates[key]==ref.entry then zoneSupplyCrates[key]=nil end
+    end
+    if run.specialDelivery and ref.entry and ref.entry.landedAt then
+      ClearZoneSupplyLandingState(ref.entry, ref.static)
+    end
+    if not keepStatic and ref.static and ref.static:IsAlive() then ref.static:Destroy(false) end
+    if ctld.Spawned_Crates[ref.crateIndex] == ref.static then ctld.Spawned_Crates[ref.crateIndex] = nil end
+    for j=#ctld.Spawned_Cargo,1,-1 do
+      if ctld.Spawned_Cargo[j] == ref.cargo then table.remove(ctld.Spawned_Cargo,j); break end
+    end
+    run.objects[i] = nil
+  end
+
+  local function close(run)
+    for i=1,#run.order.pieces do T.unbind(run,i) end
+    T.active[run.order] = nil
+  end
+
+  function T.returnCapturedTransfer(run)
+    local source,order=run.source,run.order
+    if GlobalSettings.pvpEnabled~=true or not source.active or source.side==0 or source.side==order.side then return false end
+    for _,piece in ipairs(order.pieces) do
+      if not piece.aboard and piece.zone==source.zone then
+        order.returnToOrigin=true
+        if source:cancelPaidGroupTransfer(order) then
+          close(run)
+        else
+          T.recover(run,1)
+        end
+        return true
+      end
+    end
+    return false
+  end
+
+  function T.restoreZone(source,ctld)
+    ctld=ctld or Foothold_ctld
+    for _,order in pairs(source.transferReservations) do
+      if order.side==ctld.coalition then T.restore(source,order,ctld) end
+    end
+  end
+
+  function T.restore(source,order,ctld)
+    ctld=ctld or Foothold_ctld
+    if not order.pieces or T.active[order] then return end
+    local kit=order.cargoName and {name=order.cargoName,label=order.label,heavy=order.c130Only} or T.kits[order.name]
+    if not kit then kit={name=order.name.." upgrade transfer",label=order.name,heavy=order.side==1} end
+    ctld.skipSavedCrates[kit.name]=true
+    local run={source=source,order=order,ctld=ctld,kit=kit,objects={},expires=timer.getTime()+180}
+    T.active[run.order]=run
+    if order.returnToOrigin then
+      T.recover(run,1)
+      return run
+    end
+    if T.returnCapturedTransfer(run) then return end
+    for i,piece in ipairs(order.pieces) do
+      if piece.aboard then
+        piece.x,piece.z,piece.heading,piece.zone,piece.aboard=piece.homeX,piece.homeZ,piece.homeHeading,source.zone,nil
+        piece.deliveredBy=nil
+      end
+      if (GlobalSettings.pvpEnabled==true and piece.zone==source.zone and (source.side~=order.side or not source.active)) or not T.bind(run,i,piece) then T.recover(run,i) end
+    end
+    T.arm(run)
+    source:_requestSurrenderPersistenceRefresh()
+    return run
+  end
+
+  function T.spawnTrackedCrates(run,group,unit,crateType,mass,crateCount)
+    local source,ctld,kit=run.source,run.ctld,run.kit
+    local item=CTLD_CARGO:New(ctld.CargoCounter+1,kit.name,crateType,CTLD_CARGO.Enum.STATIC,
+      false,false,crateCount,nil,false,mass,nil,nil,true,ZONE:FindByName(source.zone))
+    item:SetStaticTypeAndShape("Cargos",crateType)
+    local before,first=#ctld.Spawned_Cargo,ctld.CrateCounter
+    local issued=ctld:_GetCrates(group,unit,item,crateCount,false,false,true,true)
+    local count=#ctld.Spawned_Cargo-before
+    local pieces,seen={},{}
+    local valid=issued==true and count==crateCount
+    for i=1,count do
+      local cargo=ctld.Spawned_Cargo[before+i]
+      local static=cargo:GetPositionable()
+      local ref={cargo=cargo,static=static,crateIndex=first+i}
+      run.objects[i]=ref
+      local v=static and static:IsAlive() and static:GetVec3()
+      if cargo:GetName()~=kit.name or not v or bc:getZoneOfPoint(v)~=source
+        or ctld.Spawned_Crates[first+i]~=static then
+        valid=false
+      else
+        ref.id=static:GetID()
+        if seen[ref.id] then valid=false end
+        seen[ref.id]=true
+        local heading=static:GetHeading()
+        pieces[i]={homeX=v.x,homeZ=v.z,homeHeading=heading,x=v.x,z=v.z,heading=heading,zone=source.zone}
+      end
+    end
+    if valid then return pieces end
+    for i=1,count do T.unbind(run,i) end
+  end
+
+  function T.issue(source,slot,group,unit,ctld)
+    ctld=ctld or Foothold_ctld
+    local carrierType=unit:GetTypeName()
+    local upgrades=source.side==1 and source.upgrades.red or source.upgrades.blue
+    local template=getUpgradeEntryName(upgrades[slot])
+    local kit=T.kits[template]
+    if ctld.coalition~=source.side or unit:GetCoalition()~=source.side or not kit or not canCarry(kit,carrierType,ctld) or bc:getZoneOfPoint(unit:GetVec3())~=source or not source:getPaidGroupForTransfer(slot) then return false end
+    local available,price=ctld:_readCargoPolicy(kit.name)
+    if not available or (CTLDCost and price~=0) then return false end
+    local crateType,mass="iso_container_small",3000
+    local crateCount=kit.count
+    if carrierType~="C-130J-30" then
+      local supply
+      for _,cargo in pairs(ctld.Cargo_Statics) do
+        if cargo.Subcategory=="Zone supplies" and cargo:UnitCanCarry(unit) then supply=cargo; break end
+      end
+      if not supply then return false end
+      local category
+      category,crateType=supply:GetStaticTypeAndShape()
+      mass=supply:GetMass()
+      if kit.armor then
+        if carrierType=="CH-47Fbl1" then mass=mass*2/crateCount end
+      elseif source:_getUpgradeTemplateUnitCount(template)==2 then
+        crateCount=2
+      end
+    end
+    local run={source=source,ctld=ctld,kit=kit,objects={},expires=timer.getTime()+180}
+    local pieces=T.spawnTrackedCrates(run,group,unit,crateType,mass,crateCount)
+    if not pieces then return false end
+    local order=source:reservePaidGroupForTransfer(slot)
+    if not order then
+      for i=1,#pieces do T.unbind(run,i) end
+      return false
+    end
+    run.order=order
+    order.cargoName,order.label,order.c130Only=kit.name,kit.label,kit.heavy==true
+    ctld.skipSavedCrates[kit.name]=true
+    order.carrierType,order.crateType,order.crateMass=carrierType,crateType,mass
+    run.order.pieces=pieces
+    T.active[run.order]=run
+    for i,ref in ipairs(run.objects) do
+      ref.cargo._paidTransferPiece=true
+      T.register(run,i)
+    end
+    T.arm(run)
+    source:_requestSurrenderPersistenceRefresh()
+    return true,crateCount
+  end
+
+  function T.availableUpgrades(source,labelsOnly,menuSlots)
+    if not source or not source.suspended or not source.active or source.isHidden
+      or (source.side~=2 and (source.side~=1 or GlobalSettings.pvpEnabled~=true))
+      or not source.extraUpgrade or not next(source.extraUpgrade) then return end
+    local available,shown={},{}
+    if labelsOnly then available.c130Only=true end
+    local upgrades=source.side==1 and source.upgrades.red or source.upgrades.blue
+    for slot,entry in ipairs(upgrades) do
+      local name=getUpgradeEntryName(entry)
+      local kit=T.kits[name]
+      if kit and (labelsOnly or not shown[name]) and source:getPaidGroupForTransfer(slot) then
+        if available.c130Only and not kit.heavy then available.c130Only=nil end
+        if menuSlots and not shown[name] then menuSlots[#menuSlots+1]=slot end
+        shown[name]=true
+        available[#available+1]=labelsOnly and kit.label or slot
+      end
+    end
+    if #available>0 then return available end
+  end
+
+  local function hideTransferMenu(view)
+    if not view.menu then return end
+    missionCommands.removeItemForGroup(view.id,view.menu)
+    view.menu=nil
+    view.options={}
+  end
+
+  local function updateTransferOptions(view,slots)
+    local source=view.source
+    if not (slots and slots[1]) or source.side~=view.ctld.coalition then
+      hideTransferMenu(view)
+      return
+    end
+    if not view.menu then
+      if view.mooseParent then
+        MENU_GROUP:New(view.group,view.ctld:_GetEntryForGroup("MENU_CTLD",view.group),view.mooseParent)
+      end
+      view.menu=missionCommands.addSubMenuForGroup(view.id,view.title,view.parent)
+    end
+    local visible={}
+    for _,slot in ipairs(slots or {}) do
+      local upgrades=source.side==1 and source.upgrades.red or source.upgrades.blue
+      local template=getUpgradeEntryName(upgrades[slot])
+      local kit=T.kits[template]
+      local permitted=canCarry(kit,view.unitType,view.ctld)
+      local label=permitted and kit.label or formatCtldForGroup(view.group,"CTLD_TRANSFER_C130_ONLY",kit.label)
+      if not visible[label] then
+        local row=view.options[label]
+        if not row then
+          row={}
+          view.options[label]=row
+          local function selectUpgrade()
+            if view.source~=source or view.options[label]~=row then return end
+            local current=GROUP:FindByName(view.groupName)
+            local aircraft=current and current:GetID()==view.id and current:GetUnit(1)
+            if not aircraft then return end
+            view:setPoint(not aircraft:InAir() and aircraft:GetVec3())
+            local selectedKit=T.kits[row.template]
+            if view.source~=source or source.side~=view.ctld.coalition then
+              trigger.action.outTextForGroup(view.id,formatCtldForGroup(current,"CTLD_TRANSFER_UNAVAILABLE"),8)
+            elseif not row.permitted then
+              trigger.action.outTextForGroup(view.id,label,8)
+            else
+              local currentUpgrades=source.side==1 and source.upgrades.red or source.upgrades.blue
+              if getUpgradeEntryName(currentUpgrades[row.slot])==row.template and source.built[row.slot]==row.built then
+                local issued,count=T.issue(source,row.slot,current,aircraft,view.ctld)
+                if issued then
+                  trigger.action.outTextForGroup(view.id,formatCtldForGroup(current,"CTLD_TRANSFER_READY",selectedKit.label,count),10)
+                  return
+                end
+              end
+              trigger.action.outTextForGroup(view.id,formatCtldForGroup(current,"CTLD_TRANSFER_UNAVAILABLE"),8)
+              updateTransferOptions(view,T.availableUpgrades(source))
+            end
+          end
+          row.handle=missionCommands.addCommandForGroup(view.id,label,view.menu,selectUpgrade)
+        end
+        row.slot,row.template,row.built,row.permitted=slot,template,source.built[slot],permitted
+        visible[label]=true
+      end
+    end
+    for label,row in pairs(view.options) do
+      if not visible[label] then
+        missionCommands.removeItemForGroup(view.id,row.handle)
+        view.options[label]=nil
+      end
+    end
+  end
+
+  function T.refreshZoneMenus(source)
+    local viewers=source._transferMenuGroups
+    local slots=viewers and {}
+    local labels=T.availableUpgrades(source,true,slots)
+    if viewers then
+      for _,view in pairs(viewers) do updateTransferOptions(view,slots) end
+    end
+    return labels
+  end
+
+  function T.addMenu(groupId,groupName,parent,title,unitType,ctld,mooseParent)
+    ctld=ctld or Foothold_ctld
+    local group=GROUP:FindByName(groupName)
+    local view={id=groupId,groupName=groupName,group=group,ctld=ctld,unitType=unitType,options={},
+      parent=parent,title=title,mooseParent=mooseParent}
+    function view:moveToBottom()
+      if not self.menu then return end
+      hideTransferMenu(self)
+      updateTransferOptions(self,T.availableUpgrades(self.source))
+    end
+    function view:detach()
+      local source=self.source
+      if source then
+        source._transferMenuGroups[self.id]=nil
+        if not next(source._transferMenuGroups) then source._transferMenuGroups=nil end
+        self.source=nil
+      end
+    end
+    function view:setPoint(point)
+      local x,z=point and point.x or nil,point and point.z or nil
+      if self.x==x and self.z==z then return end
+      self.x,self.z=x,z
+      local source=point and bc:getZoneOfPoint(point) or nil
+      if source==self.source then return end
+      self:detach()
+      updateTransferOptions(self,nil)
+      if source then
+        self.source=source
+        source._transferMenuGroups=source._transferMenuGroups or {}
+        source._transferMenuGroups[self.id]=self
+        if source.side==ctld.coalition then updateTransferOptions(self,T.availableUpgrades(source)) end
+      end
+    end
+    local unit=group and group:GetID()==groupId and group:GetUnit(1)
+    if unit then
+      view.unitType=unitType or unit:GetTypeName()
+      view:setPoint(not unit:InAir() and unit:GetVec3())
+    end
+    return view
+  end
+
+  local function transferDeliveryMessage(run, destination)
+    local order=run.order
+    local counts,entries,pilots={},{},{}
+    for index,piece in ipairs(order.pieces) do
+      local pilot=piece.deliveredBy
+      if pilot then
+        if not counts[pilot] then pilots[#pilots+1]=pilot end
+        counts[pilot]=(counts[pilot] or 0)+1
+        local entry=run.objects[index].entry
+        if entry.playerName==pilot then entries[pilot]=entry end
+      end
+    end
+    table.sort(pilots)
+    local kit=run.kit.label
+    local deliveredBy=#pilots>0 and table.concat(pilots,", ") or order.deliveredBy
+    if not deliveredBy then return L10N:Format("CTLD_TRANSFER_RECEIVED",destination,kit) end
+    local catalogKit=T.kits[order.name]
+    local shopItem=catalogKit and bc.shops[order.side][catalogKit.shopId]
+    if #pilots==0 or not shopItem or shopItem.cost<=0 then
+      return L10N:Format("CTLD_TRANSFER_DELIVERED",destination,kit,deliveredBy)
+    end
+    local reward=math.floor(shopItem.cost*0.30+0.5)
+    local total=#order.pieces
+    local contributions=bc.playerContributions[order.side]
+    local direct,shares,claims,alive,offline={},{},{},{},{}
+    local crewsByName,playerList={},net.get_player_list() or {}
+    local function getCrew(pilot)
+      local crew=crewsByName[pilot]
+      if not crew then crew,playerList=bc:getMulticrewPlayersNow(pilot,playerList,nil,crewsByName) end
+      return crew
+    end
+
+    local counted,allocated=0,0
+    for _,pilot in ipairs(pilots) do
+      counted=counted+counts[pilot]
+      local nextAllocation=math.floor(reward*counted/total+0.5)
+      local share=nextAllocation-allocated
+      allocated=nextAllocation
+      local connected=share>0 and bc:_multicrewGetPidByName(pilot,playerList)
+      local groupId=connected and bc.groupByPlayer and bc.groupByPlayer[pilot]
+      if share>0 and not groupId then
+        direct[pilot],offline[pilot]=share,true
+      elseif groupId and bc.playerNames[groupId]==pilot and contributions[pilot]~=nil then
+        local entry=entries[pilot]
+        local unit=entry and entry.groupId==groupId and entry._unitObj
+        if not unit or not unit:isExist() or unit:getID()~=entry._zoneSupplyCarrierId then
+          local groupName=bc.groupNameByPlayer[pilot]
+          local group=groupName and Group.getByName(groupName)
+          unit=group and group:getUnit(1)
+        end
+        if unit and unit:isExist() and unit:getLife()>0 and unit:getCoalition()==order.side then
+          shares[pilot],claims[pilot],alive[pilot]=share,unit,true
+          for _,member in ipairs(getCrew(pilot)) do direct[member]=(direct[member] or 0)+share end
+        end
+      end
+    end
+
+    local credits={}
+    for _,pilot in ipairs(pilots) do
+      local share=shares[pilot]
+      if share and bc.jointPartiesByPlayer and bc.jointPartiesByPlayer[pilot] then
+        local seen={}
+        for _,partner in ipairs(bc:_jointRewardMembers(pilot,order.side,nil,alive)) do
+          local added=false
+          for _,member in ipairs(getCrew(partner)) do
+            if not direct[member] and not counts[member] and not seen[member] then
+              seen[member],added=true,true
+              credits[member]=(credits[member] or 0)+share
+            end
+          end
+          if added then claims[partner]=true end
+        end
+      end
+    end
+    for pilot,amount in pairs(direct) do credits[pilot]=amount end
+
+    local recipients={}
+    for pilot in pairs(credits) do recipients[#recipients+1]=pilot end
+    table.sort(recipients)
+    local lines={#recipients>0 and L10N:Format("CTLD_TRANSFER_RECEIVED",destination,kit)
+      or L10N:Format("CTLD_TRANSFER_DELIVERED",destination,kit,deliveredBy)}
+    local transferStat="Zone upgrade transfer"
+    local individual={}
+    for _,pilot in ipairs(recipients) do
+      local amount=credits[pilot]
+      if offline[pilot] then
+        bc:addFunds(order.side,amount)
+        bc:addStat(pilot,"Points",amount)
+        bc:addStat(pilot,transferStat,1)
+        if RankingSystem==true then bc:addPlayerRankCredits(pilot,amount) end
+      else
+        bc:addContribution(pilot,order.side,amount,individual)
+        bc:addTempStat(pilot,transferStat,1,individual)
+      end
+      lines[#lines+1]=L10N:Format("MISSION_CAS_REWARD_LINE",pilot,amount)
+    end
+    for pilot,unit in pairs(claims) do
+      bc:scheduleRewardClaimIfLanded(pilot,unit~=true and unit or nil)
+    end
+    return table.concat(lines,"\n")
+  end
+
+  local function finish(run, now)
+    local source,order=run.source,run.order
+    local name=order.pieces[1].zone
+    if not name or name==source.zone or (source.side~=order.side and GlobalSettings.pvpEnabled~=true) or not source.active then return false end
+    for i,p in ipairs(order.pieces) do
+      if not p.picked or p.aboard or p.zone~=name or not run.objects[i] then return false end
+    end
+    local target=bc:getZoneByName(name)
+    if not target or target.side~=order.side or not target.active or target.isHidden then return false end
+    if target._resuming or target._idleRestorePending then
+      return false,(target._idleWakeUntil or 0)>now and 0.5 or nil
+    end
+    if target.suspended and (not target._idleSuspended or not GlobalSettings.idleZoneSuspendEnabled
+      or run.wakeRequested==target) then return false end
+    if GlobalSettings.pvpEnabled==true then
+      if not bc:isEligibleBlueZoneUpgradeTarget(target,order.side) then return false end
+      if order.side==1 and not isRedTemplateEnabled(order.name) then return false end
+    elseif target:getUpgradesUsed(order.side)>=bc:getExtraUpgradeLimit(order.side) then return false end
+    if order.name=="Blue SAM PATRIOT" and target:_hasPatriotUpgrade() then return false end
+    if run.retryZone==name and now<run.retryAt then return false end
+    local carriers=getGroundCrewSupplyCarriers(order.side)
+    if GlobalSettings.pvpEnabled==true then getGroundCrewSupplyCarriers(3-order.side,carriers) end
+    local hasCargo=next(carriers)~=nil
+    for i=1,#order.pieces do
+      local ref=run.objects[i]
+      if ref.entry.wasAirborne and not ref.entry._wasUnloaded then return false end
+      local point=ref.static:IsAlive() and ref.static:GetVec3()
+      if not point or bc:getZoneOfPoint(point)~=target then return false end
+      if hasCargo and carriers[ref.static:GetID()] then return false end
+    end
+    if target._idleSuspended then
+      run.wakeRequested=target
+      target._idleWakeUntil=now+GlobalSettings.idleZoneWakeHoldSec
+      target:resume()
+      return false,0.5
+    end
+    if not target:addExtraSlot(order.name) then return false end
+    local upgrades=order.side==1 and target.upgrades.red or target.upgrades.blue
+    local slot=#upgrades
+    local construction={action="upgrade",targetName=order.name,targetIndex=slot}
+    if not bc:_startRegularSupplyLocalRecovery(target,timer.getAbsTime(),nil,construction,order.units) then
+      table.remove(target.extraUpgrade)
+      table.remove(upgrades)
+      target.level=target.level-1
+      target:_setUpgradesUsed(order.side,target:getUpgradesUsed(order.side)-1)
+      target:_markRegularSupplyEfficiencyDirty(true)
+      local changed,includeResupply=target:_refreshSupplyMenuCache()
+      if changed then target.battleCommander:requestDelayedSupplyMenuRefresh(includeResupply) end
+      run.retryZone,run.retryAt=name,now+60
+      target:_requestSurrenderPersistenceRefresh()
+      return false
+    end
+    target:_scheduleRegularSupplyLocalRecoveryLabel()
+    target:updateLabel(order.side)
+    source:_setUpgradesUsed(order.side,source:getUpgradesUsed(order.side)-1)
+    source:releasePaidGroupTransfer(order)
+    target:_requestSurrenderPersistenceRefresh()
+    source:_requestSurrenderPersistenceRefresh()
+    local message=transferDeliveryMessage(run,name)
+    close(run)
+    if source.side==order.side and source.suspended and source.extraUpgrade and next(source.extraUpgrade) then source:updateLabel(order.side) end
+    trigger.action.outTextForCoalition(order.side,message,15)
+    if not missionCompleted then trigger.action.outSoundForCoalition(order.side,"cancel.ogg") end
+    return true
+  end
+
+  local function ownsOrder(run)
+    local orders=run.source.transferReservations
+    return orders and orders[run.order.id]==run.order
+  end
+
+  function T.requestCompletion(run, verifiedDestination)
+    if run.completionPending or not ownsOrder(run) then return end
+    local name=verifiedDestination or run.order.pieces[1].zone
+    if not name or name==run.source.zone then return end
+    if not verifiedDestination then
+      for _,piece in ipairs(run.order.pieces) do
+        if not piece.picked or piece.aboard or piece.zone~=name then return end
+      end
+    end
+    run.completionPending=true
+    timer.scheduleFunction(function(_,now)
+      if not ownsOrder(run) then return end
+      for _,piece in ipairs(run.order.pieces) do
+        if piece.aboard or piece.zone~=name then
+          run.completionPending=nil
+          T.requestCompletion(run)
+          return
+        end
+      end
+      local complete,retry=finish(run,now)
+      if not complete then return now+(retry or 60) end
+    end,nil,timer.getTime()+0.1)
+  end
+
+  function T.recordPendingPickup(run)
+    if run.source.side~=run.order.side or not next(run.objects) then return end
+    local carriers=getGroundCrewSupplyCarriers(run.order.side)
+    if not next(carriers) then return end
+    for _,ref in pairs(run.objects) do
+      local carrier=carriers[ref.id]
+      if carrier then
+        local unit=UNIT:Find(carrier)
+        run.ctld:OnAfterCratesPickedUp(nil,nil,nil,unit:GetGroup(),unit,ref.cargo)
+        if run.order.started then return end
+      end
+    end
+  end
+
+  function T.arm(run)
+    if run.order.started then T.requestCompletion(run); return end
+    timer.scheduleFunction(function(_,now)
+      if not ownsOrder(run) or run.order.started then return end
+      T.recordPendingPickup(run)
+      if run.order.started then return end
+      if not run.source:cancelPaidGroupTransfer(run.order) then return now+60 end
+      close(run)
+    end,nil,run.expires)
+  end
+
+  function T.pickedUp(entry)
+    local run=entry.transferRun
+    local p=run.order.pieces[entry.transferIndex]
+    if p.aboard then return end
+    run.order.deliveredBy=nil
+    if run.lostWithCarrier then run.lostWithCarrier[entry.transferIndex]=nil end
+    local firstPickup=not run.order.started
+    run.wakeRequested=nil
+    p.aboard,p.picked,p.zone,run.order.started=true,true,nil,true
+    p.deliveredBy=nil
+    run.source:_requestSurrenderPersistenceRefresh()
+    if firstPickup and run.source._transferMenuGroups then T.refreshZoneMenus(run.source) end
+    if firstPickup and entry.playerName then
+      trigger.action.outTextForCoalition(run.order.side,L10N:Format("CTLD_TRANSFER_PICKUP",entry.playerName,run.kit.label,run.source.zone),15)
+    end
+  end
+
+  function T.settled(entry,point,receipts)
+    local run=entry.transferRun
+    local p=run.order.pieces[entry.transferIndex]
+    if not p.aboard then return receipts end
+    local zone=bc:getZoneOfPoint(point)
+    p.aboard,p.x,p.z,p.zone=nil,point.x,point.z,zone and zone.zone or nil
+    p.heading=run.objects[entry.transferIndex].static:GetHeading()
+    p.deliveredBy=zone and zone~=run.source and entry.playerName or nil
+    local count,total=0,#run.order.pieces
+    if zone then
+      for _,piece in ipairs(run.order.pieces) do
+        if piece.picked and not piece.aboard and piece.zone==p.zone then count=count+1 end
+      end
+    end
+    run.source:_requestSurrenderPersistenceRefresh()
+    if count==total then T.requestCompletion(run,p.zone) end
+    if not entry.groupName then return receipts end
+    receipts=receipts or {}
+    local zones=receipts[run] or {}
+    receipts[run]=zones
+    local destination=p.zone or false
+    local receipt=zones[destination] or {crews={}}
+    zones[destination]=receipt
+    receipt.crews[entry.groupName]=entry
+    receipt.count=count
+    return receipts
+  end
+
+  function T.sendLandingReceipts(receipts)
+    for run,zones in pairs(receipts) do
+      local kit=run.kit.label
+      for zone,receipt in pairs(zones) do
+        for _,entry in pairs(receipt.crews) do
+          if zone then
+            sendZoneSupplyLocalizedMessage(entry,"CTLD_TRANSFER_LANDED",10,kit,zone,receipt.count,#run.order.pieces)
+          else
+            sendZoneSupplyLocalizedMessage(entry,"CTLD_TRANSFER_OUTSIDE",10,kit)
+          end
+        end
+      end
+    end
+  end
+
+  function T.recover(run,i)
+    run.recovering=run.recovering or {}
+    if run.recovering[i] then return end
+    run.recovering[i]=true
+    local p=run.order.pieces[i]
+    if run.order.started then
+      p.aboard,p.x,p.z,p.heading,p.zone=nil,p.homeX,p.homeZ,p.homeHeading,run.source.zone
+      p.deliveredBy=nil
+      run.source:_requestSurrenderPersistenceRefresh()
+    end
+    timer.scheduleFunction(function(_,now)
+      if not ownsOrder(run) then return end
+      if not run.order.started then T.recordPendingPickup(run) end
+      if not run.order.started or run.order.returnToOrigin then
+        if not run.source:cancelPaidGroupTransfer(run.order) then return now+60 end
+        close(run)
+        return
+      end
+      if GlobalSettings.pvpEnabled==true and (run.source.side~=run.order.side or not run.source.active) then return now+60 end
+      T.unbind(run,i)
+      if not T.bind(run,i,p) then return now+60 end
+      run.recovering[i]=nil
+    end,nil,timer.getTime()+0.1)
+  end
+end)() end
+
+
+-- Special Delivery routes use departure airbases marked by the mission setup.
+do
+  (function()
+    local departureZones,destinationZones = {},{}
+    for _,zone in ipairs(bc:getZones()) do
+      if zone.airbaseName then
+        if zone.c130DeliveryOrigin then departureZones[#departureZones+1] = zone end
+        if zone.facility == "airbase" or zone.facility == "farp" then destinationZones[#destinationZones+1] = zone end
+      end
+    end
+    if #departureZones == 0 then return end
+
+    local T = Foothold_ctld.upgradeTransfers
+    local S = {groups={}}
+    local slots, offersByOrigin = {}, {}
+    local maxOffers = 5
+    Foothold_ctld.specialDelivery = S
+    local side, typeName = coalition.side.BLUE, "C-130J-30"
+    local stories = {
+      {id="RUNWAY_LIGHTS", count=2, cargo="smallISO", completedFlag="C130_SPECIAL_DELIVERY_AL_KHATIM_LIGHTING"},
+      {id="CLINIC_ANNEX", count=6, cargo="cds", completedFlag="C130_SPECIAL_DELIVERY_CLINIC_ANNEX"},
+      {id="CLINIC_SHELVES", count=4, cargo="cds", completedFlag="C130_SPECIAL_DELIVERY_CLINIC_SHELVES"},
+      {id="CLINIC_BEDS", count=2, cargo="smallISO", completedFlag="C130_SPECIAL_DELIVERY_CLINIC_BEDS"},
+      {id="CLINIC_QUIET", count=3, cargo="cds", completedFlag="C130_SPECIAL_DELIVERY_CLINIC_QUIET"},
+      {id="GENERATOR", count=1, cargo="largeISO", completedFlag="C130_SPECIAL_DELIVERY_GENERATOR"},
+      {id="REPAIR_TOOLS", count=1, cargo="smallISO", completedFlag="C130_SPECIAL_DELIVERY_REPAIR_TOOLS"},
+      {id="FLOODLIGHTS", count=2, cargo="smallISO", completedFlag="C130_SPECIAL_DELIVERY_FLOODLIGHTS"},
+      {id="TOWER_RADIO", count=1, cargo="smallISO", completedFlag="C130_SPECIAL_DELIVERY_TOWER_RADIO"},
+      {id="RELAY_BATTERIES", count=2, cargo="ammo", completedFlag="C130_SPECIAL_DELIVERY_RELAY_BATTERIES"},
+      {id="DISPATCH_RADIO", count=2, cargo="cds", completedFlag="C130_SPECIAL_DELIVERY_DISPATCH_RADIO"},
+      {id="RADIO_SHOP", count=2, cargo="ammo", completedFlag="C130_SPECIAL_DELIVERY_RADIO_SHOP"},
+      {id="TRANSIT_SHELTER", count=4, cargo="cds", completedFlag="C130_SPECIAL_DELIVERY_TRANSIT_SHELTER"},
+      {id="RESCUE_BATTERIES", count=4, cargo="cds", completedFlag="C130_SPECIAL_DELIVERY_RESCUE_BATTERIES"},
+      {id="RESERVE_RATIONS", count=8, cargo="cds", completedFlag="C130_SPECIAL_DELIVERY_RESERVE_RATIONS"},
+      {id="CREW_KETTLE", count=2, cargo="cds", completedFlag="C130_SPECIAL_DELIVERY_CREW_KETTLE"},
+      {id="VEHICLE_PARTS", count=1, cargo="largeISO", completedFlag="C130_SPECIAL_DELIVERY_VEHICLE_PARTS"},
+      {id="FUEL_FITTINGS", count=2, cargo="smallISO", completedFlag="C130_SPECIAL_DELIVERY_FUEL_FITTINGS"},
+      {id="CARGO_ROLLERS", count=2, cargo="smallISO", completedFlag="C130_SPECIAL_DELIVERY_CARGO_ROLLERS"},
+      {id="FORKLIFT", count=2, cargo="largeISO", completedFlag="C130_SPECIAL_DELIVERY_FORKLIFT"},
+      {id="DISPATCH_CASE", count=1, cargo="cds", completedFlag="C130_SPECIAL_DELIVERY_DISPATCH_CASE"},
+      {id="SURVEY_EQUIPMENT", count=2, cargo="cds", completedFlag="C130_SPECIAL_DELIVERY_SURVEY_EQUIPMENT"},
+      {id="WEATHER_STATION", count=2, cargo="smallISO", completedFlag="C130_SPECIAL_DELIVERY_WEATHER_STATION"},
+      {id="BRIEFING_BINDERS", count=1, cargo="smallISO", completedFlag="C130_SPECIAL_DELIVERY_BRIEFING_BINDERS"},
+    }
+    for i=#stories,1,-1 do
+      local story = stories[i]
+      if CustomFlags[story.completedFlag] then
+        table.remove(stories,i)
+      else
+        story.titleKey = "SPECIAL_DELIVERY_TITLE_"..story.id
+        story.briefKey = "SPECIAL_DELIVERY_STORY_"..story.id
+      end
+    end
+    local kit = {name="Special Delivery Cargo"}
+    local cargoTypes = {
+      smallISO={shape="iso_container_small", mass=2000, label="SPECIAL_DELIVERY_CARGO_SMALL_ISO"},
+      cds={shape="cds_crate", mass=1000, label="SPECIAL_DELIVERY_CARGO_CDS"},
+      largeISO={shape="iso_container", mass=4000, label="SPECIAL_DELIVERY_CARGO_LARGE_ISO"},
+      ammo={shape="ammo_cargo", mass=500, label="SPECIAL_DELIVERY_CARGO_AMMO"},
+    }
+    Foothold_ctld.skipSavedCrates[kit.name] = true
+
+    local function friendly(zone)
+      return zone and zone.active and not zone.isHidden and zone.side == side
+    end
+
+    local function destinationReady(zone)
+      return friendly(zone) and (not zone.suspended or zone._idleSuspended)
+    end
+
+    local function inZone(zone, point)
+      return (zone._cz or CustomZone:getByName(zone.zone)):isInside(point)
+    end
+
+    function S.canRequest(offer)
+      return offer.active and not offer.run and friendly(offer.source) and destinationReady(offer.target)
+    end
+
+    function S.destinationForOrigin(zone)
+      local offer = offersByOrigin[zone]
+      return offer and S.canRequest(offer) and offer.target.zone or nil
+    end
+
+    local function close(run, aborted)
+      run.offer.run = nil
+      for i,piece in ipairs(run.order.pieces) do
+        T.unbind(run,i,aborted and piece.aboard)
+      end
+      run.source:updateLabel(side)
+    end
+
+    local function clearUntouchedShipment(run)
+      if run.offer.run ~= run or run.order.started then return end
+      T.recordPendingPickup(run)
+      if not run.order.started then close(run) end
+    end
+
+    local scheduleRemoveCratesNearby = Foothold_ctld.__RemoveCratesNearby
+    function Foothold_ctld:__RemoveCratesNearby(delay, group, unit, crates)
+      -- This runs before MOOSE schedules the removal notification.
+      for _, cargo in pairs(crates) do
+        local entry = zoneSupplyCrates[cargo]
+        if entry and entry.specialDeliveryRun then clearUntouchedShipment(entry.specialDeliveryRun) end
+      end
+      return scheduleRemoveCratesNearby(self, delay, group, unit, crates)
+    end
+
+    function S.issue(groupId, native, offer)
+      if not S.canRequest(offer) or native:getCoalition() ~= side or native:getTypeName() ~= typeName
+        or native:inAir() or not inZone(offer.source,native:getPoint()) then
+        trigger.action.outTextForGroup(groupId,getFootholdLocalization():GetForGroup(groupId,"SPECIAL_DELIVERY_UNAVAILABLE"),10)
+        return
+      end
+      local unit = UNIT:Find(native)
+      local story = offer.story
+      local cargo = cargoTypes[story.cargo]
+      local run = {source=offer.source, target=offer.target, story=story, offer=offer,
+        ctld=Foothold_ctld, kit=kit, objects={},
+        specialDelivery=true, order={side=side, carrierType=typeName, crateType=cargo.shape, crateMass=cargo.mass}}
+      local pieces = T.spawnTrackedCrates(run,unit:GetGroup(),unit,cargo.shape,cargo.mass,story.count)
+      if not pieces then
+        trigger.action.outTextForGroup(groupId,getFootholdLocalization():GetForGroup(groupId,"SPECIAL_DELIVERY_UNAVAILABLE"),10)
+        return
+      end
+      run.order.pieces = pieces
+      offer.run = run
+      for i,ref in ipairs(run.objects) do
+        ref.cargo._specialDeliveryPiece = true
+        T.register(run,i)
+      end
+      run.source:updateLabel(side)
+      trigger.action.outTextForGroup(groupId,getFootholdLocalization():GetForGroup(groupId,"SPECIAL_DELIVERY_CRATES_READY"),10)
+      timer.scheduleFunction(clearUntouchedShipment,run,timer.getTime()+180)
+    end
+
+    function S.pickedUp(entry)
+      local run = entry.specialDeliveryRun
+      local piece = run.order.pieces[entry.transferIndex]
+      piece.aboard, piece.picked, piece.delivered = true, true, nil
+      run.order.started = true
+    end
+
+    function S.recover(entry)
+      local run, i = entry.specialDeliveryRun, entry.transferIndex
+      local piece = run.order.pieces[i]
+      piece.aboard, piece.picked, piece.delivered = nil, nil, nil
+      timer.scheduleFunction(function(_,now)
+        if run.offer.run ~= run then return end
+        T.unbind(run,i)
+        if not friendly(run.source) then return now+120 end
+        piece.x, piece.z, piece.heading = piece.homeX, piece.homeZ, piece.homeHeading
+        if not T.bind(run,i,piece) then return now+60 end
+      end,nil,timer.getTime()+0.1)
+    end
+
+    local retireOffer
+
+    function S.settled(entry, point, moved)
+      local run = entry.specialDeliveryRun
+      local offer = run.offer
+      local piece = run.order.pieces[entry.transferIndex]
+      if offer.run ~= run or not piece.picked or (not piece.aboard and not moved) then return end
+      piece.aboard = nil
+      local wasDelivered = piece.delivered
+      piece.delivered = inZone(run.target,point)
+      if not piece.delivered or wasDelivered then return end
+      local delivered = 0
+      for _,other in ipairs(run.order.pieces) do
+        if other.delivered then delivered = delivered+1 end
+      end
+      if delivered < run.story.count then
+        sendZoneSupplyLocalizedMessage(entry,"SPECIAL_DELIVERY_PROGRESS",10,run.target.zone,delivered,run.story.count)
+        return
+      end
+      if run.completionPending then return end
+      run.completionPending = true
+      timer.scheduleFunction(function()
+        if offer.run ~= run then return end
+        run.completionPending = nil
+        if not destinationReady(run.target) or not friendly(run.source) then
+          retireOffer(offer,nil,true)
+          return
+        end
+        local carriers = getGroundCrewSupplyCarriers(side)
+        for i,other in ipairs(run.order.pieces) do
+          local ref = run.objects[i]
+          if not other.delivered or other.aboard then return end
+          if not ref or not ref.static:IsAlive() or carriers[ref.id] then return end
+          if not inZone(run.target,ref.static:GetVec3()) then other.delivered = nil; return end
+        end
+        local player = entry.playerName
+        local completion = {story=run.story, destination=run.target.zone}
+        CustomFlags[run.story.completedFlag] = true
+        CustomFlags[offer.routeFlag] = true
+        for i,story in ipairs(stories) do
+          if story == run.story then table.remove(stories,i); break end
+        end
+        retireOffer(offer,completion)
+        if bc.playerRewardsOn and player and bc.playerContributions[side][player] ~= nil then
+          completion.partners = bc:awardJointMissionReward(player,side,offer.reward,"Special delivery delivered",
+            {jointStatKey="Special delivery delivered",uniqueRecipients=true})
+          bc:scheduleRewardClaimIfLanded(player,entry._unitObj)
+          completion.player, completion.reward = player, offer.reward
+        end
+      end,nil,timer.getTime()+0.1)
+    end
+
+    local function routeTitle(T,offer)
+      return T:Format("SPECIAL_DELIVERY_ROUTE",offer.source.zone,offer.target.zone)
+    end
+
+    local function openingNotice(T,offer)
+      return T:Format("SPECIAL_DELIVERY_START",T:Format(offer.story.titleKey,offer.target.zone),routeTitle(T,offer))
+    end
+
+    local function completionNotice(T,completed)
+      if not completed then return end
+      local message = T:Format("SPECIAL_DELIVERY_END",T:Format(completed.story.titleKey,completed.destination))
+      if completed.partners then
+        local names = completed.player..", "..completed.partners
+        return message .. "\n" .. T:Format("SPECIAL_DELIVERY_CREDIT_JOINT",names,completed.reward)
+      end
+      if completed.player then
+        return message .. "\n" .. T:Format("MISSION_CAS_REWARD_LINE",completed.player,completed.reward)
+      end
+      return message
+    end
+
+    local function addOfferMenu(groupId, menus, offer, translator)
+      local row = menus.routes[offer] or {}
+      local addBrief = menus.missions and not row.brief
+      local addPickup = menus.logistics and not row.pickup
+      if not addBrief and not addPickup then return end
+      menus.routes[offer] = row
+      translator = translator or getFootholdLocalization():ForGroup(groupId)
+      local title = routeTitle(translator,offer)
+      if addBrief then
+        if not menus.brief then
+          menus.brief = missionCommands.addSubMenuForGroup(groupId,translator:Get("SPECIAL_DELIVERY_MISSIONS"),menus.missions)
+        end
+        row.brief = missionCommands.addCommandForGroup(groupId,title,menus.brief,function()
+          if S.groups[groupId] ~= menus or not offer.active then return end
+          local locale = getFootholdLocalization():ForGroup(groupId)
+          local story = offer.story
+          local description = locale:Get(story.briefKey) .. "\n"
+            .. locale:Format("SPECIAL_DELIVERY_MANIFEST",offer.source.zone,offer.target.zone,story.count,locale:Get(cargoTypes[story.cargo].label))
+          if bc.playerRewardsOn then
+            description = description .. "\n" .. locale:Format("SPECIAL_DELIVERY_REWARD",offer.reward)
+          end
+          trigger.action.outTextForGroup(groupId,description,30)
+        end)
+      end
+      if addPickup then
+        local newRoot = not menus.pickup
+        if newRoot then
+          menus.pickup = missionCommands.addSubMenuForGroup(groupId,translator:Get("SPECIAL_DELIVERY_LOGISTICS"),menus.logistics)
+        end
+        row.pickup = missionCommands.addSubMenuForGroup(groupId,title,menus.pickup)
+        missionCommands.addCommandForGroup(groupId,translator:Get("SPECIAL_DELIVERY_SPAWN"),row.pickup,function()
+          if S.groups[groupId] ~= menus or not offer.active then return end
+          local group = Group.getByName(menus.groupName)
+          if group and group:getID() == groupId then
+            local unit = group:getUnit(1)
+            if unit and unit:getPlayerName() then S.issue(groupId,unit,offer) end
+          end
+        end)
+        if newRoot then
+          local upgrades = bc.logisticCommander.upgradeTransferMenus[groupId]
+          if upgrades then upgrades:moveToBottom() end
+        end
+      end
+    end
+
+    local function removeOfferMenus(offer)
+      for groupId,menus in pairs(S.groups) do
+        local row = menus.routes[offer]
+        if row then
+          menus.routes[offer] = nil
+          if next(menus.routes) then
+            if row.brief then missionCommands.removeItemForGroup(groupId,row.brief) end
+            if row.pickup then missionCommands.removeItemForGroup(groupId,row.pickup) end
+          else
+            if menus.brief then missionCommands.removeItemForGroup(groupId,menus.brief); menus.brief=nil end
+            if menus.pickup then missionCommands.removeItemForGroup(groupId,menus.pickup); menus.pickup=nil end
+          end
+        end
+      end
+    end
+
+    function S.addMenu(groupId,groupName,missions,logistics)
+      local menus = S.groups[groupId] or {groupName=groupName,routes={}}
+      menus.missions, menus.logistics = missions or menus.missions, logistics or menus.logistics
+      S.groups[groupId] = menus
+      local translator
+      for _,slot in ipairs(slots) do
+        local offer = slot.offer
+        if offer and offer.active then
+          translator = translator or getFootholdLocalization():ForGroup(groupId)
+          addOfferMenu(groupId,menus,offer,translator)
+        end
+      end
+    end
+
+    function S.notify(unit,delay)
+      if not next(offersByOrigin) or unit:getCoalition() ~= side or unit:getTypeName() ~= typeName or unit:inAir() then return end
+      local point = unit:getPoint()
+      local selected
+      for _,slot in ipairs(slots) do
+        local offer = slot.offer
+        if offer and S.canRequest(offer) and inZone(offer.source,point) then selected = offer; break end
+      end
+      if not selected then return end
+      local player = unit:getPlayerName()
+      if not player then return end
+      local groupId = unit:getGroup():getID()
+      local menus = S.groups[groupId]
+      if not menus or menus.noticePending == selected then return end
+      menus.noticePending = selected
+      timer.scheduleFunction(function()
+        if menus.noticePending ~= selected then return end
+        menus.noticePending = nil
+        if S.groups[groupId] ~= menus or not S.canRequest(selected)
+          or not unit:isExist() or unit:getPlayerName() ~= player or unit:inAir()
+          or not inZone(selected.source,unit:getPoint()) then return end
+        local translator = getFootholdLocalization():ForGroup(groupId)
+        local message = openingNotice(translator,selected)
+        if bc.playerRewardsOn then
+          message = message .. "\n" .. translator:Format("SPECIAL_DELIVERY_REWARD",selected.reward)
+        end
+        trigger.action.outTextForGroup(groupId,message,25)
+        trigger.action.outSoundForGroup(groupId,"ding.ogg")
+      end,nil,timer.getTime()+delay)
+    end
+
+    retireOffer = function(offer, completion, aborted)
+      offer.active = false
+      offer.completion = completion
+      offersByOrigin[offer.source] = nil
+      if offer.run then close(offer.run,aborted) else offer.source:updateLabel(side) end
+      removeOfferMenus(offer)
+      local slot = offer.slot
+      if completion then
+        -- A delivery can finish before the announcement tick. Queue its normal ending.
+        slot.mission.isRunning = true
+      elseif not slot.mission.isRunning then
+        slot.offer = nil
+      end
+    end
+
+    function S.zoneChanged(zoneName)
+      for _,slot in ipairs(slots) do
+        local offer = slot.offer
+        if offer and offer.active
+          and (not zoneName or zoneName == offer.source.zone or zoneName == offer.target.zone)
+          and (not destinationReady(offer.target) or not friendly(offer.source)) then
+          retireOffer(offer,nil,true)
+        end
+      end
+    end
+
+    local function frontDistance(zone)
+      local info = Frontline.GetZoneInfo(zone.zone)
+      if info and info.frontSeg then return math.abs(info.distToFrontNm) end
+    end
+
+    local function canDepart(zone)
+      if bc:isRunwayPlaneSpawnBlocked(zone.zone) then return false end
+      if zone.c130DeliveryOrigin == "fixed" then return true end
+
+      local airbase = Airbase.getByName(zone.airbaseName)
+      if not airbase or airbase:getCoalition() ~= side or airbase:getDesc().category ~= Airbase.Category.AIRDROME then return false end
+      local authored = env.warehouses.airports[airbase:getID()]
+      return authored and authored.dynamicSpawn and
+        (authored.unlimitedAircrafts or airbase:getWarehouse():getItemCount(typeName) > 0)
+    end
+
+    local function selectTransportRoute(origins,targets)
+      if #targets == 0 then return end
+      table.sort(targets,function(a,b)
+        if a.front ~= b.front then return a.front < b.front end
+        return a.zone.zone < b.zone.zone
+      end)
+
+      local fallbackSource,fallbackTarget,fallbackDistance,fallbackFlag
+      for _,origin in ipairs(origins) do
+        local source = origin.zone
+        if fallbackSource and not fallbackSource.suspended and source.suspended then break end
+        local airbase = source.airbaseName
+        local prefix = "C130_SPECIAL_DELIVERY_ROUTE_"..#airbase..":"..airbase
+        local target,distance,routeFlag
+        for _,candidate in ipairs(targets) do
+          if candidate.front >= origin.front then break end
+          local zone = candidate.zone
+          local length = origin.distances[zone.zone]
+          if length and length > 0 and airbase ~= zone.airbaseName then
+            local flag = prefix..zone.airbaseName
+            if not CustomFlags[flag] then
+              if length >= 30*1852 then
+                target,distance,routeFlag = zone,length,flag
+                break
+              end
+              if not target then target,distance,routeFlag = zone,length,flag end
+            end
+          end
+        end
+        if target and origin.available == nil then origin.available = not not canDepart(source) end
+        if target and origin.available then
+          if distance >= 30*1852 then return source,target,distance,routeFlag end
+          if not fallbackSource then
+            fallbackSource,fallbackTarget,fallbackDistance,fallbackFlag = source,target,distance,routeFlag
+          end
+        end
+      end
+      return fallbackSource,fallbackTarget,fallbackDistance,fallbackFlag
+    end
+
+    local function findTransportRoute(occupiedOrigins,occupiedTargets)
+      local awakeTargets,idleTargets = {},{}
+      local nearestFront = math.huge
+      for _,zone in ipairs(destinationZones) do
+        if not occupiedTargets[zone.airbaseName] and destinationReady(zone) then
+          local distance = frontDistance(zone)
+          if distance then
+            local targets = zone.suspended and idleTargets or awakeTargets
+            targets[#targets+1] = {zone=zone, front=distance}
+            nearestFront = math.min(nearestFront,distance)
+          end
+        end
+      end
+      if nearestFront == math.huge then return end
+
+      local origins = {}
+      for _,zone in ipairs(departureZones) do
+        if not occupiedOrigins[zone.airbaseName] and friendly(zone) then
+          local distance = frontDistance(zone)
+          local row = ZONE_DISTANCES[zone.zone]
+          if distance and distance > nearestFront and row then
+            origins[#origins+1] = {zone=zone, front=distance, distances=row}
+          end
+        end
+      end
+      table.sort(origins,function(a,b)
+        local aAwake,bAwake = not a.zone.suspended,not b.zone.suspended
+        if aAwake ~= bAwake then return aAwake end
+        if a.front ~= b.front then return a.front > b.front end
+        return a.zone.zone < b.zone.zone
+      end)
+
+      local source,target,distance,routeFlag = selectTransportRoute(origins,awakeTargets)
+      if source then return source,target,distance,routeFlag end
+      return selectTransportRoute(origins,idleTargets)
+    end
+
+    local function createSlot()
+      local slot = {}
+      slot.mission = {side=side,missionType="TRANSPORT",
+        isActive=function() return slot.offer ~= nil and slot.offer.active == true end,
+        messageStart=function(T) return openingNotice(T or L10N,slot.offer) end,
+        startAction=function()
+          if not missionCompleted then trigger.action.outSoundForCoalition(side,"ding.ogg") end
+        end,
+        messageEnd=function(T) return completionNotice(T or L10N,slot.offer.completion) end,
+        endAction=function()
+          local offer = slot.offer
+          slot.offer = nil
+          if offer.completion and not missionCompleted then trigger.action.outSoundForCoalition(side,"cancel.ogg") end
+        end}
+      mc:trackMission(slot.mission)
+      return slot
+    end
+
+    local function generateTransportMission()
+      local index = 1
+      while slots[index] and (slots[index].offer or slots[index].mission.isRunning) do index = index + 1 end
+      if index > maxOffers then return false end
+
+      local occupiedOrigins,occupiedTargets,occupiedStories = {},{},{}
+      for _,offer in pairs(offersByOrigin) do
+        occupiedOrigins[offer.source.airbaseName] = true
+        occupiedTargets[offer.target.airbaseName] = true
+        occupiedStories[offer.story] = true
+      end
+      local availableStories = {}
+      for _,story in ipairs(stories) do
+        if not occupiedStories[story] then availableStories[#availableStories+1] = story end
+      end
+      if #availableStories == 0 then return false end
+
+      local source,target,distance,routeFlag = findTransportRoute(occupiedOrigins,occupiedTargets)
+      if not source then return false end
+      local slot = slots[index]
+      if not slot then
+        slot = createSlot()
+        slots[index] = slot
+      end
+      local offer = {slot=slot,source=source,target=target,routeFlag=routeFlag,
+        story=availableStories[math.random(#availableStories)],
+        reward=math.max(300,math.min(1000,math.floor(distance/1852*10+0.5))),active=true}
+      slot.offer = offer
+      offersByOrigin[source] = offer
+      source:updateLabel(side)
+      for groupId,menus in pairs(S.groups) do addOfferMenu(groupId,menus,offer) end
+      return true
+    end
+
+    timer.scheduleFunction(function(_,now)
+      S.zoneChanged()
+      if #stories == 0 then return end
+      if generateTransportMission() then return now+300 end
+      return now+120
+    end,nil,timer.getTime()+90)
+  end)()
+end
+
+
 processZoneSupplyDeliveries = function(c130Only)
   if not next(zoneSupplyCrates) then return 0 end
   local now = timer.getTime()
   local pvpEnabled = GlobalSettings.pvpEnabled == true
   local readyCount = 0
   local processed = false
-  local captureCarriers, captureSamples, groundCrewCarriers
+  local captureCarriers, captureSamples
+  local groundCrewCarriers,redGroundCrewCarriers
+  local transferReceipts
   local nextEntry, entries = next, zoneSupplyCrates
   if c130Only ~= nil then
     nextEntry, entries = nextZoneSupplyEntryForCarrier, c130Only
   end
   for key, entry in nextEntry, entries do
-    if not entry.airbaseKit then processed = true end
+    local specialRun = entry.specialDeliveryRun
+    local managedShipment = entry.transferRun or specialRun
+    if not entry.airbaseKit and not managedShipment then processed = true end
     entry._ready = false
     local cargo = entry.cargo
     local staticObj = (cargo and cargo.GetPositionable and cargo:GetPositionable()) or entry.static
@@ -5504,7 +6791,9 @@ processZoneSupplyDeliveries = function(c130Only)
       c130SupplyLogOnce(entry, key, "_fhLogClear", "CLEAR", "reason=no cargo ref")
       removeTrackedZoneSupply(key)
     elseif not staticObj or not staticObj:IsAlive() then
-      local carrierUnit = isTrackedZoneSupplyOnboard(entry) and ResolveTrackedCarrierUnit(entry, false) or nil
+      local onboard = isTrackedZoneSupplyOnboard(entry) or (managedShipment and entry.attached and not entry.detached)
+      local carrierUnit = onboard and ResolveTrackedCarrierUnit(entry, false) or nil
+      if managedShipment and carrierUnit and entry._zoneSupplyCarrierId~=carrierUnit:getID() then carrierUnit=nil end
       if carrierUnit and carrierUnit.isExist and carrierUnit:isExist() then
         entry.attached = true
         entry.wasAirborne = true
@@ -5514,7 +6803,8 @@ processZoneSupplyDeliveries = function(c130Only)
           zoneSupplyDebug(string.format("Drop tracking for %s cleared: static dead/missing", tostring(key)))
         end
         c130SupplyLogOnce(entry, key, "_fhLogClear", "CLEAR", "reason=static dead/missing")
-        removeTrackedZoneSupply(key)
+        local lostCarrierId = entry.transferRun and entry.attached and not entry.detached and not entry._wasUnloaded and entry._zoneSupplyCarrierId
+        removeTrackedZoneSupply(key, nil, lostCarrierId)
       end
     else
       local vec3 = staticObj:GetVec3()
@@ -5546,24 +6836,35 @@ processZoneSupplyDeliveries = function(c130Only)
             end
             Foothold_ctld.ObserveAirbaseCaptureCrate(entry, key, staticObj, vec3, moved, carriers, captureSamples)
           else
-          if entry.deliveryType == "zone" and not entry._isC130 then
-            -- Check on pickup and settling. A manifest match covers continuous movement.
-            if (moved and not entry._groundCrewManifestMatched)
-              or (not moved and entry._groundCrewManifestMatched ~= nil) then
-              groundCrewCarriers = groundCrewCarriers or getGroundCrewSupplyCarriers()
-              local carrier = groundCrewCarriers[staticObj:GetID()]
-              if carrier and (carrier:getName() ~= entry.unitName or carrier:getPlayerName() ~= entry.playerName
-                or carrier:getGroup():getID() ~= entry.groupId) then
-                local unit = UNIT:Find(carrier)
-                Foothold_ctld:OnAfterCratesPickedUp(nil, nil, nil, unit:GetGroup(), unit, cargo)
-                entry._gcUnloadedMsg = nil
+          local groundCrewCarrier, trackedC130
+          if entry.deliveryType == "zone" or managedShipment or entry._uncollectedReturn then
+            -- The same physical crate can be loaded by another aircraft after a slot change.
+            if entry.transferRun and entry.transferRun.order.side==coalition.side.RED then
+              redGroundCrewCarriers = redGroundCrewCarriers or getGroundCrewSupplyCarriers(coalition.side.RED)
+              groundCrewCarrier = redGroundCrewCarriers[staticObj:GetID()]
+            else
+              groundCrewCarriers = groundCrewCarriers or getGroundCrewSupplyCarriers(coalition.side.BLUE)
+              groundCrewCarrier = groundCrewCarriers[staticObj:GetID()]
+            end
+            if entry.transferRun and groundCrewCarrier and (groundCrewCarrier:getCoalition()~=entry.transferRun.order.side
+              or not Foothold_ctld.upgradeTransfers.canCarryEntry(entry,groundCrewCarrier:getTypeName())) then groundCrewCarrier=nil end
+            if specialRun and groundCrewCarrier and groundCrewCarrier:getTypeName() ~= "C-130J-30" then groundCrewCarrier=nil end
+            if groundCrewCarrier then
+              if entry._zoneSupplyCarrierId ~= groundCrewCarrier:getID() or entry.detached or entry._wasUnloaded
+                or entry.playerName ~= groundCrewCarrier:getPlayerName() then
+                local unit = UNIT:Find(groundCrewCarrier)
+                local ctld=entry.transferRun and entry.transferRun.ctld or Foothold_ctld
+                ctld:OnAfterCratesPickedUp(nil, nil, nil, unit:GetGroup(), unit, cargo)
+                entry._gcLoadedMsg, entry._gcUnloadedMsg = nil, nil
+                entry._c130OneShotScheduled, entry._c130AglConfirm = nil, nil
               end
-              if moved then entry._groundCrewManifestMatched = carrier ~= nil
-              else entry._groundCrewManifestMatched = nil end
+              if entry.landedAt then ClearZoneSupplyLandingState(entry, staticObj) end
             end
           end
-          if moved then
-            if not entry.wasAirborne and not entry._gcLoadedMsg and not entry._isC130 then
+          local ground = land.getHeight({ x = vec3.x, y = vec3.z })
+          local agl = vec3.y - ground
+          if moved and ((entry.deliveryType ~= "zone" and not managedShipment) or not entry._isC130 or entry.wasAirborne) then
+            if (not entry.wasAirborne or groundCrewCarrier) and not entry._gcLoadedMsg and not entry._isC130 then
               local staticName = staticObj and staticObj.GetName and staticObj:GetName() or (entry.cargoName or tostring(key))
               sendZoneSupplyLocalizedMessage(entry, "CTLD_CRATE_LOADED_GROUND_CREW", 10, tostring(staticName))
               entry._gcLoadedMsg = true
@@ -5582,9 +6883,12 @@ processZoneSupplyDeliveries = function(c130Only)
                 entry._loggedC130Attached = true
               end
               entry._c130Stable = 0
-              local unitObj = ResolveTrackedCarrierUnit(entry, false)
-              local dim = ResolveTrackedCarrierDimensions(entry, unitObj)
-              UpdateC130AttachDetachState(entry, key, vec3, unitObj, dim)
+              if not groundCrewCarrier then
+                local unitObj = ResolveTrackedCarrierUnit(entry, false)
+                trackedC130 = unitObj
+                local dim = ResolveTrackedCarrierDimensions(entry, unitObj)
+                UpdateC130AttachDetachState(entry, key, vec3, unitObj, dim)
+              end
               if entry.detached and not entry._loggedC130Detached then
                 if CTLD_Logging then
                 trigger.action.outText(string.format("[ZoneSupply][C130] Detached key=%s unit=%s", tostring(key), tostring(entry.unitName)), 10)
@@ -5597,7 +6901,7 @@ processZoneSupplyDeliveries = function(c130Only)
               ClearZoneSupplyLandingState(entry, staticObj)
             end
           else
-            if entry.wasAirborne and not entry._wasUnloaded then
+            if entry.wasAirborne and not entry._wasUnloaded and not groundCrewCarrier then
               if entry._isC130 then
                 entry.attached = true
                 c130SupplyLogOnce(entry, key, "_fhLogAttach", "ATTACHED", "pickup="..tostring(entry.pickupZone))
@@ -5609,8 +6913,9 @@ processZoneSupplyDeliveries = function(c130Only)
                   entry._loggedC130Attached = true
                 end
                 local unitObj = ResolveTrackedCarrierUnit(entry, false)
+                trackedC130 = unitObj
                 local dim = ResolveTrackedCarrierDimensions(entry, unitObj)
-                UpdateC130AttachDetachState(entry, key, vec3, unitObj, dim)
+                local inAir = UpdateC130AttachDetachState(entry, key, vec3, unitObj, dim)
                 if entry.detached then
                   if not entry._loggedC130Detached then
                     if CTLD_Logging then
@@ -5619,9 +6924,9 @@ processZoneSupplyDeliveries = function(c130Only)
                     end
                     entry._loggedC130Detached = true
                   end
-                  local inAir = unitObj and unitObj.isExist and unitObj:isExist() and unitObj:inAir()
-                  local ground = land.getHeight({ x = vec3.x, y = vec3.z })
-                  local agl = vec3.y - ground
+                  if inAir == nil then
+                    inAir = unitObj and unitObj.isExist and unitObj:isExist() and unitObj:inAir()
+                  end
                   if inAir ~= nil and entry._careerAirdropped == nil then
                     entry._careerAirdropped = inAir == true
                   end
@@ -5650,8 +6955,6 @@ processZoneSupplyDeliveries = function(c130Only)
                 local ok = false
                 local unitObj = ResolveTrackedCarrierUnit(entry, false)
                 if (not unitObj) or (unitObj and unitObj.isExist and not unitObj:isExist()) then
-                  local ground = land.getHeight({ x = vec3.x, y = vec3.z })
-                  local agl = vec3.y - ground
                   if agl <= ZONE_SUPPLY_AGL_THRESHOLD then
                     entry._wasUnloaded = true
                     entry._c130AglConfirm = nil
@@ -5713,17 +7016,15 @@ processZoneSupplyDeliveries = function(c130Only)
                   end
                   local settleOk = true
                   if dim and dim.ropelength == 0 and inAir and speed2 and speed2 > 9 then
-                    local ground = land.getHeight({ x = vec3.x, y = vec3.z })
-                    local aglNow = vec3.y - ground
                     if not entry._c130AglConfirm then
-                      entry._c130AglConfirm = aglNow
+                      entry._c130AglConfirm = agl
                       settleOk = false
                     else
-                      settleOk = math.abs(aglNow - entry._c130AglConfirm) < 0.5
+                      settleOk = math.abs(agl - entry._c130AglConfirm) < 0.5
                       if settleOk then
                         entry._c130AglConfirm = nil
                       else
-                        entry._c130AglConfirm = aglNow
+                        entry._c130AglConfirm = agl
                       end
                     end
                   end
@@ -5742,10 +7043,15 @@ processZoneSupplyDeliveries = function(c130Only)
             end
           end
 
-          local ground = land.getHeight({ x = vec3.x, y = vec3.z })
-          local agl = vec3.y - ground
           if CTLD_Logging_DEEP then
             zoneSupplyDebug(string.format("Check crate %s agl=%.2f pickup=%s", tostring(key), agl, tostring(entry.pickupZone)))
+          end
+          local landedWithoutCarrier = specialRun and entry._isC130 and entry.wasAirborne
+            and not entry._wasUnloaded and not groundCrewCarrier and agl <= ZONE_SUPPLY_AGL_THRESHOLD
+            and (not trackedC130 or trackedC130:getID() ~= entry._zoneSupplyCarrierId)
+          if landedWithoutCarrier then
+            entry.attached, entry.detached, entry._wasUnloaded = false, true, true
+            entry._unitObj, entry._unitDim = nil, nil
           end
           local onGround = (agl <= ZONE_SUPPLY_AGL_THRESHOLD) or (entry._wasUnloaded and not moved)
           if entry._isC130 and not entry._wasUnloaded then onGround = false end
@@ -5759,7 +7065,18 @@ processZoneSupplyDeliveries = function(c130Only)
                 end
               end
             else
-              if entry._wasUnloaded then
+              if entry._wasUnloaded and specialRun then
+                Foothold_ctld.specialDelivery.settled(entry,vec3,moved)
+                local piece = specialRun.order.pieces[entry.transferIndex]
+                if piece.delivered and entry.landedAt then
+                  ClearZoneSupplyLandingState(entry, staticObj)
+                elseif landedWithoutCarrier and not piece.delivered and bc:getZoneOfPoint(vec3) ~= specialRun.source then
+                  entry.landedAt = now
+                  zoneSupplyEnqueueRemoval(staticObj, ZONE_SUPPLY_NOZONE_TTL)
+                end
+              elseif entry._wasUnloaded and entry.transferRun then
+                transferReceipts=Foothold_ctld.upgradeTransfers.settled(entry,vec3,transferReceipts)
+              elseif entry._wasUnloaded then
 
               local skipNoZoneLookup = entry._noZoneNextCheckAt and now < entry._noZoneNextCheckAt
               local zoneContainer = nil
@@ -5950,12 +7267,13 @@ processZoneSupplyDeliveries = function(c130Only)
         end
       end
     end
+  if transferReceipts then Foothold_ctld.upgradeTransfers.sendLandingReceipts(transferReceipts) end
   if processed then rebuildZoneSupplyOnboardCache() end
   return readyCount
 end
 end
 
-zoneSupplyApplyOne = function(key)
+zoneSupplyApplyOne = function(key, returnUntouched)
   local entry = zoneSupplyCrates[key]
   if not entry then return end
 
@@ -5981,14 +7299,14 @@ zoneSupplyApplyOne = function(key)
 
   local ground = land.getHeight({ x = vec3.x, y = vec3.z })
   local agl = vec3.y - ground
-  if entry._isC130 and (not entry.detached or not entry._wasUnloaded) then
+  if not returnUntouched and entry._isC130 and (not entry.detached or not entry._wasUnloaded) then
     return
   end
   if agl > ZONE_SUPPLY_AGL_THRESHOLD and not entry._wasUnloaded then
     return
   end
 
-  local zoneName = entry._zoneName
+  local zoneName = returnUntouched and entry.pickupZone or entry._zoneName
   local zoneContainer = nil
   local deliveryZone
   if not zoneName then
@@ -6973,6 +8291,7 @@ function Foothold_ctld:RegisterPlayerCtldRewardGroup(Vehicle, cargoName, playerN
   if GlobalSettings.pvpEnabled == true then entry.ownerSide = self.coalition end
 
   self:RemovePlayerCtldRewardGroup(groupName)
+  if units == nil then return false end
   for _, unit in ipairs(units) do
     local unitId = unit:GetID()
     if unitId then
@@ -7000,14 +8319,21 @@ local function resolveCtldBuildRewardPlayer(Group, Unit)
   return nil
 end
 
-function Foothold_ctld:_recordBuildCareer(Group, Unit, statId, aircraftMetricId)
-  local playerName = resolveCtldBuildRewardPlayer(Group, Unit)
+function Foothold_ctld:_recordBuildCareer(Group, Unit, statId, aircraftMetricId, buildOwner)
+  local playerName = buildOwner and buildOwner.playerName
+  if playerName == nil then playerName = resolveCtldBuildRewardPlayer(Group, Unit) end
   if not playerName then return end
-  local aircraftId = self:_resolveCareerAircraftId(Unit)
-  local groupName = Group and Group.GetName and Group:GetName() or nil
-  local owner = groupName and ctldBuildRewardHelperOwners[groupName] or nil
-  if owner and owner.aircraftId then
-    aircraftId = owner.aircraftId
+  local aircraftId
+  if buildOwner and buildOwner.playerName then
+    aircraftId = buildOwner.aircraftId
+    Unit = nil
+  else
+    aircraftId = self:_resolveCareerAircraftId(Unit)
+    local groupName = Group and Group.GetName and Group:GetName() or nil
+    local owner = groupName and ctldBuildRewardHelperOwners[groupName] or nil
+    if owner and owner.aircraftId then
+      aircraftId = owner.aircraftId
+    end
   end
   self:_recordCareerAction(playerName, Unit, statId, aircraftMetricId, 1, aircraftId)
   return playerName
@@ -7060,13 +8386,80 @@ if GlobalSettings.pvpEnabled == true then
   Foothold_ctld._awardCtldBuildReward = awardCtldBuildReward
 end
 
-function Foothold_ctld:OnAfterCratesBuildStarted(From, Event, To, Group, Unit, CargoName)
+do
+  local buildOwnersByTemplate = setmetatable({}, { __mode = "k" })
+  local acceptedBuildOwner
+  local spawningBuildOwner
+  local cleanUpCrates = Foothold_ctld._CleanUpCrates
+  local scheduleBuildStarted = Foothold_ctld.__CratesBuildStarted
+  local buildObjectFromCrates = Foothold_ctld._BuildObjectFromCrates
+  local scheduleBuildFinished = Foothold_ctld.__CratesBuild
+
+  function Foothold_ctld:_CleanUpCrates(Crates, Build, Number, TraceCtx)
+    local result = cleanUpCrates(self, Crates, Build, Number, TraceCtx)
+    acceptedBuildOwner = nil
+    if not self.buildtime or self.buildtime <= 0 or Build.Type == CTLD_CARGO.Enum.REPAIR then return result end
+
+    local templates = Build.Template
+    local primaryTemplate = type(templates) == "table" and templates[1] or templates
+    if primaryTemplate == "CTLD_TROOP_FOB" or primaryTemplate == "CTLD_TROOP_FOB_ZELL" then return result end
+
+    -- The multi-build timer copies the build fields but keeps the template list.
+    -- Give each accepted job its own list, reusing the private PvP list when available.
+    if not (self._pvpProtectedBuilds and self._pvpProtectedBuilds[templates]) then
+      local buildTemplates = {}
+      if type(templates) == "table" then
+        for key, name in pairs(templates) do buildTemplates[key] = name end
+      else
+        buildTemplates[1] = templates
+      end
+      Build.Template = buildTemplates
+    end
+    acceptedBuildOwner = {}
+    buildOwnersByTemplate[Build.Template] = acceptedBuildOwner
+    return result
+  end
+
+  function Foothold_ctld:__CratesBuildStarted(Delay, Group, Unit, CargoName)
+    local buildOwner = acceptedBuildOwner
+    acceptedBuildOwner = nil
+    if buildOwner then
+      return scheduleBuildStarted(self, Delay, Group, Unit, CargoName, buildOwner)
+    end
+    return scheduleBuildStarted(self, Delay, Group, Unit, CargoName)
+  end
+
+  function Foothold_ctld:_BuildObjectFromCrates(Group, Unit, Build, Repair, RepairLocation, MultiDrop)
+    local templates = Build.Template
+    spawningBuildOwner = not Repair and buildOwnersByTemplate[templates] or nil
+    if spawningBuildOwner then buildOwnersByTemplate[templates] = nil end
+    local result = buildObjectFromCrates(self, Group, Unit, Build, Repair, RepairLocation, MultiDrop)
+    spawningBuildOwner = nil
+    return result
+  end
+
+  function Foothold_ctld:__CratesBuild(Delay, Group, Unit, Vehicle)
+    if Group and spawningBuildOwner then
+      return scheduleBuildFinished(self, Delay, Group, Unit, Vehicle, spawningBuildOwner)
+    end
+    return scheduleBuildFinished(self, Delay, Group, Unit, Vehicle)
+  end
+end
+
+function Foothold_ctld:OnAfterCratesBuildStarted(From, Event, To, Group, Unit, CargoName, buildOwner)
+
+    local groupName = Group and Group:GetName()
+    if buildOwner and groupName and not groupName:find("^CTLD_C130_HELPER_") then
+        local playerName = resolveCtldBuildRewardPlayer(Group, Unit)
+        buildOwner.playerName = playerName or false
+        if playerName then buildOwner.aircraftId = self:_resolveCareerAircraftId(Unit) end
+    end
 
     self.buildRunning = self.buildRunning + 1
     self:I(string.format(
         "[BUILD] start running=%d  group=%s  unit=%s  cargo=%s",
         self.buildRunning,
-        Group and Group:GetName() or "nil",
+        groupName or "nil",
         Unit  and Unit:GetName()  or "nil",
         CargoName or "nil"))
 
@@ -7092,13 +8485,18 @@ function Foothold_ctld:OnAfterCratesBuildStarted(From, Event, To, Group, Unit, C
     end
 end
 
-function Foothold_ctld:OnAfterCratesBuild(From, Event, To, Group, Unit, Vehicle)
+function Foothold_ctld:OnAfterCratesBuild(From, Event, To, Group, Unit, Vehicle, buildOwner)
     local pvpEnabled = GlobalSettings.pvpEnabled == true
 
     if self.buildRunning > 0 then
     self.buildRunning = self.buildRunning - 1
   end
     local currentTime = timer.getTime()
+    local replacement = Vehicle._samMergeReplacement
+    while replacement do
+      Vehicle = replacement
+      replacement = Vehicle._samMergeReplacement
+    end
     local groupName   = Vehicle:GetName() or "unknown"
 
     if string.find(groupName,"CTLD_TROOP_FOB_ZELL",1,true) then
@@ -7173,7 +8571,7 @@ function Foothold_ctld:OnAfterCratesBuild(From, Event, To, Group, Unit, Vehicle)
 
     if not Group then return end
 
-    local cargoName, stock = "unknown", 0
+    local cargoName = "unknown"
 
     local bestCargoData = nil
     local bestTemplateLen = -1
@@ -7197,7 +8595,6 @@ function Foothold_ctld:OnAfterCratesBuild(From, Event, To, Group, Unit, Vehicle)
     end
     if bestCargoData then
       cargoName = bestCargoData:GetName()
-      stock = bestCargoData:GetStock()
     end
 
     local mergeProfile, mergeRole = samMergeResolveComponentProfileRole(Vehicle, cargoName)
@@ -7214,14 +8611,14 @@ function Foothold_ctld:OnAfterCratesBuild(From, Event, To, Group, Unit, Vehicle)
       end
       local merged = samMergeTryMergeComponentIntoNearbySystem(self, Group, Vehicle, cargoName, mergeRole, mergeProfile, mergeDistanceOverride)
       if merged then
-        self:_recordBuildCareer(Group, Unit, bc.CAREER_STAT.CtldUpgrades, nil)
+        self:_recordBuildCareer(Group, Unit, bc.CAREER_STAT.CtldUpgrades, nil, buildOwner)
         self:_recordAirdroppedBuildCareer(Group, Unit, true)
-        awardCtldBuildReward(Group, Unit, CTLD_MERGE_REWARD_BY_PROFILE[mergeProfile.key])
+        awardCtldBuildReward(Group, Unit, CTLD_MERGE_REWARD_BY_PROFILE[mergeProfile.key], nil, buildOwner and buildOwner.playerName)
         return
       end
     end
 
-    local buildPlayerName = self:_recordBuildCareer(Group, Unit, bc.CAREER_STAT.CtldBuilds, bc.CAREER_AIRCRAFT_METRIC.CtldBuilds)
+    local buildPlayerName = self:_recordBuildCareer(Group, Unit, bc.CAREER_STAT.CtldBuilds, bc.CAREER_AIRCRAFT_METRIC.CtldBuilds, buildOwner)
     self:_recordAirdroppedBuildCareer(Group, Unit, CTLD_BUILD_REWARD_BY_CARGO[cargoName] ~= nil)
     if CTLD_BUILD_REWARD_BY_CARGO[cargoName] then
       if buildPlayerName then bc:recordCareerStat(buildPlayerName, bc.CAREER_STAT.AirDefenseBuilt, 1) end
@@ -7229,45 +8626,39 @@ function Foothold_ctld:OnAfterCratesBuild(From, Event, To, Group, Unit, Vehicle)
     if GlobalSettings.pvpEnabled == true then
       awardCtldBuildReward(Group, Unit, CTLD_BUILD_REWARD_BY_CARGO[cargoName], self.coalition, buildPlayerName or false)
     else
-    awardCtldBuildReward(Group, Unit, CTLD_BUILD_REWARD_BY_CARGO[cargoName])
-    end
-
-    local maxTimestamp = 0
-    for _, group in ipairs(GroundUnits) do
-        if group.CargoName == cargoName and group.Timestamp > maxTimestamp then
-            maxTimestamp = group.Timestamp
-        end
+    awardCtldBuildReward(Group, Unit, CTLD_BUILD_REWARD_BY_CARGO[cargoName], nil, buildOwner and buildOwner.playerName)
     end
 
     local cargoObject      = self:_FindCratesCargoObject(cargoName)
     local currentStock     = cargoObject and cargoObject:GetStock() or 0
-    local newTimestamp     = (maxTimestamp > 0) and (maxTimestamp + 1) or currentTime
     local configuredMax    = cargoObject and cargoObject:GetStock0() or 999
     self:I(string.format("OnAfterCratesBuild: cargoName=%s, stock0=%d, currentStock=%d", cargoName, configuredMax, currentStock))
 
-    local groupExists = false
+    local maxTimestamp = 0
+    local builtEntry
     for _, group in ipairs(GroundUnits) do
-        if group.groupName == groupName then
-            group.Timestamp = newTimestamp
-            group.Stock     = currentStock
-            groupExists     = true
-            break
+        if group.CargoName == cargoName then
+            if group.Timestamp > maxTimestamp then
+                maxTimestamp = group.Timestamp
+            end
+            group.Stock = currentStock
+        end
+        if not builtEntry and group.groupName == groupName then
+            builtEntry = group
         end
     end
 
-    if not groupExists then
+    local newTimestamp = (maxTimestamp > 0) and (maxTimestamp + 1) or currentTime
+    if builtEntry then
+        builtEntry.Timestamp = newTimestamp
+        builtEntry.Stock = currentStock
+    else
         table.insert(GroundUnits, {
             groupName  = groupName,
             Timestamp  = newTimestamp,
             CargoName  = cargoName,
             Stock      = currentStock
         })
-    end
-
-    for _, g in ipairs(GroundUnits) do
-        if g.CargoName == cargoName then
-            g.Stock = currentStock
-        end
     end
 
     self:RegisterPlayerCtldRewardGroup(Vehicle, cargoName, buildPlayerName)
@@ -8137,9 +9528,11 @@ function Foothold_ctld:OnAfterGetCrates(From, Event, To, Group, Unit, Cargo)
   local names = {}
   local sawZoneSupplies = false
   local sawWarehouse = false
+  local c130Items = self.UseC130LoadAndUnload and Unit and self:IsC130J(Unit) and {} or nil
 
   for _, cargoItem in ipairs(cargoItems) do
-    local cname = cargoItem.GetName and cargoItem:GetName() or "unknown"
+    local rawName = cargoItem.GetName and cargoItem:GetName() or nil
+    local cname = rawName or "unknown"
     names[#names + 1] = cname
 
     if isZoneSupplyCargoItem(cargoItem) then
@@ -8152,6 +9545,11 @@ function Foothold_ctld:OnAfterGetCrates(From, Event, To, Group, Unit, Cargo)
       local meta = WAREHOUSE_SUPPLY_TYPES[cname]
       local carrierUnitObject = Unit and Unit:GetDCSObject() or nil
       RegisterTrackedSupplyCargo(cargoItem, pickupZone, groupName, groupId, playerName, unitName, cname, "warehouse", meta, carrierUnitObject)
+    elseif c130Items and rawName then
+      local crateObj = self:_FindCratesCargoObject(rawName)
+      if crateObj and (GlobalSettings.pvpEnabled ~= true or not c130AutoBuildCrates[cargoItem]) then
+        c130Items[#c130Items + 1] = cargoItem
+      end
     end
   end
 
@@ -8169,24 +9567,11 @@ function Foothold_ctld:OnAfterGetCrates(From, Event, To, Group, Unit, Cargo)
     trigger.action.outText(msg, 10)
   end
 
-  local shouldAutoBuild = self.UseC130LoadAndUnload and Unit and self:IsC130J(Unit)
-  if shouldAutoBuild then
-    local c130Items = {}
-    for _, cargoItem in ipairs(cargoItems) do
-      local cname = cargoItem.GetName and cargoItem:GetName() or nil
-      if (not isZoneSupplyCargoItem(cargoItem)) and (not (cname and WAREHOUSE_SUPPLY_TYPES[cname])) then
-        local crateObj = cname and self:_FindCratesCargoObject(cname) or nil
-        if crateObj and (GlobalSettings.pvpEnabled ~= true or not c130AutoBuildCrates[cargoItem]) then
-          c130Items[#c130Items + 1] = cargoItem
-        end
-      end
-    end
-    if #c130Items > 0 then
-      if GlobalSettings.pvpEnabled == true then
-        registerC130AutoBuildSet(groupName, playerName, unitName, pickupZone, c130Items, self, Unit:GetDCSObject() or false)
-      else
+  if c130Items and #c130Items > 0 then
+    if GlobalSettings.pvpEnabled == true then
+      registerC130AutoBuildSet(groupName, playerName, unitName, pickupZone, c130Items, self, Unit:GetDCSObject() or false)
+    else
       registerC130AutoBuildSet(groupName, playerName, unitName, pickupZone, c130Items)
-      end
     end
   end
 end
@@ -8254,7 +9639,8 @@ function Foothold_ctld:OnAfterCratesPickedUp(From, Event, To, Group, Unit, Cargo
   for _, cargoItem in ipairs(cargoItems) do
     local trackingKey = not cargoItem._airbaseCaptureEntry and getZoneSupplyCargoTrackingKey(cargoItem)
     local entry = trackingKey and zoneSupplyCrates[trackingKey] or nil
-    if entry then
+    if entry and (not entry.specialDeliveryRun or (Unit:GetCoalition()==coalition.side.BLUE and Unit:GetTypeName()=="C-130J-30"))
+      and (not entry.transferRun or (Unit:GetCoalition()==entry.transferRun.order.side and Foothold_ctld.upgradeTransfers.canCarryEntry(entry,Unit:GetTypeName()))) then
       if not carrierResolved then
         carrierResolved = true
         groupId = Group:GetID()
@@ -8267,20 +9653,29 @@ function Foothold_ctld:OnAfterCratesPickedUp(From, Event, To, Group, Unit, Cargo
         aircraftId = aircraftId or (carrierType and bc:getCareerAircraftId(carrierType))
       end
       local previousGroupId = entry.groupId
-      if previousGroupId and previousGroupId ~= groupId then
+      if previousGroupId and previousGroupId ~= groupId and not entry.transferRun and not entry.specialDeliveryRun then
         self.ZoneSupplyOnboardByGroup[previousGroupId] = nil
       end
       entry.groupId, entry.groupName, entry.unitName = groupId, groupName, unitName
       entry.playerName, entry.aircraftId = playerName, aircraftId
       entry._unitObj, entry._unitDim = carrierUnit, carrierDimensions
+      if entry._uncollectedReturn then
+        ClearZoneSupplyLandingState(entry, entry.static)
+        entry._uncollectedReturn = nil
+      end
       entry._isC130 = carrierType == "C-130J-30"
+      if entry.deliveryType == "zone" or entry.transferRun or entry.specialDeliveryRun then entry._zoneSupplyCarrierId = carrierUnit and carrierUnit:getID() end
       cargoItem._zoneSupplyGroupName, cargoItem._zoneSupplyPlayer = groupName, playerName
       entry.attached = true
       entry.detached = false
       entry.wasAirborne = true
       entry._wasUnloaded = false
       entry._careerAirdropped = nil
-      if groupId then
+      if entry.transferRun then
+        Foothold_ctld.upgradeTransfers.pickedUp(entry)
+      elseif entry.specialDeliveryRun then
+        Foothold_ctld.specialDelivery.pickedUp(entry)
+      elseif groupId then
         self.ZoneSupplyOnboardByGroup[groupId] = true
       end
     end
@@ -9244,8 +10639,10 @@ end
     for i=#self.Spawned_Cargo,1,-1 do
       local c=self.Spawned_Cargo[i]
       local s=c:GetPositionable()
-      if s and s:IsAlive() then s:Destroy(false) end
-      table.remove(self.Spawned_Cargo,i)
+      if not c._paidTransferPiece then
+        if s and s:IsAlive() then s:Destroy(false) end
+        table.remove(self.Spawned_Cargo,i)
+      end
     end
   end
 -- end of that.
@@ -9280,6 +10677,12 @@ zoneSet = SET_ZONE:New()
 for _, zoneObj in ipairs(bc:getZones()) do
   local mooseZone = ZONE:New(zoneObj.zone)
   zoneSet:AddZone(mooseZone)
+  if zoneObj.transferReservations then
+    Foothold_ctld.upgradeTransfers.restoreZone(zoneObj,Foothold_ctld)
+  end
+  if zoneObj.suspended and zoneObj.side==2 and zoneObj.extraUpgrade and next(zoneObj.extraUpgrade) then
+    zoneObj:updateLabel()
+  end
 end
 
 -- Position facts live only for this synchronous check of one deployed group.

@@ -1510,6 +1510,7 @@ end
 ---------------Start of airbase definitions(this is what allows you to spawn at the airbase and allows helos------------------------
 
 zones.kandahar.airbaseName = 'Kandahar'
+zones.kandahar.c130DeliveryOrigin = "dynamic"
 zones.kandahar.LogisticCenter = true
 
 zones.fobkunar.airbaseName = 'FOB Kunar'
@@ -1519,6 +1520,7 @@ zones.jalalabad.airbaseName = 'Jalalabad'
 zones.checkpointkabule.airbaseName = 'Checkpoint Kabul E'
 
 zones.kabul.airbaseName = 'Kabul'
+zones.kabul.c130DeliveryOrigin = "dynamic"
 
 zones.checkpointkabulw.airbaseName = 'Checkpoint Kabul W'
 
@@ -1527,6 +1529,7 @@ zones.kabulsouth.airbaseName = 'Checkpoint Kabul S'
 zones.delta.airbaseName = 'Checkpoint Delta'
 
 zones.gardez.airbaseName = 'Gardez'
+zones.gardez.c130DeliveryOrigin = "fixed"
 
 zones.ghazniheliport.airbaseName = 'Ghazni Heliport'
 
@@ -1535,6 +1538,7 @@ zones.sharana.airbaseName = 'Sharana'
 zones.charlie.airbaseName = 'Checkpoint Charlie'
 
 zones.tarinkot.airbaseName = 'Tarinkot'
+zones.tarinkot.c130DeliveryOrigin = "dynamic"
 
 zones.alpha.airbaseName = 'Checkpoint Alpha'
 zones.alpha.LogisticCenter = true
@@ -1542,28 +1546,36 @@ zones.alpha.LogisticCenter = true
 zones.bost.airbaseName = 'Bost'
 
 zones.campbastion.airbaseName = 'Camp Bastion'
+zones.campbastion.c130DeliveryOrigin = "dynamic"
 
 zones.dwyer.airbaseName = 'Dwyer'
+zones.dwyer.c130DeliveryOrigin = "dynamic"
 
 zones.nimroz.airbaseName = 'Nimroz'
+zones.nimroz.c130DeliveryOrigin = "fixed"
 
 zones.farah.airbaseName = 'Farah'
+zones.farah.c130DeliveryOrigin = "fixed"
 
 zones.shindand.airbaseName = 'Shindand'
 
 zones.herat.airbaseName = 'Herat'
+zones.herat.c130DeliveryOrigin = "fixed"
 
 zones.bamyan.airbaseName = 'Bamyan'
 
 zones.chaghcharan.airbaseName = 'Chaghcharan'
+zones.chaghcharan.c130DeliveryOrigin = "fixed"
 
 zones.qalainaw.airbaseName = 'Qala i Naw'
+zones.qalainaw.c130DeliveryOrigin = "fixed"
 
 zones.maymanazahiraddin.airbaseName = 'Maymana Zahiraddin Faryabi'
 
 zones.bravo.airbaseName = 'Checkpoint Bravo'
 
 zones.bagram.airbaseName = 'Bagram'
+zones.bagram.c130DeliveryOrigin = "dynamic"
 
 zones.jamsheed.airbaseName = 'FOB-Jamsheed'
 
@@ -4161,6 +4173,17 @@ supplyZones = {
     'Checkpoint Kabul E',
     'Checkpoint Kabul S',
     'Checkpoint Kabul W',
+    'FOB-Jamsheed',
+    'FOB-Bostick',
+    'FOB-Lagman',
+    'FOB-Shank',
+    'FOB-Javid Basharat',
+    'FOB-Hamid Karzai',
+    'FOB-Ismail Khan',
+    'FOB-Ahmad Shah Massoud',
+    'FOB-Farid Basharat',
+    'FOB-Delaram',
+    'FOB-Fenty',
 }
 
 zones.insurgentqalat:registerTrigger('lost', function(event, sender)
@@ -5832,7 +5855,7 @@ end
 })
 mc:trackMission({
 	title = LTFormat("AF_MISSION_EWR_TITLE", "Camp Bastion"),
-	description = LTFormat("AF_MISSION_EWR_DESC", "Camp Bastion", "41 R PR 26499 32795", "N 31°55'26\" E 64°20'17\"", "N 31°55.441' E 64°20.285'", "2916"),
+	description = mc:getFixedEwrDescription('Red EWR Camp Bastion Fixed', "AF_MISSION_EWR_DESC", "Camp Bastion"),
 	messageStart = LTFormat("AF_MISSION_EWR_START", "Camp Bastion"),
 	messageEnd = LTFormat("AF_MISSION_EWR_END", "Camp Bastion"),
     startAction = function()
@@ -5867,7 +5890,7 @@ end
 })
 mc:trackMission({
 	title = LTFormat("AF_MISSION_EWR_TITLE", "Nimroz"),
-	description = LTFormat("AF_MISSION_EWR_DESC", "Nimroz", "41 R MQ 52934 19038", "N 30°54'13\" E 62°30'26\"", "N 30°54.224' E 62°30.449'", "2381"),
+	description = mc:getFixedEwrDescription('Red EWR Nimroz Fixed', "AF_MISSION_EWR_DESC", "Nimroz"),
 	messageStart = LTFormat("AF_MISSION_EWR_START", "Nimroz"),
 	messageEnd = LTFormat("AF_MISSION_EWR_END", "Nimroz"),
     startAction = function()
@@ -5904,7 +5927,7 @@ end
 })
 mc:trackMission({
 	title = LTFormat("AF_MISSION_EWR_TITLE", "Herat"),
-	description = LTFormat("AF_MISSION_EWR_DESC", "Herat", "41 S MU 35387 32028", "N 34°37'41\" E 62°17'42\"", "N 34°37.686' E 62°17.706'", "7676"),
+	description = mc:getFixedEwrDescription('Red EWR Herat Fixed', "AF_MISSION_EWR_DESC", "Herat"),
 	messageStart = LTFormat("AF_MISSION_EWR_START", "Herat"),
 	messageEnd = LTFormat("AF_MISSION_EWR_END", "Herat"),
     startAction = function()
@@ -5939,7 +5962,7 @@ end
 })
 mc:trackMission({
 	title = LTFormat("AF_MISSION_EWR_TITLE", "Chaghcharan"),
-	description = LTFormat("AF_MISSION_EWR_DESC", "Chaghcharan", "41 S QU 64492 81853", "N 35°02'41\" E 65°53'58\"", "N 35°02.686' E 65°53.978'", "11051"),
+	description = mc:getFixedEwrDescription('Red EWR Chaghcharan Fixed', "AF_MISSION_EWR_DESC", "Chaghcharan"),
 	messageStart = LTFormat("AF_MISSION_EWR_START", "Chaghcharan"),
 	messageEnd = LTFormat("AF_MISSION_EWR_END", "Chaghcharan"),
     startAction = function()
@@ -5974,7 +5997,7 @@ end
 })
 mc:trackMission({
 	title = LTFormat("AF_MISSION_EWR_TITLE", "SAM Jamsheed"),
-	description = LTFormat("AF_MISSION_EWR_DESC", "Jamsheed SAM Site", "41 S PT 75189 12172", "N 33°32'05\" E 64°53'12\"", "N 33°32.088' E 64°53.202'", "12668"),
+	description = mc:getFixedEwrDescription('Red EWR Jamsheed Fixed', "AF_MISSION_EWR_DESC", "Jamsheed SAM Site"),
 	messageStart = LTFormat("AF_MISSION_EWR_START", "Jamsheed SAM site"),
 	messageEnd = LTFormat("AF_MISSION_EWR_END", "Jamsheed SAM site"),
     startAction = function()
@@ -6009,7 +6032,7 @@ end
 })
 mc:trackMission({
 	title = LTFormat("AF_MISSION_EWR_TITLE", "Bagram"),
-	description = LTFormat("AF_MISSION_EWR_DESC", "Bagram", "42 S WD 28839 64152", "N 34°55'09\" E 69°18'56\"", "N 34°55.165' E 69°18.944'", "4814"),
+	description = mc:getFixedEwrDescription('Red EWR Bagram Fixed', "AF_MISSION_EWR_DESC", "Bagram"),
 	messageStart = LTFormat("AF_MISSION_EWR_START", "Bagram"),
 	messageEnd = LTFormat("AF_MISSION_EWR_END", "Bagram"),
     startAction = function()
@@ -6044,7 +6067,7 @@ end
 })
 mc:trackMission({
 	title = LTFormat("AF_MISSION_EWR_TITLE", "Sharana"),
-	description = LTFormat("AF_MISSION_EWR_DESC", "Sharana", "42 S WB 01484 67453", "N 33°08'44\" E 69°00'57\"", "N 33°08.749' E 69°00.955'", "9829"),
+	description = mc:getFixedEwrDescription('Red EWR Sharana Fixed', "AF_MISSION_EWR_DESC", "Sharana"),
 	messageStart = LTFormat("AF_MISSION_EWR_START", "Sharana"),
 	messageEnd = LTFormat("AF_MISSION_EWR_END", "Sharana"),
     startAction = function()

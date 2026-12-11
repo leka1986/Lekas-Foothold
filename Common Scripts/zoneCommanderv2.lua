@@ -4458,11 +4458,15 @@ do
 		return NORMANDY_WATER_SPAWN_ZONES[tostring(zoneName or "")] == true
 	end
 
-	local function shouldSkipNormandySpawnSurfaceCheck(zoneName, allowed)
-		if not tostring(map or ""):lower():find("normandy", 1, true) then return false end
-		if CustomZone.isNormandyWaterSpawnZone(zoneName) then return false end
-		if allowed and (allowed[land.SurfaceType.WATER] or allowed[land.SurfaceType.SHALLOW_WATER]) then return false end
-		return true
+	if map == "Normandy" then
+		local waterSubZones = {}
+		for zoneName in pairs(NORMANDY_WATER_SPAWN_ZONES) do
+			if zoneName:match("%-%d+$") then
+				waterSubZones[#waterSubZones + 1] = zoneName
+			end
+		end
+		table.sort(waterSubZones)
+		env.info("[ZoneCommander] Normandy ground-spawn exclusions (listed water for naval routes): "..table.concat(waterSubZones, ", "))
 	end
 
 	INVALID_SPAWN_SUB_ZONES = INVALID_SPAWN_SUB_ZONES or {}
@@ -4470,19 +4474,46 @@ do
 		local zone = getMooseZone(zoneName); if not zone then return nil end
 		attempts = attempts or 100
 		local found
-		local skipSurfaceCheck = shouldSkipNormandySpawnSurfaceCheck(zoneName, allowed)
+		local isNormandy = map == "Normandy"
+		local acceptRunway = isNormandy and allowed and allowed[land.SurfaceType.LAND]
+		local countRejections = isNormandy and not INVALID_SPAWN_SUB_ZONES[zoneName]
+		local rejectedSurfaces
 		for _=1,attempts do
 			local coord = zone:GetRandomCoordinate()
+			local st
 			if coord then
-				if skipSurfaceCheck then return coord end
-				local st = coord:GetSurfaceType()
-				if st ~= land.SurfaceType.RUNWAY and (not allowed or allowed[st]) then found = coord; break end
+				st = coord:GetSurfaceType()
+				if st == land.SurfaceType.RUNWAY then
+					if acceptRunway then found = coord; break end
+				elseif not allowed or allowed[st] then
+					found = coord
+					break
+				end
+			end
+			if countRejections then
+				rejectedSurfaces = rejectedSurfaces or {}
+				local reason = st or "NO_COORDINATE"
+				rejectedSurfaces[reason] = (rejectedSurfaces[reason] or 0) + 1
 			end
 		end
 		if found then return found end
 		if not INVALID_SPAWN_SUB_ZONES[zoneName] then
 			INVALID_SPAWN_SUB_ZONES[zoneName] = true
-			env.info("[ZoneCommander] Blacklisted spawn sub-zone: "..tostring(zoneName))
+			local reason = ""
+			if rejectedSurfaces then
+				local reasons = {}
+				for name, surface in pairs(land.SurfaceType) do
+					if rejectedSurfaces[surface] then
+						reasons[#reasons + 1] = name.."="..rejectedSurfaces[surface]
+					end
+				end
+				if rejectedSurfaces.NO_COORDINATE then
+					reasons[#reasons + 1] = "NO_COORDINATE="..rejectedSurfaces.NO_COORDINATE
+				end
+				table.sort(reasons)
+				reason = " | rejected samples: "..table.concat(reasons, ", ")
+			end
+			env.info("[ZoneCommander] Blacklisted spawn sub-zone: "..tostring(zoneName)..reason)
 			local list = {}
 			for name,_ in pairs(INVALID_SPAWN_SUB_ZONES) do
 				list[#list + 1] = name
@@ -5383,9 +5414,11 @@ function SpawnCustom(grname, zoneName, side, requestedAlias, revealedSam)
 	if not zonePool then
 		local all    = {}
 		local unused = {}
+		local skipWaterSubzones = map == "Normandy" and not isCarrierZoneName(self.name)
 		for _, z in ipairs(collectSubZones(self.name)) do
 			if z ~= self.warehouseSubZone and not (self.warehouseReservedSubZones and self.warehouseReservedSubZones[z])
-				and not INVALID_SPAWN_SUB_ZONES[z] then
+				and not INVALID_SPAWN_SUB_ZONES[z]
+				and not (skipWaterSubzones and CustomZone.isNormandyWaterSpawnZone(z)) then
 				all[#all + 1] = z
 				if not (self.usedSpawnZones and self.usedSpawnZones[z]) and not USED_SUB_ZONES[z] then
 					unused[#unused + 1] = z
@@ -8619,6 +8652,9 @@ function CustomRespawn(grpName, side, knownGroup, knownDCSGroup, revealedSam)
     if g and native and g:IsAlive(native) then
         local tpl       = g:GetTemplate()
         if revealedSam then tpl.hiddenOnMFD = false end
+        if grpName:find("Blue SAM", 1, true) or grpName:find("Red SAM", 1, true) then
+            return CustomZone._newUpgradeSpawner(tpl, grpName):InitSkill(spawnSkill):Spawn()
+        end
         local firstUnit = g:GetUnit(1, native)
         local coord     = firstUnit and firstUnit:GetCoordinate()
 
@@ -10515,7 +10551,7 @@ function Frontline.PickCapStationFromOrigin(myZoneName, targetZoneName, mySide, 
     if ubNm == 0 then return v2(aInfo.center.x, aInfo.center.y) end
 
     -- The current origin's full neighbor list also covers enemies outside the awareness radius.
-    local enemyNeighbors = knownOriginInfo and knownOriginInfo == zi[myZoneName] and aInfo.active ~= false
+    local enemyNeighbors = aInfo == zi[myZoneName] and aInfo.active ~= false
         and (mySide == 1 or mySide == 2) and aInfo.side == mySide and aInfo.enemyNeighbors
     local lo, hi = 0, ubNm
     for _=1,7 do
@@ -20753,7 +20789,7 @@ function BattleCommander:addShopItem(coalition,id,ammount,prio,reqRank,category)
 		return capabilityScore > 0 and minimumFuel >= 0.40
 	end
 
-	function BattleCommander:_buildBlueAiWarehouseLoadout(templateName, inspection)
+	function BattleCommander:_buildBlueAiWarehouseLoadout(templateName, inspection, unitLimit)
 		inspection = inspection or self:_inspectAirTemplate(templateName)
 		if not inspection then return nil end
 
@@ -20765,7 +20801,8 @@ function BattleCommander:addShopItem(coalition,id,ammount,prio,reqRank,category)
 			items = {},
 			itemsById = {},
 		}
-		for _, unit in ipairs(inspection.units) do
+		for index, unit in ipairs(inspection.units) do
+			if unitLimit and index > unitLimit then break end
 			manifest.unitCount = manifest.unitCount + 1
 			local unitType = unit.typeName
 			manifest.airframes[unitType] = (manifest.airframes[unitType] or 0) + 1
@@ -20787,7 +20824,8 @@ function BattleCommander:addShopItem(coalition,id,ammount,prio,reqRank,category)
 		local groupTemplate = storedTemplate and storedTemplate.Template or nil
 		local firstWaypoint = groupTemplate and groupTemplate.route and groupTemplate.route.points and groupTemplate.route.points[1]
 		manifest.startAirbaseId = firstWaypoint and (firstWaypoint.airdromeId or firstWaypoint.helipadId) or nil
-		for _, unitTemplate in ipairs((groupTemplate and groupTemplate.units) or {}) do
+		for index, unitTemplate in ipairs((groupTemplate and groupTemplate.units) or {}) do
+			if unitLimit and index > unitLimit then break end
 			for _, pylon in pairs((unitTemplate.payload and unitTemplate.payload.pylons) or {}) do
 				local equipmentKey = self.BlueAiWarehouseEquipmentByClsid[pylon.CLSID]
 				if equipmentKey then
@@ -20810,6 +20848,21 @@ function BattleCommander:addShopItem(coalition,id,ammount,prio,reqRank,category)
 		if cached ~= nil then return cached or nil end
 		local manifest = self:_buildBlueAiWarehouseLoadout(templateName, inspection)
 		self._blueAiWarehouseLoadouts[templateName] = manifest or false
+		return manifest
+	end
+
+	function BattleCommander:_getWingManWarehouseLoadout(templateName)
+		local cache = self._wingManWarehouseLoadouts
+		if not cache then
+			cache = {}
+			self._wingManWarehouseLoadouts = cache
+		end
+		local manifest = cache[templateName]
+		if not manifest then
+			manifest = self:_buildBlueAiWarehouseLoadout(templateName, nil, 1)
+			if not manifest or manifest.unitCount ~= 1 then return nil end
+			cache[templateName] = manifest
+		end
 		return manifest
 	end
 
@@ -23817,7 +23870,10 @@ function BattleCommander:refreshShopMenuForGroup(groupId, groupObj, knownSide, k
 			budgetLabel = budgetLabel, ownerName = ownerName, rank = myRank, menuToken = menuToken,
 			groupObj = not menuToken and groupObj or nil }
 	end
-	if deferDynamicControl then return end
+	if deferDynamicControl then return myRank end
+	if logisticCommander and logisticCommander.advanceCaptureMenus then
+		logisticCommander:_refreshAdvanceCaptureMenu(groupId, groupObj, ownerName, myRank, coalitionSide == 2 and shopData.advancecapture)
+	end
 	return self:refreshDynamicControlMenuForGroup(groupId, groupObj, false, coalitionSide, myRank, true, ownerName or false, firstUnit, firstName, nil, T)
 end
 
@@ -24858,6 +24914,11 @@ function BattleCommander:requestCaptureMission(chosenZone, options)
 	bestCommander.zoneCommander:_activateFsmGroup(bestCommander)
 	if advanceCapture then
 		self:markFsmGroupFilterDirty()
+		if opts.autoAdvanceCapture then
+			for groupid in pairs(self.jointMenuOwnersBySide[supplySide]) do
+				trigger.action.outTextForGroup(groupid, L10N:FormatForGroup(groupid, "SHOP_AUTO_ADVANCE_CAPTURE_PREPARING", chosenZone.zone), 10)
+			end
+		end
 	end
 
 	if bestCommander.unitCategory == Unit.Category.HELICOPTER then
@@ -26601,6 +26662,7 @@ end
 				v.spawnSubZones[i2] = nil
 			end
 		end
+		if v._returningTransferRoster then v:_limitReturningTransferRoster(unitTable, false) end
 		for builtIndex in pairs(v.spawnSubZones or {}) do
 			if not v.built[builtIndex] then
 				v.spawnSubZones[builtIndex] = nil
@@ -26623,6 +26685,7 @@ end
 				durationSec = duration,
 				remainingSec = remaining,
 				usesStoredSupply = job.usesStoredSupply,
+				transferUnits = job.transferUnits,
 				usesExpeditedSupply = job.usesExpeditedSupply == true,
 				recoveryBaseSec = job.recoveryBaseSec,
 				showLabel = job.showLabel,
@@ -26662,6 +26725,7 @@ end
             upgradesUsedRed   = v.upgradesUsedRed,
             upgradesUsedBlue  = v.upgradesUsedBlue,
 		surrenderEvaluatedTier = v.surrenderEvaluatedTier,
+		transferReservations = v.transferReservations and UTILS.DeepCopy(v.transferReservations) or nil,
 		extraUpgrade      = {},
 		lat_long 	  	  = v.lat_long,
 		logisticCenter   = (v.LogisticCenter == true),
@@ -26939,6 +27003,33 @@ end
 		return rec
 	end
 
+	local function isFinitePersistencePoseNumber(value)
+		return type(value) == 'number' and value > -math.huge and value < math.huge
+	end
+
+	local function getPersistenceAiPose(lead, groupName)
+		local transform = lead:getPosition()
+		local point = (transform and transform.p) or lead:getPoint()
+		if not point or not (isFinitePersistencePoseNumber(point.x)
+			and isFinitePersistencePoseNumber(point.y) and isFinitePersistencePoseNumber(point.z)) then
+			env.info("[Persistence] Skipped AI group with invalid position: " .. groupName)
+			return
+		end
+
+		local forward = transform and transform.x
+		local heading = 0
+		if forward then
+			local x, z = forward.x, forward.z
+			if not (isFinitePersistencePoseNumber(x) and isFinitePersistencePoseNumber(z)) then
+				env.info("[Persistence] Skipped AI group with invalid heading: " .. groupName)
+				return
+			end
+			heading = math.deg(math.atan2(z, x))
+			if heading < 0 then heading = heading + 360 end
+		end
+		return point, heading
+	end
+
 	function BattleCommander:_collectPersistenceZoneCommanders(states, zc, now)
 		now = tonumber(now) or timer.getAbsTime()
 		for _, gc in ipairs(zc.groups or {}) do
@@ -26985,14 +27076,11 @@ end
 								end
 							end
 
+							local pos, headingDeg
 							if not isFixedWing or anyAirborne then
-								local upos = lead:getPosition()
-								local pos = (upos and upos.p) or lead:getPoint()
-								local headingDeg = 0
-								if upos and upos.x then
-									headingDeg = math.deg(math.atan2(upos.x.z, upos.x.x))
-									if headingDeg < 0 then headingDeg = headingDeg + 360 end
-								end
+								pos, headingDeg = getPersistenceAiPose(lead, gc.name)
+							end
+							if pos then
 
 								local lastStateDuration = now - (gc.lastStateTime or now)
 								if lastStateDuration < 0 then lastStateDuration = 0 end
@@ -27042,14 +27130,11 @@ end
 							end
 						end
 
+						local pos, headingDeg
 						if aliveCount > 0 then
-							local upos = lead:getPosition()
-							local pos = (upos and upos.p) or lead:getPoint()
-							local headingDeg = 0
-							if upos and upos.x then
-								headingDeg = math.deg(math.atan2(upos.x.z, upos.x.x))
-								if headingDeg < 0 then headingDeg = headingDeg + 360 end
-							end
+							pos, headingDeg = getPersistenceAiPose(lead, gc.name)
+						end
+						if pos then
 
 							local lastStateDuration = now - (gc.lastStateTime or now)
 							if lastStateDuration < 0 then lastStateDuration = 0 end
@@ -27121,6 +27206,7 @@ end
 	states.legacyEwrsSettings = self.legacyEwrsSettings
 	states.selfJtacSettings = self.selfJtacSettingsByUcid
 	states.legacySelfJtacSettings = self.legacySelfJtacSettings
+	states.wingManRanges = self.wingManRanges and next(self.wingManRanges) and self.wingManRanges or nil
 	if FootholdLocalization and FootholdLocalization.ExportPlayerLocales then
 		states.playerLocales = FootholdLocalization:ExportPlayerLocales()
 	end
@@ -27341,7 +27427,7 @@ end
 		return cells
 	end
 
-	function BattleCommander:getZoneOfPoint(point)
+	function BattleCommander:getZoneOfPoint(point, side)
 		local zones = self.zones
 		if point then
 			local x, z = point.x, point.z
@@ -27361,9 +27447,11 @@ end
 			end
 		end
 		for i,v in ipairs(zones) do
-			local z = v._cz or CustomZone:getByName(v.zone)
-			if z and z:isInside(point) then
-				return v
+			if side == nil or v.side == side then
+				local z = v._cz or CustomZone:getByName(v.zone)
+				if z and z:isInside(point) then
+					return v
+				end
 			end
 		end
 		
@@ -38663,6 +38751,9 @@ end
 					local pv = player.point
 					if pv then
 						sidePlayers[#sidePlayers+1] = player
+						local groupId = self.groupByPlayer and self.groupByPlayer[player.playerName]
+						local transferMenu = self.logisticCommander.upgradeTransferMenus[groupId]
+						if transferMenu then transferMenu:setPoint(not u:inAir() and pv) end
 						local playerTable = {}
 						playerTable.coalition = coalitionName
 						playerTable.playerName = player.playerName
@@ -39534,6 +39625,7 @@ end
 			elseif (zz._idleSuspended == true) ~= (idleSuspendSet[zz] == true) then
 				zz._idleSuspended = idleSuspendSet[zz] or nil
 				if zz._idleSuspended then zz._preserveSuspendedLosses = true; zz:_publishIdleDefenseFacts() end
+				if (zz.side == coalition.side.BLUE or GlobalSettings.pvpEnabled == true and zz.side == coalition.side.RED) and zz.extraUpgrade and next(zz.extraUpgrade) then toUpdate[#toUpdate+1]=zz end
 				self:markCapTargetStateDirty()
 				if zz.side == coalition.side.BLUE and not zz._idleSuspended then self:_dynamicHybridInvalidateBlueFrontierZone(zz) end
 				changed = true
@@ -39558,7 +39650,10 @@ end
 			self:markReindexCombatFilterDirty()
 			SCHEDULER:New(nil,function()
 				-- self:requestZoneStatusMenuRefresh()
-				for _,zz in ipairs(toUpdate) do zz:updateLabel() end
+				for _,zz in ipairs(toUpdate) do
+					zz:updateLabel()
+					if GlobalSettings.pvpEnabled == true and zz.side == coalition.side.RED and zz.extraUpgrade and next(zz.extraUpgrade) then zz:updateLabel(coalition.side.RED) end
+				end
 			end,{},2)
 		end
 		if supplyMenuDirty then
@@ -39597,6 +39692,7 @@ local function GetConnectionMapStyle()
 	if style == "line" or style == "lines" then
 		return "line"
 	end
+	if style == "none" then return "none" end
 	return "arrow"
 end
 
@@ -40580,9 +40676,11 @@ env.info("DEBUG: No supply connections to draw.")
 return
 end
 
+local style = GetConnectionMapStyle()
+if style == "none" then return end
 local hasConn = self:_getConnectionRedrawIndex().hasConn
 
-local lineMode = GetConnectionMapStyle() == "line"
+local lineMode = style == "line"
 
 local colorMode
 local function drawConnectionArrow(selfRef, fromZone, toZone, fromCz, toCz, key, logIndex, preserveDirection)
@@ -40664,13 +40762,18 @@ function BattleCommander:RefreshConnectionsLines(zoneName)
 		return
 	end
 	if not self.connections then return end
+	local style = GetConnectionMapStyle()
+	if style == "none" then
+		if next(_activeArrowIds) then self:DrawConnectionLines() end
+		return
+	end
 
 	local index = self:_getConnectionRedrawIndex()
 	local connections = index.byZone[zoneName]
 	if not connections then return end
 	local hasConn = index.hasConn
 
-	local lineMode = GetConnectionMapStyle() == "line"
+	local lineMode = style == "line"
 
 	local colorMode
 	local function drawConnectionArrow(selfRef, fromZone, toZone, fromCz, toCz, key, preserveDirection)
@@ -42165,6 +42268,8 @@ local FootholdStatLabelKeys = {
 	['Captured by enemy'] = "STATS_LABEL_CAPTURED_BY_ENEMY",
 	['Zone capture'] = "STATS_LABEL_ZONE_CAPTURE",
 	['Zone upgrade'] = "STATS_LABEL_ZONE_UPGRADE",
+	['Zone upgrade transfer'] = "STATS_LABEL_ZONE_UPGRADE_TRANSFER",
+	['Special delivery delivered'] = "SPECIAL_DELIVERY_STAT",
 	['Pilot Rescue'] = "STATS_LABEL_PILOT_RESCUE",
 	['Enemy Pilot Capture'] = "STATS_LABEL_ENEMY_PILOT_CAPTURE",
 	['Points'] = "STATS_LABEL_POINTS",
@@ -42253,7 +42358,7 @@ function BattleCommander:printMyStats(unitid, player)
 			if remain then message = message .. L10N:Format("STATS_REMAINING_SUFFIX", remain) end
 		end
 
-		local displayOrder = {'Air', 'Helo', 'Ground Units', 'Ship', 'SAM', 'Structure', 'Deaths', 'Captured by enemy', 'Zone capture', 'Zone upgrade', 'Pilot Rescue', 'Enemy Pilot Capture', 'Refueling', 'Points', 'Points spent', 'Flight time'}
+		local displayOrder = {'Air', 'Helo', 'Ground Units', 'Ship', 'SAM', 'Structure', 'Deaths', 'Captured by enemy', 'Zone capture', 'Zone upgrade', 'Zone upgrade transfer', 'Special delivery delivered', 'Pilot Rescue', 'Enemy Pilot Capture', 'Refueling', 'Points', 'Points spent', 'Flight time'}
 
 		for _, statKey in ipairs(displayOrder) do
 			local v = currentStats[statKey] or 0
@@ -42847,11 +42952,13 @@ function BattleCommander:_jointRewardMembers(playerName, side, options, aliveSna
 	return members
 end
 
-function BattleCommander:scheduleRewardClaimIfLanded(playerName)
-	local groupName = self.groupNameByPlayer[playerName]
-	local group = groupName and Group.getByName(groupName) or nil
-	if not group then return end
-	local unit = group:getUnit(1)
+function BattleCommander:scheduleRewardClaimIfLanded(playerName, unit)
+	if not unit then
+		local groupName = self.groupNameByPlayer[playerName]
+		local group = groupName and Group.getByName(groupName) or nil
+		if not group then return end
+		unit = group:getUnit(1)
+	end
 	if unit and not Utils.isInAir(unit) then
 		SCHEDULER:New(nil,function()
 			if unit and unit:isExist() and not Utils.isInAir(unit) then
@@ -42869,28 +42976,48 @@ function BattleCommander:awardJointMissionReward(playerName, side, reward, statK
 	self:addContribution(playerName, side, reward, crew)
 
 	local members = self:_jointRewardMembers(playerName, side, options, aliveSnapshot)
-	for _, member in ipairs(members) do
-		local memberCrew = crewsByName and crewsByName[member]
-		if not memberCrew then
-			crewsByName = crewsByName or {}
-			memberCrew,plist = self:getMulticrewPlayersNow(member, plist, nil, crewsByName)
-		end
-		self:addContribution(member, side, reward, memberCrew)
-		if statKey then
-			self:addTempStat(member, statKey..' (Joint mission)', 1, memberCrew)
-		end
-		self:scheduleRewardClaimIfLanded(member)
+	local paid = options and options.uniqueRecipients and {}
+	local paidMembers = paid and {} or members
+	local jointStatKey = statKey and (options and options.jointStatKey or statKey..' (Joint mission)')
+	if paid then
+		paid[playerName] = true
+		for _, name in ipairs(crew) do paid[name] = true end
 	end
-	if #members > 0 and statKey then
-		self:addTempStat(playerName, statKey..' (Joint mission)', 1, crew)
+	for _, member in ipairs(members) do
+		if not paid or not paid[member] then
+			local memberCrew = crewsByName and crewsByName[member]
+			if not memberCrew then
+				crewsByName = crewsByName or {}
+				memberCrew,plist = self:getMulticrewPlayersNow(member, plist, nil, crewsByName)
+			end
+			if paid then
+				local unpaidCrew = {}
+				for _, name in ipairs(memberCrew) do
+					if not paid[name] then
+						unpaidCrew[#unpaidCrew + 1] = name
+						paid[name] = true
+					end
+				end
+				paid[member] = true
+				memberCrew = unpaidCrew
+				paidMembers[#paidMembers + 1] = member
+			end
+			self:addContribution(member, side, reward, memberCrew)
+			if jointStatKey then
+				self:addTempStat(member, jointStatKey, 1, memberCrew)
+			end
+			self:scheduleRewardClaimIfLanded(member)
+		end
+	end
+	if #paidMembers > 0 and jointStatKey then
+		self:addTempStat(playerName, jointStatKey, 1, crew)
 	elseif statKey then
 		self:addTempStat(playerName, statKey, 1, crew)
 	end
-
-	if #members > 0 then
-		return table.concat(members, ', '), members
+	if #paidMembers > 0 then
+		return table.concat(paidMembers, ', '), paidMembers
 	end
-	return nil, members
+	return nil, paidMembers
 end
 
 function BattleCommander:completeGroupTargetMission(groupName, side, gtab, crewsByName, plist, aliveSnapshot)
@@ -43335,18 +43462,15 @@ function BattleCommander:_handleEjectedCrewMember(n, side, groupid, aircraftID, 
 		end
 		return ejectedRecord, carriedAttached
 	end
-	if GlobalSettings.pvpEnabled == true or (carriedRescuedPilots and not carriedAttached) then
-		ejectedPilotOwnersByAircraft = ejectedPilotOwnersByAircraft or {}
-		ejectedPilotOwnersByAircraft[aircraftID] = ejectedPilotOwnersByAircraft[aircraftID] or {}
-		local ejectedRecord = {lostCredits=0,coalition=side,hasPilotData=false,playerOrigin=true}
-		if carriedRescuedPilots and not carriedAttached then
-			ejectedRecord.carriedRescuedPilots = carriedRescuedPilots
-			carriedAttached = true
-		end
-		ejectedPilotOwnersByAircraft[aircraftID][#ejectedPilotOwnersByAircraft[aircraftID]+1] = ejectedRecord
-		return ejectedRecord, carriedAttached
+	ejectedPilotOwnersByAircraft = ejectedPilotOwnersByAircraft or {}
+	ejectedPilotOwnersByAircraft[aircraftID] = ejectedPilotOwnersByAircraft[aircraftID] or {}
+	local ejectedRecord = {player=n,lostCredits=0,coalition=side,deathCounted=false}
+	if carriedRescuedPilots and not carriedAttached then
+		ejectedRecord.carriedRescuedPilots = carriedRescuedPilots
+		carriedAttached = true
 	end
-	return nil, carriedAttached
+	ejectedPilotOwnersByAircraft[aircraftID][#ejectedPilotOwnersByAircraft[aircraftID]+1] = ejectedRecord
+	return ejectedRecord, carriedAttached
 end
 
 function BattleCommander:_claimLandingRewards(player, coalitionSide, un, playRankSound)
@@ -43803,6 +43927,9 @@ end
 	end
 
 	function BattleCommander:_handleRewardAiLanding(groupObj, groupname, unit)
+		if EnableWingMan == true and GlobalSettings.pvpEnabled ~= true and groupname:find("_Escort_", 1, true) then
+			HandleReturningEscortLanding(groupObj, unit:getName())
+		end
 		if ActiveMission['cas'] and (groupname == 'evt-attack' or groupname == 'evt-attackcw') then
 			unit:destroy()
 			return
@@ -43998,6 +44125,8 @@ end
 		local landingPoint = unit:getPoint()
 		local _, aircraftDesc = self.logisticCommander:_deliverEnemyPilotsAtPoint(unit, pname, groupid, side, landingPoint)
 		if not skipRewardMsg then
+			local transferMenu = self.logisticCommander.upgradeTransferMenus[groupid]
+			if transferMenu then transferMenu:setPoint(landingPoint) end
 			unitName = unit:getName()
 			_, carrierHull = self:finishCareerFlightForUnit(unitName, true, place)
 			self:setPlayerCarrierOriginAirborne(pname, false, landingPoint)
@@ -44065,18 +44194,11 @@ end
 				end
 				SCHEDULER:New(nil,claimfunc,{self,zoneData,pname,unitName},waitSeconds,0)
 			end
-			local foundZone = false
-
-			for _, v in ipairs(self:getZones()) do
-				if side == v.side then
-					local customZone = v._cz or CustomZone:getByName(v.zone)
-					if customZone and customZone:isInside(landingPoint) then
-						foundZone = true
-						lc:_unloadPilotsResolved(unit, groupid, pname, side, v)
-						scheduleCreditClaim(v, v.zone, 5)
-						break
-					end
-				end
+			local rewardZone = self:getZoneOfPoint(landingPoint, side)
+			local foundZone = rewardZone ~= nil
+			if foundZone then
+				lc:_unloadPilotsResolved(unit, groupid, pname, side, rewardZone)
+				scheduleCreditClaim(rewardZone, rewardZone.zone, 5)
 			end
 
 			if not foundZone then
@@ -44592,6 +44714,11 @@ function BattleCommander:_handleWorldEvent(event)
 		end
 		return
 	end
+	if eventId == world.event.S_EVENT_LAND and not event.skipRewardMsg and unit
+		and Object.getCategory(unit) == Object.Category.UNIT then
+		local delivery = Foothold_ctld and Foothold_ctld.specialDelivery
+		if delivery then delivery.notify(unit,30) end
+	end
 	if not self.playerRewardsOn and (eventId == world.event.S_EVENT_LAND or eventId == world.event.S_EVENT_UNIT_LOST) then
 		if not unit or Object.getCategory(unit) ~= Object.Category.UNIT then return end
 		local category = Unit.getCategoryEx(unit)
@@ -44607,7 +44734,11 @@ function BattleCommander:_handleWorldEvent(event)
 		local playerName = unit:getPlayerName()
 		if playerName then
 			local group = unit:getGroup()
-			self.logisticCommander:_deliverEnemyPilotsAtPoint(unit, playerName, group:getID(), unit:getCoalition(), unit:getPoint())
+			local groupid = group:getID()
+			local point = unit:getPoint()
+			local transferMenu = self.logisticCommander.upgradeTransferMenus[groupid]
+			if transferMenu and not event.skipRewardMsg then transferMenu:setPoint(point) end
+			self.logisticCommander:_deliverEnemyPilotsAtPoint(unit, playerName, groupid, unit:getCoalition(), point)
 		end
 		return
 	end
@@ -45089,6 +45220,18 @@ end
 			self.playerStatsByUcid[ucid] = {name=self._rankNameByUcid[ucid] or player,stats=self.legacyPlayerStats[player]}
 			self.legacyPlayerStats[player] = nil
 		end
+		local ranges = self.wingManRanges
+		local nameKey = "name:" .. player
+		if ranges and ranges[nameKey] then
+			local known = ranges[ucid]
+			if known then
+				known.air = known.air or ranges[nameKey].air
+				known.ground = known.ground or ranges[nameKey].ground
+			else
+				ranges[ucid] = ranges[nameKey]
+			end
+			ranges[nameKey] = nil
+		end
 		for _, fields in ipairs({{rankSave,"ewrs","legacyEwrs"},{rankSave,"selfJtac","legacySelfJtac"},
 			{self,"ewrsSettingsByUcid","legacyEwrsSettings"},{self,"selfJtacSettingsByUcid","legacySelfJtacSettings"}}) do
 			local owned, legacy = fields[1][fields[2]], fields[1][fields[3]]
@@ -45116,6 +45259,15 @@ end
 		assert(saved.playerStatsIdentityVersion == nil or saved.playerStatsIdentityVersion == 1, "Unsupported mission player identity version")
 		assert(saved.settingsIdentityVersion == nil or saved.settingsIdentityVersion == 1, "Unsupported mission settings identity version")
 		local rankSave = self:_ensureRankSave()
+		self.wingManRanges = rankSave.wingManRanges or {}
+		for key, ranges in pairs(saved.wingManRanges or {}) do
+			local ranked = self.wingManRanges[key]
+			if ranked then
+				ranges.air = ranges.air or ranked.air
+				ranges.ground = ranges.ground or ranked.ground
+			end
+			self.wingManRanges[key] = ranges
+		end
 		local learnedNames = {}
 		-- Attempt known legacy Rank claims before save-time cleanup, including version-2 files.
 		for name in pairs(rankSave.legacyPlayers) do learnedNames[name] = true end
@@ -45860,10 +46012,17 @@ end
 	end
 
 	function BattleCommander:flushActiveCareerFlights()
+		local airborneByUnit = {}
 		for pname, state in pairs(self.careerFlightByPlayer or {}) do
-			local unit = Unit.getByName(state.unitName)
-			if unit and unit:isExist() and Utils.isInAir(unit) then
-				self:_flushCareerFlightForPlayer(pname, false, state.unitName)
+			local unitName = state.unitName
+			local airborne = airborneByUnit[unitName]
+			if airborne == nil then
+				local unit = Unit.getByName(unitName)
+				airborne = unit and unit:isExist() and Utils.isInAir(unit) or false
+				airborneByUnit[unitName] = airborne
+			end
+			if airborne then
+				self:_flushCareerFlightForPlayer(pname, false, unitName)
 			else
 				self.careerFlightByPlayer[pname] = nil
 				env.info(string.format("[Career] Discarded stale flight state for %s (%s)", pname, tostring(state.unitName)))
@@ -45986,6 +46145,7 @@ end
 			saved.legacyPlayers = next(saved.legacyPlayers) and saved.legacyPlayers or nil
 			saved.legacyEwrs = saved.legacyEwrs and next(saved.legacyEwrs) and saved.legacyEwrs or nil
 			saved.legacySelfJtac = saved.legacySelfJtac and next(saved.legacySelfJtac) and saved.legacySelfJtac or nil
+			saved.wingManRanges = self.wingManRanges and next(self.wingManRanges) and self.wingManRanges or nil
 			return Utils.saveTable(self.rankFile,'RankSave',saved,saveJob)
 		end
 	end
@@ -46147,6 +46307,7 @@ end
 			local rankSaved = self:saveRanksToDisk(saveJob)
 			if rankSaved then
 				statedata.ucidToName, statedata.playerAliases = nil, nil
+				statedata.wingManRanges = nil
 				if self._rankEwrsMissionCovered and tonumber(RankSave.ewrsVersion) == self.EWRS_RANK_VERSION then
 					statedata.ewrsSettings, statedata.legacyEwrsSettings = nil, nil
 				end
@@ -46542,6 +46703,7 @@ function BattleCommander:loadFromDisk()
 						out[#out + 1] = {
 							player = player,
 							playerName = entry.playerName or player or "Unknown",
+							deathCounted = entry.deathCounted,
 							playerOrigin = GlobalSettings.pvpEnabled == true and entry.playerOrigin == true or nil,
 							lostCredits = tonumber(entry.lostCredits) or 0,
 							coalition = tonumber(entry.coalition) or coalition.side.BLUE,
@@ -47011,6 +47173,14 @@ function BattleCommander:loadFromDisk()
 							fixMissingUpgradeList(zn, zn.upgrades.blue, false)
 						end
 
+						zn.transferReservations = v.transferReservations
+						if v.transferReservation and not zn.transferReservations then
+							v.transferReservation.id = 1
+							zn.transferReservations = {v.transferReservation}
+						end
+						if zn.transferReservations then
+							for _, order in pairs(zn.transferReservations) do order.paidPrice = nil end
+						end
 						local raw = v.extraUpgrade
 						zn.extraUpgrade = (type(raw)=="table") and raw or {}
 						if type(raw)=="string" and zn.side==2 then
@@ -47249,6 +47419,7 @@ function BattleCommander:loadFromDisk()
 										durationSec = duration,
 										remainingSec = math.max(0, tonumber(savedRecovery.remainingSec) or 0),
 										usesStoredSupply = usesStoredSupply,
+										transferUnits = savedRecovery.transferUnits,
 										usesExpeditedSupply = usesExpeditedSupply,
 										recoveryBaseSec = tonumber(savedRecovery.recoveryBaseSec)
 											or zn:_regularSupplyRecoveryBaseSec(
@@ -49457,6 +49628,7 @@ function ZoneCommander:suspend(idle)
 					end
 				end
 			end
+			if self._returningTransferRoster then self:_limitReturningTransferRoster(snap, true) end
 			self.remainingUnitsSnapshot = snap
 		end
 		if not self.remainingUnitNamesSnapshot then
@@ -49519,7 +49691,10 @@ function ZoneCommander:suspend(idle)
 			-- A failed native step leaves this marker for the next worker turn.
 			local failed = self._zoneWakeCurrent
 			if failed then
-				if failed.zone._resuming == failed then failed.zone._resuming = nil end
+				if failed.zone._resuming == failed then
+					failed.zone._resuming = nil
+					if failed.zone._transferMenuGroups then Foothold_ctld.upgradeTransfers.refreshZoneMenus(failed.zone) end
+				end
 				self._zoneWakeCurrent = nil
 			end
 			local head = self._zoneWakeHead
@@ -49562,6 +49737,7 @@ function ZoneCommander:suspend(idle)
 			if self._resuming or not self.active or not self.suspended or self.side == 0 then return end
 			local job = { zone = self, side = self.side }
 			self._resuming = job
+			if self._transferMenuGroups then Foothold_ctld.upgradeTransfers.refreshZoneMenus(self) end
 			self.battleCommander:_queueZoneWake(job)
 			return
 		end
@@ -49735,6 +49911,7 @@ function ZoneCommander:suspend(idle)
 						end
 					end
 					self:updateLabel()
+					if GlobalSettings.pvpEnabled == true and self.side == coalition.side.RED and self.extraUpgrade and next(self.extraUpgrade) then self:updateLabel(coalition.side.RED) end
 					if wasSuspended then
 						self.battleCommander:_dynamicHybridCompileForResumedZone(self.zone)
 					end
@@ -49900,7 +50077,154 @@ function ZoneCommander:suspend(idle)
 		return nil
 	end
 
-	function ZoneCommander:_applyRetiredStaticUpgrades(opts, knownRetiredSet)
+	-- Paid Blue upgrades keep their slot until delivery or return.
+-- The paid slot remains counted against the zone limit while it is in transit.
+function ZoneCommander:getPaidGroupForTransfer(slot)
+    if not self.active or (self.side ~= 2 and (self.side ~= 1 or GlobalSettings.pvpEnabled ~= true))
+        or not self.suspended or self._idleRestorePending or self._resuming then return false end
+    local upgrades, records = self.side == 1 and self.upgrades.red or self.upgrades.blue, self.extraUpgrade
+    if not records or not upgrades[slot] then return false end
+
+    local paidCount = 0
+    local ordinal = {}
+    for index, record in ipairs(records) do
+        if type(record) ~= 'table' then return false end
+        if record.side == self.side then
+            paidCount = paidCount + 1
+            ordinal[paidCount] = index
+        end
+    end
+    local recordIndex = ordinal[slot - (#upgrades - paidCount)]
+    local record = recordIndex and records[recordIndex]
+    local name = self.built[slot]
+    local types = self.remainingUnitsSnapshot and self.remainingUnitsSnapshot[slot]
+    if not record or record.name ~= getUpgradeEntryName(upgrades[slot]) or not name or not types or #types == 0 then return false end
+    if not ((self._hibernated and self._hibernated[name]) or
+        (self._persistedHibernatedSlots and self._persistedHibernatedSlots[slot] == name)) then return false end
+    local recovery = self:_getRegularSupplyLocalRecoveryJobs()
+    for _, job in pairs(recovery) do
+        if job.targetIndex == slot then return false end
+    end
+    return recordIndex, name, types, recovery, upgrades
+end
+
+function ZoneCommander:reservePaidGroupForTransfer(slot)
+    local recordIndex, name, types, recovery, upgrades = self:getPaidGroupForTransfer(slot)
+    if not recordIndex then return false end
+    local records = self.extraUpgrade
+    local remap = {}
+    for i = 1, #upgrades do
+        if i ~= slot then remap[i] = i < slot and i or i - 1 end
+    end
+    local orders = self.transferReservations or {}
+    self.transferReservations = orders
+    local id = 1
+    while orders[id] do id = id + 1 end
+    local order = {id = id, side = self.side, name = records[recordIndex].name, units = types,
+        placement = self.spawnSubZones and self.spawnSubZones[slot] or nil}
+    orders[id] = order
+    table.remove(upgrades, slot)
+    table.remove(records, recordIndex)
+    if self._hibernated then self._hibernated[name] = nil end
+    for _, field in ipairs({'built', 'remainingUnits', 'remainingUnitsSnapshot', 'remainingUnitNames',
+        'remainingUnitNamesSnapshot', 'spawnSubZones', '_persistedHibernatedSlots', 'samMfdReveals'}) do
+        if self[field] then self[field] = _remapIndexedSlots(self[field], remap) end
+    end
+    for _, job in pairs(recovery) do
+        if job.targetIndex then job.targetIndex = remap[job.targetIndex] end
+    end
+    self.level = math.max(0, self.level - 1)
+    if self._idleSuspended then self:_publishIdleDefenseFacts() end
+    self:_markRegularSupplyEfficiencyDirty(true)
+    self:_requestSurrenderPersistenceRefresh()
+    self:updateLabel(self.side)
+    return order
+end
+
+function ZoneCommander:releasePaidGroupTransfer(order)
+    local orders = self.transferReservations
+    orders[order.id] = nil
+    if not next(orders) then self.transferReservations = nil end
+end
+
+function ZoneCommander:cancelPaidGroupTransfer(order)
+    if not self.transferReservations or self.transferReservations[order.id] ~= order or not self.active or self._resuming or self._idleRestorePending then return false end
+    if self.side ~= order.side and not (order.returnToOrigin and GlobalSettings.pvpEnabled == true) then return false end
+    local upgrades = order.side == 1 and self.upgrades.red or self.upgrades.blue
+    local index = #upgrades + 1
+    local records = self.extraUpgrade
+    records[#records + 1] = {side = order.side, name = order.name}
+    upgrades[index] = GlobalSettings.pvpEnabled == true and {n=order.name,p=true} or order.name
+    if self.side ~= order.side then
+        -- Keep the paid upgrade on its coalition's list until recapture.
+        self:releasePaidGroupTransfer(order)
+        self:_requestSurrenderPersistenceRefresh()
+        return true
+    end
+    if order.placement then self.spawnSubZones[index] = order.placement end
+    if self.suspended then
+        self.built[index] = order.name
+        self._persistedHibernatedSlots = self._persistedHibernatedSlots or {}
+        self._persistedHibernatedSlots[index] = order.name
+        self.remainingUnitsSnapshot[index] = order.units
+    elseif not self:upgrade(true, nil, index) then
+        if self.spawnSubZones then self.spawnSubZones[index] = nil end
+        upgrades[index] = nil
+        records[#records] = nil
+        self:_markRegularSupplyEfficiencyDirty(true)
+        self:_requestSurrenderPersistenceRefresh()
+        return false
+    else
+        self:_applyPaidTransferRoster(index, order)
+    end
+    self.level = self.level + 1
+    self:releasePaidGroupTransfer(order)
+    if self._idleSuspended then self:_publishIdleDefenseFacts() end
+    self:_markRegularSupplyEfficiencyDirty(true)
+    self:_requestSurrenderPersistenceRefresh()
+    if self.suspended then self:updateLabel(self.side) end
+    return true
+end
+
+function ZoneCommander:_applyPaidTransferRoster(index, order)
+    if #order.units >= self:_getUpgradeTemplateUnitCount(order.name) then return end
+    local name = self.built[index]
+    local group = Group.getByName(name)
+    if self:_trimGroupToSavedTypes(group:getUnits(), order.units) then
+        self._returningTransferRoster = self._returningTransferRoster or {}
+        self._returningTransferRoster[name] = order.units
+    end
+end
+
+-- A destroyed DCS unit can still be counted in the same frame. Use the
+-- observed roster, capped by the saved one, until native removal is visible.
+function ZoneCommander:_limitReturningTransferRoster(slots, suspending)
+    local pending = self._returningTransferRoster
+    for index,name in pairs(self.built) do
+        local units,row = pending[name],slots[index]
+        if units and row then
+            local keep = {}
+            for _,kind in ipairs(units) do keep[kind] = (keep[kind] or 0) + 1 end
+            local last = 0
+            for _,kind in ipairs(row) do
+                if (keep[kind] or 0) > 0 then
+                    last = last + 1
+                    row[last] = kind
+                    keep[kind] = keep[kind] - 1
+                end
+            end
+            if last == #row or suspending then pending[name] = nil end
+            for i = #row, last + 1, -1 do row[i] = nil end
+        end
+    end
+    for name in pairs(pending) do
+        if not Group.getByName(name) or suspending then pending[name] = nil end
+    end
+    if not next(pending) then self._returningTransferRoster = nil end
+end
+
+
+function ZoneCommander:_applyRetiredStaticUpgrades(opts, knownRetiredSet)
 		opts = opts or {}
 		local retiredSet = knownRetiredSet or _copyRetiredStaticSet(self.retiredStaticUpgrades)
 		if not next(retiredSet) then
@@ -53440,7 +53764,25 @@ end
 
 if SuppliesCargoTransport == nil then SuppliesCargoTransport = true end
 
-	function ZoneCommander:weedOutRemainingUnits(opts)
+	function ZoneCommander:_trimGroupToSavedTypes(units, ru)
+	local changed = false
+	local need = {}
+	for _, t in ipairs(ru) do
+		need[t] = (need[t] or 0) + 1
+	end
+	for i3, v3 in ipairs(units) do
+		local budesc = v3:getDesc()
+		if need[budesc.typeName] and need[budesc.typeName] > 0 then
+			need[budesc.typeName] = need[budesc.typeName] - 1
+		else
+			v3:destroy()
+			changed = true
+		end
+	end
+	return changed
+end
+
+function ZoneCommander:weedOutRemainingUnits(opts)
 		opts = opts or {}
 		local skipUnitTrim = opts.skipUnitTrim == true
 		local trimUnitSlots = opts.remainingUnits
@@ -53504,19 +53846,7 @@ if SuppliesCargoTransport == nil then SuppliesCargoTransport = true end
 							end
 						end
 						if (not exactTrimApplied) and ru and (#ru > 0 or idleRestore) then
-							local need = {}
-							for _, t in ipairs(ru) do
-								need[t] = (need[t] or 0) + 1
-							end
-							for i3, v3 in ipairs(units or bgr:getUnits()) do
-								local budesc = v3:getDesc()
-								if need[budesc.typeName] and need[budesc.typeName] > 0 then
-									need[budesc.typeName] = need[budesc.typeName] - 1
-								else
-									v3:destroy()
-									operationalStateChanged = true
-								end
-							end
+							if context:_trimGroupToSavedTypes(units or bgr:getUnits(), ru) then operationalStateChanged = true end
 						end
 					end
 				end
@@ -54584,7 +54914,7 @@ if SuppliesCargoTransport == nil then SuppliesCargoTransport = true end
 			duration = duration + (templateUnit.sensor and sensorSec or unitSec)
 		end
 		return math.min((GlobalSettings.regularSupplyRecoveryMaximumSec or (20 * 60)) * scale,
-			math.max(1, duration * scale)), templateUnits.samFamily
+			math.max(1, duration * scale)), templateUnits.samFamily, templateUnits.displayKey
 	end
 
 	function ZoneCommander:_regularSupplyLocalRecoveryCandidates(knownFilteredUpgrades)
@@ -54859,7 +55189,8 @@ if SuppliesCargoTransport == nil then SuppliesCargoTransport = true end
 		return true
 	end
 
-	function BattleCommander:_startRegularSupplyLocalRecovery(zoneCommander, now, action, target)
+	function BattleCommander:_startRegularSupplyLocalRecovery(zoneCommander, now, action, target, transferUnits)
+		local usesStoredSupply = transferUnits == nil
 		local ready = math.max(0, math.floor(tonumber(zoneCommander._regularSupplyReady) or 0))
 		local pending = math.max(0, math.floor(tonumber(zoneCommander._regularSupplyPendingStock) or 0))
 		local jobs = zoneCommander:_getRegularSupplyLocalRecoveryJobs()
@@ -54868,28 +55199,30 @@ if SuppliesCargoTransport == nil then SuppliesCargoTransport = true end
 			if not jobs[slot] then jobSlot = slot; break end
 		end
 		target = target or zoneCommander:_selectRegularSupplyLocalRecoveryTarget(action)
-		if (zoneCommander.side ~= coalition.side.BLUE and not (GlobalSettings.pvpEnabled == true and zoneCommander.side == coalition.side.RED)) or ready - pending < 1
-			or not jobSlot or not target
+		if (zoneCommander.side ~= coalition.side.BLUE and not (GlobalSettings.pvpEnabled == true and zoneCommander.side == coalition.side.RED))
+			or (usesStoredSupply and ready - pending < 1) or not jobSlot or not target
 		then return false end
-		local expeditedReady = math.min(ready,
-			math.max(0, math.floor(tonumber(zoneCommander._regularSupplyExpeditedReady) or 0)))
+		local expeditedReady = usesStoredSupply and math.min(ready,
+			math.max(0, math.floor(tonumber(zoneCommander._regularSupplyExpeditedReady) or 0))) or 0
 		local usesExpeditedSupply = expeditedReady > 0
 		local recoveryBaseSec = zoneCommander:_regularSupplyRecoveryBaseSec(
 			zoneCommander.side, usesExpeditedSupply)
-		local duration
+		local duration, _, constructionDisplayKey
 		if target.action == "repair" or target.action == "rebuild" then
 			local facts = target.repairFacts
 				or zoneCommander:_regularSupplyCurrentRepairFacts(target.targetIndex, target.targetName)
 			duration = zoneCommander:_regularSupplyRepairDuration(
 				target.targetName, facts, zoneCommander.side, recoveryBaseSec)
 		else
-			duration = zoneCommander:_regularSupplyConstructionDuration(
+			duration, _, constructionDisplayKey = zoneCommander:_regularSupplyConstructionDuration(
 				target.targetName, zoneCommander.side, recoveryBaseSec)
 		end
 		if not duration then return false end
-		zoneCommander._regularSupplyReady = ready - 1
-		zoneCommander._regularSupplyExpeditedReady = expeditedReady - (usesExpeditedSupply and 1 or 0)
-		zoneCommander._regularSupplyLastUpdateAt = now
+		if usesStoredSupply then
+			zoneCommander._regularSupplyReady = ready - 1
+			zoneCommander._regularSupplyExpeditedReady = expeditedReady - (usesExpeditedSupply and 1 or 0)
+			zoneCommander._regularSupplyLastUpdateAt = now
+		end
 		jobs[jobSlot] = {
 			side = zoneCommander.side,
 			action = target.action,
@@ -54898,11 +55231,12 @@ if SuppliesCargoTransport == nil then SuppliesCargoTransport = true end
 			durationSec = duration,
 			startedAt = now,
 			completeAt = now + duration,
-			usesStoredSupply = true,
+			usesStoredSupply = usesStoredSupply,
+			transferUnits = transferUnits,
 			usesExpeditedSupply = usesExpeditedSupply,
 			recoveryBaseSec = recoveryBaseSec,
 			showLabel = true,
-			displayKey = target.displayKey,
+			displayKey = transferUnits and constructionDisplayKey or target.displayKey,
 			displayKeyResolved = true,
 		}
 		return true
@@ -55132,6 +55466,9 @@ if SuppliesCargoTransport == nil then SuppliesCargoTransport = true end
 			jobs[jobSlot] = job
 			return false
 		end
+		if job.transferUnits then
+			zoneCommander:_applyPaidTransferRoster(job.targetIndex, {name=job.targetName, units=job.transferUnits})
+		end
 		zoneCommander._regularSupplyLastUpdateAt = now
 		if isRedJob and job.samFamily
 			and not _zoneIntelIsActive(zoneCommander.zone, coalition.side.BLUE)
@@ -55193,6 +55530,7 @@ if SuppliesCargoTransport == nil then SuppliesCargoTransport = true end
 					completeAt = now + remaining,
 					usesStoredSupply = restore.usesStoredSupply == true
 						or (restore.usesStoredSupply == nil and restore.side == coalition.side.BLUE),
+					transferUnits = restore.transferUnits,
 					usesExpeditedSupply = restore.usesExpeditedSupply == true,
 					recoveryBaseSec = tonumber(restore.recoveryBaseSec)
 						or zoneCommander:_regularSupplyRecoveryBaseSec(
@@ -57249,8 +57587,11 @@ if SuppliesCargoTransport == nil then SuppliesCargoTransport = true end
 			self._advanceCaptureEligibleForMenu = advanceCaptureEligible
 			self._advanceCaptureEligibilitySeeded = true
 			if advanceCaptureEligibilitySeeded and previousAdvanceCaptureEligible == false and advanceCaptureEligible == true and not isCarrierZoneName(self.zone) then
-				bc._advanceCaptureAvailableRefreshPending = bc._advanceCaptureAvailableRefreshPending or {}
-				bc._advanceCaptureAvailableRefreshPending[self.zone] = true
+				local logistics = bc.logisticCommander
+				if not (logistics and logistics:_tryAutoBuyAdvanceCapture(self)) then
+					bc._advanceCaptureAvailableRefreshPending = bc._advanceCaptureAvailableRefreshPending or {}
+					bc._advanceCaptureAvailableRefreshPending[self.zone] = true
+				end
 			elseif advanceCaptureEligible == false then
 				if bc._advanceCaptureAvailableRefreshPending then
 					bc._advanceCaptureAvailableRefreshPending[self.zone] = nil
@@ -57867,6 +58208,12 @@ if SuppliesCargoTransport == nil then SuppliesCargoTransport = true end
 
 	function ZoneCommander:updateLabel(labelSide, knownBuiltCount, knownTotalUpgrades)
 		labelSide = labelSide or coalition.side.BLUE
+		local transferLabels
+		if (self.suspended or self._transferMenuGroups) and Foothold_ctld and Foothold_ctld.upgradeTransfers
+			and (labelSide == self.side and (labelSide == coalition.side.BLUE or GlobalSettings.pvpEnabled == true)
+				or labelSide == coalition.side.BLUE and self._transferMenuGroups and (self.side == 0 or not self.suspended)) then
+			transferLabels = Foothold_ctld.upgradeTransfers.refreshZoneMenus(self)
+		end
 		local labelId = 2000 + self.index
 		if labelSide == coalition.side.RED then
 			labelId = 12000 + self.index
@@ -57958,8 +58305,24 @@ if SuppliesCargoTransport == nil then SuppliesCargoTransport = true end
 			end
 		end
 		if labelSide == self.side then
+			local delivery = Foothold_ctld and Foothold_ctld.specialDelivery
+			local destination = delivery and delivery.destinationForOrigin(self)
+			if destination then
+				msg = msg .. "\n " .. L10N:Format("SPECIAL_DELIVERY_LABEL_DESTINATION", destination)
+			end
 			if regularSupplyLabel and not hasBuilding then msg = msg .. "\n " .. regularSupplyLabel end
 			if localRecoveryLabel then msg = msg .. "\n " .. localRecoveryLabel end
+			if transferLabels then
+				local key, value
+				if transferLabels[2] then
+					key = transferLabels.c130Only and "CTLD_TRANSFER_LABEL_COUNT_C130" or "CTLD_TRANSFER_LABEL_COUNT"
+					value = #transferLabels
+				else
+					key = transferLabels.c130Only and "CTLD_TRANSFER_LABEL_C130" or "CTLD_TRANSFER_LABEL"
+					value = transferLabels[1]
+				end
+				msg = msg .. "\n " .. L10N:Format(key, value)
+			end
 		end
 		if (labelSide == coalition.side.BLUE and self.side == 2 or (GlobalSettings.pvpEnabled == true and self.side == 1 and labelSide == self.side)) and (not self.suspended or self._idleSuspended) and WarehouseLowSupplies and WarehouseLowSupplies[self.zone] and not self.LogisticCenter then
 			local supply = WarehouseLowSupplies[self.zone]
@@ -62600,6 +62963,10 @@ function refreshPlayers()
 		newAny = getAnyPlayersCount()
 	end
 
+	if bc._wingMenByGroup then bc:_checkWingManPopulation(newBlueCas) end
+	if EnableWingMan == true and newBlueCas ~= nil then
+		RefreshWingManRequestMenus(b, newBlueCas)
+	end
 	if GlobalSettings.pvpEnabled ~= true and newBlue > oldBlue then
 		Director:getForSide(coalition.side.RED):requestPlayerCapResponse(timer.getAbsTime())
 	end
@@ -63149,7 +63516,7 @@ function BattleCommander:_capAssistHasBluePatrolCoverage(targetZoneName, desired
 	return false, nearestCommander, nearestDistanceNm
 end
 
-function BattleCommander:_capAssistHasBlueAttackCoverage(targetZoneName, coverageDistanceNm)
+function BattleCommander:_capAssistHasBlueAttackCoverage(targetZoneName, coverageDistanceNm, observations)
 	self:_ensureCapAssistRuntime()
 	if not targetZoneName then return false, nil, nil end
 
@@ -63162,12 +63529,13 @@ function BattleCommander:_capAssistHasBlueAttackCoverage(targetZoneName, coverag
 		and candidateCommander.MissionType == 'CAP'
 		and (candidateCommander.targetzone == targetZoneName or candidateCommander._capAssistRetaskedTargetzone == targetZoneName) then
 			local group = candidateCommander:_getDcsGroupCached()
+			local attackStation, attackOffsetNm, distanceNm
 			if group and group:isExist() and self:_blueCapRetaskReady(candidateCommander, group) then
 				local originZoneName = self:_capAssistGetBlueOriginZoneName(candidateCommander)
-				local attackStation, stationPoint = self:_capAssistBuildBlueAttackStation(originZoneName, targetZoneName)
+				local stationPoint
+				attackStation, stationPoint, attackOffsetNm = self:_capAssistBuildBlueAttackStation(originZoneName, targetZoneName)
 				if attackStation and stationPoint then
-					local holdingPoint = candidateCommander._currentCapHoldingPoint
-					local distanceNm = self:_capAssistDistanceNm(holdingPoint, stationPoint)
+					distanceNm = self:_capAssistDistanceNm(candidateCommander._currentCapHoldingPoint, stationPoint)
 					if distanceNm then
 						if (not nearestDistanceNm) or distanceNm < nearestDistanceNm then
 							nearestDistanceNm = distanceNm
@@ -63178,6 +63546,14 @@ function BattleCommander:_capAssistHasBlueAttackCoverage(targetZoneName, coverag
 						end
 					end
 				end
+			end
+			if observations and candidateCommander._capAssistRetaskedThisSortie ~= true then
+				observations[candidateCommander] = distanceNm and {
+					group = group,
+					attackStation = attackStation,
+					attackOffsetNm = attackOffsetNm,
+					distanceNm = distanceNm,
+				} or false
 			end
 		end
 	end
@@ -63210,7 +63586,7 @@ function BattleCommander:_capAssistSelectBluePatrolCandidate(desiredStationPoint
 	return nearestCommander, nearestDistanceNm, nearestGroup
 end
 
-function BattleCommander:_capAssistSelectBlueAttackCandidate(targetZoneName)
+function BattleCommander:_capAssistSelectBlueAttackCandidate(targetZoneName, observations)
 	self:_ensureCapAssistRuntime()
 	local nearestCommander = nil
 	local nearestGroup = nil
@@ -63223,21 +63599,30 @@ function BattleCommander:_capAssistSelectBlueAttackCandidate(targetZoneName)
 		and self:_capAssistIsBlueCapActiveState(candidateCommander.state)
 		and candidateCommander.MissionType == 'CAP'
 		and candidateCommander._capAssistRetaskedThisSortie ~= true then
-			local group = candidateCommander:_getDcsGroupCached()
-			if group and group:isExist() and self:_blueCapRetaskReady(candidateCommander, group) then
-				local originZoneName = self:_capAssistGetBlueOriginZoneName(candidateCommander)
-				local attackStation, stationPoint, attackOffsetNm = self:_capAssistBuildBlueAttackStation(originZoneName, targetZoneName)
-				if attackStation and stationPoint then
-					local holdingPoint = candidateCommander._currentCapHoldingPoint
-					local distanceNm = self:_capAssistDistanceNm(holdingPoint, stationPoint)
-					if distanceNm and ((not nearestDistanceNm) or distanceNm < nearestDistanceNm) then
-						nearestDistanceNm = distanceNm
-						nearestCommander = candidateCommander
-						nearestGroup = group
-						nearestAttackStation = attackStation
-						nearestAttackOffsetNm = attackOffsetNm
+			local observation = observations and observations[candidateCommander]
+			local group, attackStation, attackOffsetNm, distanceNm
+			if observation then
+				group = observation.group
+				attackStation = observation.attackStation
+				attackOffsetNm = observation.attackOffsetNm
+				distanceNm = observation.distanceNm
+			elseif observation == nil then
+				group = candidateCommander:_getDcsGroupCached()
+				if group and group:isExist() and self:_blueCapRetaskReady(candidateCommander, group) then
+					local originZoneName = self:_capAssistGetBlueOriginZoneName(candidateCommander)
+					local stationPoint
+					attackStation, stationPoint, attackOffsetNm = self:_capAssistBuildBlueAttackStation(originZoneName, targetZoneName)
+					if attackStation and stationPoint then
+						distanceNm = self:_capAssistDistanceNm(candidateCommander._currentCapHoldingPoint, stationPoint)
 					end
 				end
+			end
+			if distanceNm and ((not nearestDistanceNm) or distanceNm < nearestDistanceNm) then
+				nearestDistanceNm = distanceNm
+				nearestCommander = candidateCommander
+				nearestGroup = group
+				nearestAttackStation = attackStation
+				nearestAttackOffsetNm = attackOffsetNm
 			end
 		end
 	end
@@ -63437,12 +63822,13 @@ function BattleCommander:_tryScheduleBlueCapAssistFromRedCap(redGroupCommander)
 	local candidateCommander = nil
 	local assistBufferNm = nil
 	if assistMode == 'attack' then
-		local hasCoverage = self:_capAssistHasBlueAttackCoverage(targetZoneName, coverageDistanceNm)
+		local observations = {}
+		local hasCoverage = self:_capAssistHasBlueAttackCoverage(targetZoneName, coverageDistanceNm, observations)
 		if hasCoverage then
 			self._capAssistCooldownByTargetzone[targetZoneName] = now + 60
 			return false
 		end
-		candidateCommander, _, _, assistBufferNm = self:_capAssistSelectBlueAttackCandidate(targetZoneName)
+		candidateCommander, _, _, assistBufferNm = self:_capAssistSelectBlueAttackCandidate(targetZoneName, observations)
 	else
 		local patrolStation, stationPoint, safeDistanceNm = self:_capAssistBuildBluePatrolStation(targetZoneName)
 		if not patrolStation then
@@ -63907,22 +64293,16 @@ function BattleCommander:_scheduleRunwayObjectiveClosure(zone)
 	local state = self.runwayMissions
 	local zoneName, airbaseName = zone.zone, zone.airbaseName
 	for slotIndex, slot in ipairs(state.slots) do
-		if slot.active and slot.targetZone == zoneName and slot.target == airbaseName and not slot._runwayClosurePending then
+		if slot.active and not slot.started and slot.targetZone == zoneName and slot.target == airbaseName and not slot._runwayClosurePending then
 			slot._runwayClosurePending = true
-			-- Let the player weapon impact callback claim a finishing hit before closing the objective.
+			-- A mission can start while this reset is pending. Its runway hits then decide completion.
 			timer.scheduleFunction(function(_, time)
 				slot._runwayClosurePending = nil
-				if self.runwayMissions ~= state or state.slots[slotIndex] ~= slot or not slot.active
+				if self.runwayMissions ~= state or state.slots[slotIndex] ~= slot or not slot.active or slot.started
 					or slot.targetZone ~= zoneName or slot.target ~= airbaseName or self.indexedZones[zoneName] ~= zone
 					or zone.side ~= coalition.side.RED or zone.airbaseName ~= airbaseName
 					or not self:isRunwayPlaneSpawnBlocked(zoneName, time) then return nil end
-				if slot.started then
-					slot.completed = true
-					slot.active = false
-					self:_refreshRunwayMissionHandler()
-				else
-					self:resetRunwayMissionSlot(slotIndex)
-				end
+				self:resetRunwayMissionSlot(slotIndex)
 				return nil
 			end, nil, timer.getTime() + 1)
 		end
@@ -101027,6 +101407,7 @@ function SelfJtac:printTarget(makeitlast)
 
     SelfJtac.aircraftStats = {
         ['SA342L'] =        { minDist = 10, maxDeviation = 120, laserOffset = { x = 1.4, y = 1.1, z = -0.35 }  },
+        ['AH-6L'] =        { minDist = 8, maxDeviation = 120, laserOffset = { x = 1.4, y = 1.1, z = -0.35 }  },
         ['SA342M'] =        { minDist = 15, maxDeviation = 120, laserOffset =  { x = 1.4, y = 1.23, z = -0.35 }   },
         ['UH-60L'] =        { minDist = 8,  maxDeviation = 45,  laserOffset = { x = 4.65, y = -1.8, z = 0 }   },
         ['UH-60L_DAP'] =     { minDist = 8,  maxDeviation = 45,  laserOffset = { x = 4.65, y = -1.8, z = 0 }   },
@@ -101053,24 +101434,8 @@ end
 
 LogisticCommander = {}
 do
-	LogisticCommander.allowedTypes = {}
-	if map == "Normandy" then
-		LogisticCommander.allowedTypes['P-51D-30-NA'] = true
-		LogisticCommander.allowedTypes['SpitfireLFMkIX'] = true
-		LogisticCommander.allowedTypes['MosquitoFBMkVI'] = true
-		LogisticCommander.allowedTypes['Bf-109K-4'] = true
-		LogisticCommander.allowedTypes['FW-190A8'] = true
-		LogisticCommander.allowedTypes['FW-190D9'] = true
-		LogisticCommander.allowedTypes['F4U-1D'] = true
-		LogisticCommander.allowedTypes['F4U-1D_CW'] = true
-		LogisticCommander.allowedTypes['I-16'] = true
-		LogisticCommander.allowedTypes['P-47D-30'] = true
-		LogisticCommander.allowedTypes['P-47D-30bl1'] = true
-		LogisticCommander.allowedTypes['P-47D-40'] = true
-		LogisticCommander.allowedTypes['P-51D'] = true
-		LogisticCommander.allowedTypes['SpitfireLFMkIXCW'] = true
-		LogisticCommander.allowedTypes['La-7'] = true
-	else
+	if map ~= "Normandy" then
+		LogisticCommander.allowedTypes = {}
 		LogisticCommander.allowedTypes['Ka-50'] = true
 		LogisticCommander.allowedTypes['Ka-50_3'] = true
 		LogisticCommander.allowedTypes['Mi-24P'] = true
@@ -101091,6 +101456,7 @@ do
 		LogisticCommander.allowedTypes['C-130J-30'] = true
 		LogisticCommander.allowedTypes['MH-6J'] = true
 		LogisticCommander.allowedTypes['AH-6J'] = true
+		LogisticCommander.allowedTypes['AH-6L'] = true
 		LogisticCommander.allowedTypes['MH-60R'] = true
 	end
 
@@ -101116,6 +101482,7 @@ LogisticCommander.AllowedToCarrySupplies = AllowedToCarrySupplies or {
 	['MH-6J'] = true,
 	['AH-6J'] = true,
 	['MH-60R'] = true,
+	['AH-6L'] = true,
 }
 WarningNoSupplies = WarningNoSupplies or false
 
@@ -101165,7 +101532,12 @@ LogisticCommander.AllowedCsar = AllowedCsar or {
     ['MH-6J'] = 4,
     ['AH-6J'] = 4,
     ['MH-60R'] = 10,
+    ['AH-6L'] = 2,
 }
+
+if map == "Normandy" then
+	LogisticCommander.allowedTypes = LogisticCommander.AllowedCsar
+end
 
 LogisticCommander.AllowedFlightTimeReward = AllowedFlightTimeReward or {
     ['Ka-50'] = true,
@@ -101189,6 +101561,7 @@ LogisticCommander.AllowedFlightTimeReward = AllowedFlightTimeReward or {
     ['MH-6J'] = true,
     ['AH-6J'] = true,
     ['MH-60R'] = true,
+    ['AH-6L'] = true,
 }
 
 
@@ -101237,7 +101610,10 @@ LogisticCommander.AllowedFlightTimeReward = AllowedFlightTimeReward or {
 		obj.statsMenus = {}
 		obj.languageMenus = {}
 		obj.aiLogisticsMenus = {}
+		obj.advanceCaptureMenus = {}
+		obj.advanceCaptureAutoBuyEnabled = false
 		obj.staticMenus = {}
+		obj.upgradeTransferMenus = {}
 		obj.carriedCargo = {} -- groupid = source
 		obj.ejectedPilots = {}
 		obj.carriedPilots = {} -- groupid = count
@@ -101284,8 +101660,285 @@ end
 		return self.groupMenuTokens[groupid]
 	end
 
+do
+	local wingManRoleKeys = { CAP = "WINGMAN_FIGHTER", CAS = "WINGMAN_ATTACK" }
+	local wingManRanges = {
+		air = { default = 15, title = "WINGMAN_AIR_RANGE", options = {10, 15, 20, 25, 30, 40} },
+		ground = { default = 5, title = "WINGMAN_GROUND_RANGE", options = {5, 7.5, 10, 20} },
+	}
+
+	local function wingManPlayerRanges(commander, wingMan, create)
+		local identity = commander._rankIdentityByPlayer and commander._rankIdentityByPlayer[wingMan.playerName]
+		if identity and not identity.ucid then
+			if create and not wingMan.sessionRanges then wingMan.sessionRanges = {} end
+			return wingMan.sessionRanges
+		end
+		local key = identity and identity.ucid or ("name:" .. wingMan.playerName)
+		local ranges = commander.wingManRanges[key]
+		if create and not ranges then
+			ranges = {}
+			commander.wingManRanges[key] = ranges
+		end
+		return ranges
+	end
+
+	local function wingManRangeNm(commander, wingMan, kind)
+		local ranges = wingManPlayerRanges(commander, wingMan)
+		return ranges and ranges[kind] or wingManRanges[kind].default
+	end
+
+	function BattleCommander:_wingManPlayerLimit()
+		return math.max(0, math.floor(tonumber(WingManMaxPlayers) or 1))
+	end
+
+	function BattleCommander:_wingManPlayerCount(joiningPlayer)
+		local blue = self:getPlayerSnapshot(coalition.side.BLUE).rows
+		local count = 0
+		for _, player in ipairs(blue) do
+			if player.playerName then
+				if player.playerName == joiningPlayer then joiningPlayer = nil end
+				if (player.isAirplane or player.isHelicopter) and not BlueCasCountIgnoreTypes[player.unitType] then
+					count = count + 1
+				end
+			end
+		end
+		return joiningPlayer and count + 1 or count
+	end
+
+	function BattleCommander:_wingManShopFlightActive(role)
+		return (role == "CAP" and capActive == true) or (role == "CAS" and casActive == true)
+	end
+
+	function BattleCommander:_releaseWingMan(wingMan)
+		local wingMen = self._wingMenByGroup
+		if not wingMen or wingMen[wingMan.groupName] ~= wingMan then return end
+		self:_failPendingShopPurchase(wingMan)
+		wingMen[wingMan.groupName] = nil
+		if not next(wingMen) then self._wingMenByGroup = nil end
+	end
+
+	function BattleCommander:_checkWingManPopulation(count, joiningPlayer)
+		local wingMen = self._wingMenByGroup
+		if not wingMen then return end
+		local overLimit, now
+		for _, wingMan in pairs(wingMen) do
+			if wingMan.returning then
+				now = now or timer.getTime()
+				if now >= wingMan.returnDeadline then FinishWingManEscort(wingMan) end
+			else
+				if overLimit == nil then
+					overLimit = (count or self:_wingManPlayerCount(joiningPlayer)) > self:_wingManPlayerLimit()
+				end
+				if overLimit then
+					trigger.action.outTextForGroup(wingMan.groupId, L10N:GetForGroup(wingMan.groupId, "WINGMAN_POPULATION_RTB"), 12)
+					ReturnWingManEscort(wingMan)
+				end
+			end
+		end
+	end
+
+	function BattleCommander:_addWingManRequestCommands(group, requestMenu, T)
+		local groupId = group:GetID()
+		local token = self.logisticCommander.groupMenuTokens[groupId]
+		local cost = math.max(0, math.floor(tonumber(WingManCost) or 300))
+		for _, role in ipairs({ "CAP", "CAS" }) do
+			local label = T:Get(wingManRoleKeys[role])
+			if cost > 0 then label = label .. " [" .. cost .. "]" end
+			MENU_GROUP_COMMAND:New(group, label, requestMenu, self._requestWingMan, self, group, groupId, token, role)
+		end
+	end
+
+	function BattleCommander:_requestWingMan(group, groupId, token, role)
+		if EnableWingMan ~= true or GlobalSettings.pvpEnabled == true
+			or self.logisticCommander.groupMenuTokens[groupId] ~= token then return end
+		local groupName = group:GetName()
+		local state = spawnedGroups[groupName]
+		if not state or not state.wingManEligible then return end
+		local nativeGroup = group:GetDCSObject()
+		local unit = nativeGroup and nativeGroup:isExist() and nativeGroup:getID() == groupId and group:GetUnit(1, nativeGroup)
+		local playerName = unit and unit:GetPlayerName()
+		if not playerName or unit:GetCoalition() ~= coalition.side.BLUE
+			or unit:GetUnitCategory() ~= Unit.Category.AIRPLANE then return end
+
+		local T = L10N:ForGroup(groupId)
+		local limit = self:_wingManPlayerLimit()
+		local cost = math.max(0, math.floor(tonumber(WingManCost) or 300))
+		local labelKey = wingManRoleKeys[role]
+		local errorText
+		if (self._wingMenByGroup and self._wingMenByGroup[groupName]) or escortGroups[groupName] or state.escortLaunching then
+			errorText = T:Get("WINGMAN_ESCORT_BUSY")
+		elseif self:_wingManPlayerCount(not BlueCasCountIgnoreTypes[unit:GetTypeName()] and playerName or nil) > limit then
+			errorText = T:Format("WINGMAN_PLAYER_LIMIT", limit)
+		elseif self:_wingManShopFlightActive(role) then
+			errorText = T:Get("WINGMAN_ROLE_BUSY")
+		elseif self.accounts[coalition.side.BLUE] - self:_getPendingShopReservedCredits(coalition.side.BLUE) < cost then
+			errorText = T:Format("SHOP_NOT_ENOUGH_CREDITS_FOR_ITEM", T:Get(labelKey))
+		end
+		if errorText then
+			trigger.action.outTextForGroup(groupId, errorText, 10)
+			return
+		end
+
+		local templates = role == "CAP" and BlueCapPlaneEnabled or BlueCasPlaneEnabled
+		local templateName
+		for name, enabled in pairs(templates) do
+			if enabled == true and (not templateName or name < templateName) then
+				local row = _DATABASE.Templates.Groups[name]
+				if row and row.CoalitionID == coalition.side.BLUE and row.CategoryID == Group.Category.AIRPLANE and row.Template.units[1] then
+					templateName = name
+				end
+			end
+		end
+		if not templateName then
+			trigger.action.outTextForGroup(groupId, T:Get("SHOP_NOT_AVAILABLE_NOW"), 10)
+			return
+		end
+
+		local wingMan = { groupName = groupName, groupId = groupId, token = token, role = role,
+			templateName = templateName, playerName = playerName }
+		self._wingMenByGroup = self._wingMenByGroup or {}
+		self._wingMenByGroup[groupName] = wingMan
+		if cost > 0 then
+			local purchase = self:_buildPendingShopPurchase(coalition.side.BLUE, "wingman", { cost = cost },
+				groupId, nativeGroup, T:Get(labelKey), L10N:Get(labelKey))
+			self:_attachPendingShopPurchase(wingMan, purchase)
+		end
+		EscortClientGroup(group, 0, wingMan, unit)
+	end
+
+	function BattleCommander:_confirmWingMan(wingMan)
+		if not self._wingMenByGroup or self._wingMenByGroup[wingMan.groupName] ~= wingMan then return false end
+		if self.logisticCommander.groupMenuTokens[wingMan.groupId] ~= wingMan.token
+			or self:_wingManShopFlightActive(wingMan.role)
+			or self:_wingManPlayerCount() > self:_wingManPlayerLimit() then
+			self:_releaseWingMan(wingMan)
+			return false
+		end
+		self:_completePendingShopPurchase(wingMan)
+		return true
+	end
+
+	function BattleCommander:_addWingManOrderCommands(group, menu, T, wingMan)
+		MENU_GROUP_COMMAND:New(group, T:Get("WINGMAN_ENGAGE_AIR"), menu, self._wingManOrder, self, group, wingMan, "air")
+		if wingMan.role == "CAS" then
+			MENU_GROUP_COMMAND:New(group, T:Get("WINGMAN_ENGAGE_GROUND"), menu, self._wingManOrder, self, group, wingMan, "ground")
+		end
+		MENU_GROUP_COMMAND:New(group, T:Get("WINGMAN_WEAPONS_FREE"), menu, self._wingManOrder, self, group, wingMan, "free")
+		MENU_GROUP_COMMAND:New(group, T:Get("WINGMAN_RETURN_FIRE"), menu, self._wingManOrder, self, group, wingMan, "hold")
+		MENU_GROUP_COMMAND:New(group, T:Get("WINGMAN_STATUS"), menu, self._wingManOrder, self, group, wingMan, "status")
+	end
+
+	function BattleCommander:_addWingManRangeMenus(group, menu, T, wingMan)
+		local roots = {}
+		local currentSuffix = T:Get("EWRS_CURRENT_SUFFIX")
+		local selectRange
+
+		local function addRange(kind)
+			local definition = wingManRanges[kind]
+			local current = wingManRangeNm(self, wingMan, kind)
+			local title = T:Format(definition.title, T:Format("WINGMAN_RANGE_NM", current))
+			local root = MENU_GROUP:New(group, title, menu)
+			roots[kind] = root
+			for _, nm in ipairs(definition.options) do
+				local label = T:Format("WINGMAN_RANGE_NM", nm)
+				if nm == current then label = label .. currentSuffix end
+				MENU_GROUP_COMMAND:New(group, label, root, selectRange, kind, nm, root)
+			end
+		end
+
+		selectRange = function(kind, nm, root)
+			if roots[kind] ~= root or escortMenus[wingMan.groupName] ~= menu or wingMan.returning
+				or not self._wingMenByGroup or self._wingMenByGroup[wingMan.groupName] ~= wingMan
+				or self.logisticCommander.groupMenuTokens[wingMan.groupId] ~= wingMan.token
+				or nm == wingManRangeNm(self, wingMan, kind) then return end
+			wingManPlayerRanges(self, wingMan, true)[kind] = nm
+			root:Remove()
+			addRange(kind)
+			-- DCS appends replacement submenus. Ground range stays last on the attack wingman.
+			if kind == "air" and roots.ground then
+				roots.ground:Remove()
+				addRange("ground")
+			end
+		end
+
+		addRange("air")
+		if wingMan.role == "CAS" then addRange("ground") end
+	end
+
+	function BattleCommander:_wingManOrder(group, wingMan, order)
+		if not self._wingMenByGroup or self._wingMenByGroup[wingMan.groupName] ~= wingMan or wingMan.returning
+			or not group:IsAlive() or group:GetID() ~= wingMan.groupId then return end
+		local flight = escortGroups[wingMan.groupName]
+		local nativeGroup = flight and flight:GetDCSObject()
+		local unit = nativeGroup and nativeGroup:isExist() and nativeGroup:getUnit(1)
+		if not unit or not unit:isExist() then return end
+		if order == "status" then
+			local counts, names = {}, {}
+			local categories = Weapon.Category
+			for _, ammo in ipairs(unit:getAmmo() or {}) do
+				local desc = ammo.desc
+				local category = desc and desc.category
+				if ammo.count > 0 and (category == categories.MISSILE or category == categories.BOMB
+					or category == categories.ROCKET) then
+					local name = desc.displayName
+					if not name or name == "" then name = desc.typeName end
+					if name and name ~= "" then
+						if not counts[name] then names[#names + 1] = name end
+						counts[name] = (counts[name] or 0) + ammo.count
+					end
+				end
+			end
+			local message
+			if #names == 0 then
+				message = L10N:GetForGroup(wingMan.groupId, "WINGMAN_STATUS_EMPTY")
+			else
+				table.sort(names)
+				for i, name in ipairs(names) do
+					names[i] = string.format("%d× %s", counts[name], name)
+				end
+				message = L10N:FormatForGroup(wingMan.groupId, "WINGMAN_STATUS_REPORT", table.concat(names, ", "))
+			end
+			trigger.action.outTextForGroup(wingMan.groupId, message, 15)
+			return
+		end
+		local airOption = AI.Option.Air
+		local controller = nativeGroup:getController()
+		if order == "hold" or order == "free" then
+			controller:setOption(airOption.id.ROE, order == "hold" and airOption.val.ROE.RETURN_FIRE or airOption.val.ROE.WEAPON_FREE)
+			return
+		end
+		if not unit:inAir() then return end
+		local playerPoint = group:GetPointVec3()
+		local ground = order == "ground"
+		local center = { x = playerPoint.x, y = playerPoint.z }
+		local terrain = land.getHeight(center)
+		controller:setOption(ground and airOption.id.PROHIBIT_AG or airOption.id.PROHIBIT_AA, false)
+		if order == "air" then
+			controller:setOption(airOption.id.MISSILE_ATTACK, airOption.val.MISSILE_ATTACK.TARGET_THREAT_EST)
+		end
+		controller:setTask({
+			id = "ComboTask",
+			params = { tasks = {
+				{ id = "EngageTargetsInZone", params = {point = center, zoneRadius = wingManRangeNm(self, wingMan, order) * 1852,
+					targetTypes = { ground and "Ground Units" or "Air" }, priority = 0} },
+				{ id = "Orbit", params = { pattern = "Circle", point = center, speed = 150,
+					altitude = ground and terrain + UTILS.FeetToMeters(22000) or math.max(playerPoint.y, terrain + 1000) } },
+			} },
+		})
+		spawnedGroups[wingMan.groupName].escortMode = "engage"
+		escortPendingJoin[wingMan.groupName] = nil
+		local reply = ground and "WINGMAN_ACK_GROUND" or "WINGMAN_ACK_AIR"
+		trigger.action.outTextForGroup(wingMan.groupId, L10N:GetForGroup(wingMan.groupId, reply), 5)
+	end
+end
+
 	function LogisticCommander:pruneGroupMenus(groupid, groupname)
 		self:_bumpGroupMenuToken(groupid)
+		local transferMenu = self.upgradeTransferMenus[groupid]
+		if transferMenu then
+			transferMenu:detach()
+			self.upgradeTransferMenus[groupid] = nil
+		end
 		local bcObj = self.battleCommander
 		local playerName = bcObj.playerNames and bcObj.playerNames[groupid] or nil
 		groupname = groupname or self.groupIdToName[groupid] or (playerName and bcObj.groupNameByPlayer[playerName])
@@ -101300,6 +101953,9 @@ end
 		local groupAlive = nativeGroup and mooseGroup:IsAlive(nativeGroup) or false
 		local nativeId = groupAlive and nativeGroup:getID() or nil
 		local removeNativeMenus = groupAlive and nativeId == groupid
+		if EnableWingMan == true and groupname and escortState then
+			PruneWingManEscortMenus(groupname, escortState, groupid, removeNativeMenus)
+		end
 		if playerName then
 			bcObj.turnaroundRewardStateByPlayer[playerName] = nil
 			local flight = bcObj.flightTimeTakeoffByPlayer and bcObj.flightTimeTakeoffByPlayer[playerName]
@@ -101384,6 +102040,7 @@ end
 		end
 		self.languageMenus[groupid] = nil
 		self.aiLogisticsMenus[groupid] = nil
+		self.advanceCaptureMenus[groupid] = nil
 
 		if self.csarGroupMenus[groupid] then
 			if removeNativeMenus and self.csarGroupMenus[groupid] ~= true then
@@ -101404,6 +102061,7 @@ end
 		self.groupIdToName[groupid] = nil
 		if Foothold_ctld and Foothold_ctld.ClearZoneSupplyOnboardForGroup then
 			Foothold_ctld:ClearZoneSupplyOnboardForGroup(groupid)
+			if Foothold_ctld.QueueAbandonedOriginStock then Foothold_ctld:QueueAbandonedOriginStock(groupid) end
 		end
 		if Foothold_redCtld and Foothold_redCtld.ClearZoneSupplyOnboardForGroup then
 			Foothold_redCtld:ClearZoneSupplyOnboardForGroup(groupid)
@@ -101422,6 +102080,8 @@ end
 			end
 		end
 		MissionsRootMenus[groupid] = nil
+		local delivery = Foothold_ctld and Foothold_ctld.specialDelivery
+		if delivery then delivery.groups[groupid] = nil end
 		printMissionMenus[groupid] = nil
 		removeMenusForGroupID(groupid)
 		mc.strikeMenuByGroup[groupid] = nil
@@ -102435,7 +103095,7 @@ end
 			elseif enemyOnly then
 				kept[#kept+1] = data
 			elseif data.player and data.player ~= '' then
-				dropped[#dropped+1] = data.player
+				dropped[#dropped+1] = data
 			end
 		end
 		-- Consume the manifest before rewards, so duplicate landing events cannot pay twice.
@@ -102455,7 +103115,12 @@ end
 		if deliveredFriendlies > 0 then
 			trigger.action.outTextForGroup(groupid,L10N:ForGroup(groupid):Get("CSAR_PILOTS_DROPPED_OFF"),15)
 			if self.battleCommander.playerRewardsOn then
-				for _, pname in ipairs(dropped) do self.battleCommander:addStat(pname,'Deaths',-1) end
+				for i, data in ipairs(dropped) do
+					if data.deathCounted ~= false then
+						self.battleCommander:addStat(data.player,'Deaths',-1)
+					end
+					dropped[i] = data.player
+				end
 				if #dropped > 0 then
 					trigger.action.outTextForCoalition(side,L10N:Format("CSAR_PLAYER_DROPPED_OFF", playerName, table.concat(dropped,", ")),5)
 				end
@@ -103373,7 +104038,9 @@ end
 		if pilotData and pilotData.player and pilotData.player ~= '' then
 			local side = pilotData.coalition or 2
 			local restored = tonumber(pilotData.lostCredits) or 0
-			self.battleCommander:addStat(pilotData.player, 'Deaths', -1)
+			if pilotData.deathCounted ~= false then
+				self.battleCommander:addStat(pilotData.player, 'Deaths', -1)
+			end
 			if restored > 0 then
 				self.battleCommander:addFunds(side, restored)
 				self.battleCommander:addStat(pilotData.player, 'Points', restored)
@@ -103985,6 +104652,7 @@ end
 							if player == "Unknown" then player = nil end
 							local pilotData = {
 								player = player,
+								deathCounted = entry.deathCounted,
 								playerOrigin = pvpEnabled and entry.playerOrigin == true or nil,
 								lostCredits = tonumber(entry.lostCredits) or 0,
 								coalition = side,
@@ -104826,6 +105494,7 @@ function LogisticCommander:_recordCsarGroundSaveRow(pilotData, timestamp, point,
 	if pilotData then
 		row.playerName = pilotData.player or "Unknown"
 		row.player = pilotData.player
+		row.deathCounted = pilotData.deathCounted
 		row.playerOrigin = pvpEnabled and pilotData.playerOrigin == true or nil
 		row.lostCredits = pilotData.lostCredits or 0
 		row.coalition = pilotData.coalition or coalition.side.BLUE
@@ -104940,7 +105609,7 @@ function LogisticCommander:_registerSpawnPlayerGroup(groupid, groupname, groupOb
 	local bc = self.battleCommander
 	bc.playerNames = bc.playerNames or {}
 	bc.playerNames[groupid] = player
-	bc:refreshShopMenuForGroup(groupid, groupObj, playerCoalition, nil, nil, nil, nil, nil, true)
+	local shopRank = bc:refreshShopMenuForGroup(groupid, groupObj, playerCoalition, nil, nil, nil, nil, nil, true)
 	bc:buildZoneStatusMenuForGroup(groupid, playerCoalition)
 
 	bc.groupByPlayer = bc.groupByPlayer or {}
@@ -104958,6 +105627,65 @@ function LogisticCommander:_registerSpawnPlayerGroup(groupid, groupname, groupOb
 	else
 		self.activeAircraftGroupsById[groupid] = nil
 	end
+	return shopRank
+end
+
+function LogisticCommander:_updateAdvanceCaptureCommand(groupid, entry, enabled, playerName)
+	if entry.menu then missionCommands.removeItemForGroup(groupid, entry.menu) end
+	local T = L10N:ForGroup(groupid)
+	local status = T:Get(enabled and "STATS_MENU_AUTO_ADVANCE_CAPTURE_ON" or "STATS_MENU_AUTO_ADVANCE_CAPTURE_OFF")
+	local label = T:Format("STATS_MENU_AUTO_ADVANCE_CAPTURE", status)
+	entry.menu = missionCommands.addSubMenuForGroup(groupid, label, self.statsMenus[groupid])
+	local action = T:Get(enabled and "STATS_MENU_AUTO_ADVANCE_CAPTURE_DISABLE" or "STATS_MENU_AUTO_ADVANCE_CAPTURE_ENABLE")
+	missionCommands.addCommandForGroup(groupid, action, entry.menu,
+		function() self:_setAdvanceCaptureAutoBuy(groupid, entry, not enabled) end)
+	if playerName then
+		local message = T:Get(enabled and "STATS_AUTO_ADVANCE_CAPTURE_ENABLED" or "STATS_AUTO_ADVANCE_CAPTURE_DISABLED")
+		trigger.action.outTextForGroup(groupid, playerName..": "..message, 15)
+	end
+end
+
+function LogisticCommander:_setAdvanceCaptureAutoBuy(groupid, entry, enabled)
+	if not entry or self.advanceCaptureMenus[groupid] ~= entry
+		or self.groupMenuTokens[groupid] ~= entry.token or self.advanceCaptureAutoBuyEnabled == enabled then return end
+	local bc = self.battleCommander
+	local shop = bc.shops[coalition.side.BLUE]
+	local item = shop and shop.advancecapture
+	if not item or bc:getPlayerRank(entry.player) < math.max(6, item.reqRank or 0)
+		or not bc:_isCapAutoBuyBuyer(entry.player, groupid, entry.group) then return end
+
+	self.advanceCaptureAutoBuyEnabled = enabled
+	for otherGroupId, otherEntry in pairs(self.advanceCaptureMenus) do
+		if self.groupMenuTokens[otherGroupId] == otherEntry.token then
+			self:_updateAdvanceCaptureCommand(otherGroupId, otherEntry, enabled, entry.player)
+		end
+	end
+end
+
+function LogisticCommander:_refreshAdvanceCaptureMenu(groupid, groupObj, player, rank, item)
+	if not self.statsMenus[groupid] then return end
+	local entry = self.advanceCaptureMenus[groupid]
+	local eligible = item and player and rank and rank >= math.max(6, item.reqRank or 0)
+	if entry then
+		if eligible and entry.token == self.groupMenuTokens[groupid] and entry.player == player then return end
+		missionCommands.removeItemForGroup(groupid, entry.menu)
+		self.advanceCaptureMenus[groupid] = nil
+	end
+	if eligible then
+		entry = {player = player, group = groupObj, token = self.groupMenuTokens[groupid]}
+		self.advanceCaptureMenus[groupid] = entry
+		self:_updateAdvanceCaptureCommand(groupid, entry, self.advanceCaptureAutoBuyEnabled)
+	end
+end
+
+function LogisticCommander:_tryAutoBuyAdvanceCapture(zone)
+	if not self.advanceCaptureAutoBuyEnabled then return false end
+	local bc = self.battleCommander
+	local side = coalition.side.BLUE
+	local shop = bc.shops[side]
+	if not shop or not shop.advancecapture then return false end
+	bc:buyShopItem(side, 'advancecapture', {zone = zone, coalition = side, autoAdvanceCapture = true, allowFarp = true})
+	return true
 end
 
 function LogisticCommander:_refreshAiLogisticsMenuForGroup(groupid)
@@ -105233,9 +105961,17 @@ function LogisticCommander:_handleBirth(event, un, player, unitName, groupObj, g
 					local playerLocale = L10N:GetPlayerLocale(player)
 					local bc = self.battleCommander
 
-					if bc.playerRewardsOn and objectCategory == Object.Category.UNIT and
+					if objectCategory == Object.Category.UNIT and
 						(unitCat == Unit.Category.AIRPLANE or unitCat == Unit.Category.HELICOPTER) then
-						bc:cleanupPlayerRespawnState(player, playerCoalition, groupid, plist)
+						local previousId = bc.groupByPlayer and bc.groupByPlayer[player]
+						if previousId and previousId ~= groupid and bc.playerNames[previousId] == player then
+							local previousName = bc.groupNameByPlayer[player]
+							self:pruneGroupMenus(previousId, previousName)
+							HandleWelcomePlayerUnavailable(player, previousName, previousId)
+						end
+						if bc.playerRewardsOn then
+							bc:cleanupPlayerRespawnState(player, playerCoalition, groupid, plist)
+						end
 					end
 
 					if hasIllegalName then
@@ -105293,7 +106029,7 @@ function LogisticCommander:_handleBirth(event, un, player, unitName, groupObj, g
 				local T = self:_bindSpawnGroupLocale(groupid, player)
 
 				local groupMenuToken = self:_bumpGroupMenuToken(groupid)
-				self:_registerSpawnPlayerGroup(groupid, groupname, groupObj, player, playerCoalition, unitCat, unitType, groupMenuToken)
+				local shopRank = self:_registerSpawnPlayerGroup(groupid, groupname, groupObj, player, playerCoalition, unitCat, unitType, groupMenuToken)
 				if (unitCat == Unit.Category.AIRPLANE or unitCat == Unit.Category.HELICOPTER) and unitInAir then
 					bc:startCareerFlightForCrew(player, groupid, unitName, unitType, unitCat, false, false, plist)
 				end
@@ -105303,6 +106039,7 @@ function LogisticCommander:_handleBirth(event, un, player, unitName, groupObj, g
 					ewrs.registerPlayer(player, groupid, un, unitType, unitName, playerCoalition, unitCat)
 				end
 				self:_refreshAiLogisticsMenuForGroup(groupid)
+				self:_refreshAdvanceCaptureMenu(groupid, groupObj, player, shopRank, shopRank and playerCoalition == coalition.side.BLUE and bc.shops[playerCoalition].advancecapture)
 
 				if self.allowedTypes[unitType] then
 					local manifest = self.carriedPilotData[groupid]
@@ -105321,6 +106058,11 @@ function LogisticCommander:_handleBirth(event, un, player, unitName, groupObj, g
 				printMissionMenus[groupid] = missionCommands.addCommandForGroup(groupid, T:Get("MENU_MISSIONS"), missionsRoot, mc.printMissions, mc, groupid)
 				mc:createStrikeMissionSubMenuForGroup(groupid, missionsRoot)
 				mc:refreshStrikeMissionMenuForGroup(groupid)
+				local delivery = Foothold_ctld and Foothold_ctld.specialDelivery
+				if delivery and playerCoalition == coalition.side.BLUE then
+					delivery.addMenu(groupid,groupname,missionsRoot)
+					if unitType == "C-130J-30" and not unitInAir then delivery.notify(un,20) end
+				end
 				
 				--SCHEDULER:New(nil, function()
 				if self.groupMenuTokens[groupid] ~= groupMenuToken then return end
@@ -105414,6 +106156,9 @@ function LogisticCommander:_handleBirth(event, un, player, unitName, groupObj, g
 
 						local pvpRedStatics = GlobalSettings.pvpEnabled == true and playerCoalition == coalition.side.RED
                         local staticCtld = playerCoalition == coalition.side.BLUE and Foothold_ctld or (pvpRedStatics and Foothold_redCtld)
+                        if playerCoalition == coalition.side.BLUE and unitType == "C-130J-30" and staticCtld and staticCtld.specialDelivery then
+                            staticCtld.specialDelivery.addMenu(groupid,groupname,nil,cargomenu)
+                        end
                         if staticCtld and staticCtld.Cargo_Statics and WarehouseLogistics == true then
 							missionCommands.addCommandForGroup(groupid, T:Get("LOGISTICS_SUPPLIES_HELP"), cargomenu, function()
 								local txt = T:Get("LOGISTICS_OVERVIEW_HELP")
@@ -105597,6 +106342,9 @@ function LogisticCommander:_handleBirth(event, un, player, unitName, groupObj, g
 							end
 						end
 						
+						if staticCtld and staticCtld.upgradeTransfers and staticCtld:CanUnitTypeCarryZoneSupplies(unitType) then
+							self.upgradeTransferMenus[groupid] = staticCtld.upgradeTransfers.addMenu(groupid,groupname,cargomenu,T:Get("SYRIA_SHOP_CAT_ZONE_UPGRADES"),unitType,staticCtld,cargomenuObj)
+						end
 						self.groupMenus[groupid] = cargomenu
 						self.groupIdToName[groupid] = groupname
 						self.carriedCargo[groupid] = nil
@@ -105613,6 +106361,12 @@ function LogisticCommander:_handleBirth(event, un, player, unitName, groupObj, g
 					zoneNameForMoose = zn.zone
 				end
 				self:_scheduleStaticPlayerSpawn(groupid, groupMenuToken, unitName, zoneNameForMoose, groupObj)
+				if bc._wingMenByGroup and playerCoalition == coalition.side.BLUE
+					and (unitCat == Unit.Category.AIRPLANE or unitCat == Unit.Category.HELICOPTER)
+					and not BlueCasCountIgnoreTypes[unitType] then
+					if bc._playerSnapshotsBySide then bc._playerSnapshotsBySide[coalition.side.BLUE] = nil end
+					bc:_checkWingManPopulation(nil, player)
+				end
 				self:_refreshSelfJtacForSpawn(groupid, groupname, player, unitType)
 			end
 	end
@@ -105629,6 +106383,8 @@ function LogisticCommander:_handleTakeoff(un, player, unitName, unitType, groupi
 		end
 		if player then
 			local bc = self.battleCommander
+			local transferMenu = self.upgradeTransferMenus[groupid]
+			if transferMenu then transferMenu:setPoint(nil) end
 			bc:setPlayerCarrierOriginAirborne(player, true, point)
 			local jtac = SelfJtac.jtacs[groupid]
 			if jtac then
@@ -105761,7 +106517,9 @@ function LogisticCommander:_handleLandingAfterEjection(event, pilot, aircraftID,
 					else
 						local side = pilotData.coalition or zoneSide or 2
 						local restored = tonumber(pilotData.lostCredits) or 0
-						self.battleCommander:addStat(pilotData.player,'Deaths',-1)
+						if pilotData.deathCounted ~= false then
+							self.battleCommander:addStat(pilotData.player,'Deaths',-1)
+						end
 						if restored > 0 then
 							self.battleCommander:addFunds(side, restored)
 							self.battleCommander:addStat(pilotData.player,'Points', restored)
@@ -106733,6 +107491,13 @@ do
 		}
 	end
 
+	function MissionCommander:getFixedEwrDescription(groupName, descriptionKey, locationName)
+		local point = getAutoEwrTemplatePoint(groupName)
+		if not point then return end
+		local coordinates = buildAutoEwrCoordinates(point)
+		return L10N:DeferredFormat(descriptionKey, locationName, coordinates.mgrs, coordinates.dms, coordinates.ddm, coordinates.elevationFeet)
+	end
+
     function MissionCommander:new(obj)
         obj = obj or {}
         obj.missions = {}
@@ -107610,7 +108375,8 @@ do
 		output = output .. '\n------------------------------------------------'
 
 		for _, v in ipairs(self.missions) do
-			if v.isRunning and self:isMissionVisibleToSide(v, viewerSide) and (includeStrike or not self:isStrikeMission(v)) then
+			if v.isRunning and v.missionType ~= "TRANSPORT"
+			and self:isMissionVisibleToSide(v, viewerSide) and (includeStrike or not self:isStrikeMission(v)) then
 				output = output .. '\n' .. self:_missionToText(v, 'title', T)
 			end
 		end
@@ -109428,7 +110194,7 @@ end
 end
 
 capTemplate = (Era == 'Vietnam') and 'CAP_Template_VT' or ((Era == 'Coldwar') and 'CAP_Template_CW' or 'CAP_Template')
-capAltitude = 28000
+capAltitude = map == "Normandy" and 5000 or 28000
 capSpeed = 380
 capHeadings = {
     ["Hot 360"] = 360,
@@ -111244,6 +112010,12 @@ local function _scheduleDynamicSupportSpawnValidation(args)
         if live then
             if data.record then bc:_completePendingShopPurchase(data.record) end
             if data.onValidated then data.onValidated() end
+            local role = data.name
+            if (role == "CAP" or role == "CAS") and bc._wingMenByGroup then
+                for _, wingMan in pairs(bc._wingMenByGroup) do
+                    if wingMan.role == role then ReturnWingManEscort(wingMan) end
+                end
+            end
             return
         end
 
@@ -111622,12 +112394,13 @@ function spawnCapAt(zoneName, heading, leg, ownerSide, knownPurchase, knownDefin
 				return nil
             end
 			local assigned, routePoints
+			local routeAltitudeFt = map == "Normandy" and capAltitude or capAltitude * 0.9
 			if pvpCap then
-				assigned, routePoints = ApplyCapMissionToGroup(group, dcsGroup, coord, heading, leg, OrbitSpeedKnots, nil, capAltitude * 0.9, nil, ownerSide)
+				assigned, routePoints = ApplyCapMissionToGroup(group, dcsGroup, coord, heading, leg, OrbitSpeedKnots, nil, routeAltitudeFt, nil, ownerSide)
 			elseif isReplacement then
 				assigned, routePoints = setCapRacetrack(coord, heading, leg, capOrder.stationZone)
 			else
-				assigned, routePoints = ApplyCapMissionToGroup(group, dcsGroup, coord, heading, leg, OrbitSpeedKnots, nil, capAltitude * 0.9, nil)
+				assigned, routePoints = ApplyCapMissionToGroup(group, dcsGroup, coord, heading, leg, OrbitSpeedKnots, nil, routeAltitudeFt, nil)
 			end
 			if not assigned then
 				env.info("[DynamicSupport] CAP native task failed group="..tostring(groupName))
@@ -111681,9 +112454,9 @@ function spawnCapAt(zoneName, heading, leg, ownerSide, knownPurchase, knownDefin
 	local function spawnCapAirFallback()
 		local g
         if pvpCap then
-            g = Respawn.SpawnAtPoint(selectedTemplate, coord, heading, 2, 28000, nil, nil, capSpawnName, nil, nil, selectedTemplateRow.CountryID, selectedTemplateRow)
+            g = Respawn.SpawnAtPoint(selectedTemplate, coord, heading, 2, capAltitude, nil, nil, capSpawnName, nil, nil, selectedTemplateRow.CountryID, selectedTemplateRow)
         else
-            g = Respawn.SpawnAtPoint(capTemplate, coord, heading, 2, 28000, nil, nil, capSpawnName)
+            g = Respawn.SpawnAtPoint(capTemplate, coord, heading, 2, capAltitude, nil, nil, capSpawnName)
         end
 		if not g then return false end
 		timer.scheduleFunction(function(group)
@@ -112264,7 +113037,8 @@ function spawnCasAt(zoneName, targetZoneName, offsetNM, ownerSide, knownPurchase
 	if not zone or not targetZone then if pvpCas then return false end return end
 	local coord = zone:GetCoordinate()
 	local SpawnCords = coord
-	coord:SetAltitude(7620)
+	local normandyAltitudeFt = map == "Normandy" and 8000
+	coord:SetAltitude(UTILS.FeetToMeters(normandyAltitudeFt or 25000))
     local targetCoord = targetZone:GetCoordinate()
     local heading = coord:GetAngleDegrees(coord:GetDirectionVec3(targetCoord))
 	if offsetNM and offsetNM > 0 then
@@ -112357,7 +113131,7 @@ function spawnCasAt(zoneName, targetZoneName, offsetNM, ownerSide, knownPurchase
 			    groupName,
 			    AI.Task.WeaponExpend.ONE,
 			    nil,
-			    27000,
+			    normandyAltitudeFt or 27000,
 			    homebase and homebase:GetID() or nil,
 			    pvpCas and ownerSide or 2,
 			    nil,
@@ -113588,6 +114362,8 @@ end
 bomberActive = false
 BomberGroup = nil
 bombTemplate = (Era == 'Vietnam') and 'DynamicBomber_Template_VT' or ((Era == 'Coldwar') and 'DynamicBomber_Template_CW' or 'DynamicBomber_Template')
+local shopBomberRouteAltitudeFt = map == "Normandy" and 10000 or 25000
+local shopBomberSpawnAltitudeFt = map == "Normandy" and shopBomberRouteAltitudeFt or 27000
 bombSpawnIndex = 7
 BomberTargetMenu = nil
 
@@ -113667,7 +114443,7 @@ function spawnBomberAt(zoneName, targetZoneName,offsetNM,ownerSide,knownPurchase
     if not zone or not targetZone then if pvpBomber or knownRunwayAirbase then return false end return end
     local coord = zone:GetCoordinate()
 	local SpawnCords = coord
-	coord:SetAltitude(7620)
+	coord:SetAltitude(UTILS.FeetToMeters(shopBomberRouteAltitudeFt))
     local targetCoord = targetZone:GetCoordinate()
     local heading = coord:GetAngleDegrees(coord:GetDirectionVec3(targetCoord))
 	if offsetNM and offsetNM > 0 then
@@ -113717,7 +114493,7 @@ function spawnBomberAt(zoneName, targetZoneName,offsetNM,ownerSide,knownPurchase
 	    flightGroup:OptionROEReturnFire()
 	    flightGroup:SetOption(AI.Option.Air.id.REACTION_ON_THREAT, AI.Option.Air.val.REACTION_ON_THREAT.EVADE_FIRE)
 	    local weaponExpend = Era == 'Coldwar' and AI.Task.WeaponExpend.FOUR or AI.Task.WeaponExpend.ONE
-	    local attackSpeedMps = StrategicBomber.IasKnotsToTasMps(400, UTILS.FeetToMeters(27000))
+	    local attackSpeedMps = StrategicBomber.IasKnotsToTasMps(400, UTILS.FeetToMeters(shopBomberSpawnAltitudeFt))
 	    local hasStaticTargets = false
 	    local missionStartTask = {
 		    id = 'WrappedAction',
@@ -113868,9 +114644,9 @@ function spawnBomberAt(zoneName, targetZoneName,offsetNM,ownerSide,knownPurchase
 			    controller = controller,
 			    targetZoneRecord = zn,
 			    targetSide = 1,
-			    routeAltitudeFt = 25000,
-			    attackAltitudeFt = 25000,
-			    staticAttackAltitudeFt = 25000,
+			    routeAltitudeFt = shopBomberRouteAltitudeFt,
+			    attackAltitudeFt = shopBomberRouteAltitudeFt,
+			    staticAttackAltitudeFt = shopBomberRouteAltitudeFt,
 			    altitudeEnabled = false,
 			    weaponExpend = weaponExpend,
 			    staticWeaponExpend = AI.Task.WeaponExpend.ONE,
@@ -113919,9 +114695,9 @@ function spawnBomberAt(zoneName, targetZoneName,offsetNM,ownerSide,knownPurchase
 	local function spawnBomberAirFallback()
 	    local g
         if pvpBomber then
-            g = Respawn.SpawnAtPoint(selectedTemplate, coord, heading, 5, 27000, nil, nil, bombSpawnName, nil, nil, selectedTemplateRow.CountryID, selectedTemplateRow)
+            g = Respawn.SpawnAtPoint(selectedTemplate, coord, heading, 5, shopBomberSpawnAltitudeFt, nil, nil, bombSpawnName, nil, nil, selectedTemplateRow.CountryID, selectedTemplateRow)
         else
-	        g = Respawn.SpawnAtPoint(selectedTemplate, coord, heading, 5, 27000, nil, nil, bombSpawnName)
+	        g = Respawn.SpawnAtPoint(selectedTemplate, coord, heading, 5, shopBomberSpawnAltitudeFt, nil, nil, bombSpawnName)
         end
 		if not g then return false end
 	    timer.scheduleFunction(function(group, time)
@@ -114007,7 +114783,7 @@ function spawnStructureAt(zoneName, targetZoneName,offsetNM)
     if not zone or not targetZone then return end
     local coord = zone:GetCoordinate()
 	local SpawnCords = coord
-	coord:SetAltitude(7620)
+	coord:SetAltitude(UTILS.FeetToMeters(shopBomberRouteAltitudeFt))
     local targetCoord = targetZone:GetCoordinate()
     local heading = coord:GetAngleDegrees(coord:GetDirectionVec3(targetCoord))
 	if offsetNM and offsetNM > 0 then
@@ -114076,7 +114852,7 @@ function spawnStructureAt(zoneName, targetZoneName,offsetNM)
 	    local groupName = StructureGroup:GetName()
 	    local controller = dcsGroup:getController()
 	    local structureAttackOffsetNM = 9
-	    local attackSpeedMps = StrategicBomber.IasKnotsToTasMps(300, UTILS.FeetToMeters(25000))
+	    local attackSpeedMps = StrategicBomber.IasKnotsToTasMps(300, UTILS.FeetToMeters(shopBomberRouteAltitudeFt))
 	    local missionStartTask = {
 		    id = 'WrappedAction',
 		    params = {
@@ -114140,7 +114916,7 @@ function spawnStructureAt(zoneName, targetZoneName,offsetNM)
 	    local ingressDistanceNm = forcedHomebase and (structureAttackOffsetNM + _getAIAttackGroundTakeoffExtraNM()) or nil
 	    timer.scheduleFunction(function(group)
 		    if StructureGroup ~= group or not StructureActive or DynamicSupportNative.groups[groupName] ~= supportRecord then return nil end
-		    local result = bc:EngageCasMission(targetZoneName, groupName, AI.Task.WeaponExpend.ONE, ENUMS.WeaponFlag.AnyBomb, 25000, homebase:GetID(), 2, nil, false, {
+		    local result = bc:EngageCasMission(targetZoneName, groupName, AI.Task.WeaponExpend.ONE, ENUMS.WeaponFlag.AnyBomb, shopBomberRouteAltitudeFt, homebase:GetID(), 2, nil, false, {
 			    knownMooseGroup = group,
 			    idleMissionOwner = supportRecord,
 			    approachDistanceNm = structureAttackOffsetNM,
@@ -114175,7 +114951,7 @@ function spawnStructureAt(zoneName, targetZoneName,offsetNM)
     local structureSpawnName = StructureTemplate .. tostring(StructureSpawnIndex)
 	local expectedSpawnIndex = StructureSpawnIndex + 1
 	local function spawnStructureAirFallback()
-	    local g = Respawn.SpawnAtPoint(StructureTemplate, coord, heading, 5, 27000, nil, nil, structureSpawnName)
+	    local g = Respawn.SpawnAtPoint(StructureTemplate, coord, heading, 5, shopBomberSpawnAltitudeFt, nil, nil, structureSpawnName)
 		if not g then return false end
 	    timer.scheduleFunction(function(group)
 	        if not StructureActive or StructureSpawnIndex ~= expectedSpawnIndex then
@@ -116828,11 +117604,18 @@ WEAPONSLIST.Items = {
         'weapons.missiles.AGM_154B',
 		'weapons.missiles.POBIT_F16V_AGM154C',
         'weapons.missiles.POBIT_F16V_AGM84H',
+        'weapons.missiles.POBIT_F16V_AGM84K',
+        'weapons.missiles.POBIT_F16V_APKWS_M151_ROUND',
+        'weapons.missiles.POBIT_F16V_APKWS_M282_ROUND',
         'weapons.missiles.POBIT_F16V_AGM88F',
         'weapons.missiles.AGM_45A',
         'weapons.missiles.AGM_45B',
         'weapons.missiles.AGM_65A',
         'weapons.missiles.AGM_65B',
+        'weapons.missiles.F111C_AGM12B_VIKHR_TEST',
+        'weapons.missiles.f111_agm_65b',
+        'weapons.missiles.f111_agm_65d',
+        'weapons.missiles.f111c_agm_130',
         'weapons.missiles.AGM_65D',
         'weapons.missiles.AGM_65E',
         'weapons.missiles.AGM_65F',
@@ -117176,9 +117959,14 @@ WEAPONSLIST.Items = {
         'weapons.bombs.BDU_50LGB',
         'weapons.bombs.F16V_GBU39',
         'weapons.bombs.F16V_GBU53',
+        'weapons.bombs.POBIT_F16V_AGM154C',
+        'weapons.bombs.POBIT_F16V_GBU54',
+        'weapons.bombs.POBIT_F16V_LJDAM_ER',
         'weapons.bombs.GBU_10',
         'weapons.bombs.GBU_12',
         'weapons.bombs.GBU_15_V_1_B',
+        'weapons.bombs.f111_gbu-28',
+        'weapons.bombs.f111c_gbu_15_v1b',
         'weapons.bombs.GBU_15_V_31_B',
         'weapons.bombs.GBU_16',
         'weapons.bombs.GBU_24',
@@ -117224,6 +118012,7 @@ WEAPONSLIST.Items = {
         'weapons.droptanks.1100L Tank Empty',
         'weapons.droptanks.800L Tank',
         'weapons.droptanks.800L Tank Empty',
+        'weapons.droptanks.AH-6Lempty',
         'weapons.droptanks.AV8BNA_AERO1D',
         'weapons.droptanks.AV8BNA_AERO1D_EMPTY',
         'weapons.droptanks.Bidon',
@@ -117239,6 +118028,7 @@ WEAPONSLIST.Items = {
         'weapons.droptanks.F-15E_Drop_Tank_Empty',
         'weapons.droptanks.F-16-PTB-N2',
         'weapons.droptanks.F15-PTB',
+        'weapons.droptanks.F16V_cft_tank',
         'weapons.droptanks.F4-BAK-C',
         'weapons.droptanks.F4-BAK-L',
         'weapons.droptanks.F4U-1D_Drop_Tank_Aux',
@@ -117304,6 +118094,8 @@ WEAPONSLIST.Items = {
         'weapons.droptanks.Spitfire_slipper_tank',
         'weapons.droptanks.Spitfire_tank_1',
         'weapons.droptanks.T-PTB',
+        'weapons.droptanks.TIP_TANK_LEFT_F104',
+        'weapons.droptanks.WING_TANK_F104',
         'weapons.droptanks.droptank_108_gal',
         'weapons.droptanks.droptank_110_gal',
         'weapons.droptanks.droptank_150_gal',
@@ -117348,9 +118140,13 @@ WEAPONSLIST.Items = {
 		"weapons.containers.HB_F-4E_AIM-7E_Inert",
 		"weapons.containers.F-104_ZELL_ROCKET",
 		"weapons.containers.AN_AAQ16D",
+		"weapons.containers.AN/AXQ-14",
+		"weapons.containers.F-111C Ground Service Equipment",
 		"weapons.containers.F16V_aaq13_pod_5L",
 		"weapons.containers.F16V_aux_pod",
 		"weapons.containers.POBIT_F16V_AWW13",
+		"weapons.containers.POBIT_F16V_AUX_Type2",
+		"weapons.containers.POBIT_F16V_AUX_Type3",
 		"weapons.containers.F16V_pids_plus_POBIT_F16V_PIDS_FIT_0001",
 		"weapons.containers.Hercules_Battle_Station_TGP",
 		"weapons.containers.{Herc_GAU_23A_Chain_Gun}",
@@ -117410,6 +118206,7 @@ WEAPONSLIST.Items = {
 		'weapons.adapters.A4E_SUU-7',
 		'weapons.adapters.aero-3b',
 		'weapons.adapters.BRU_42A',
+		'weapons.adapters.modernf15e_bru61',
 		'weapons.adapters.HB_F-4E_LAU-34',
 		'weapons.adapters.LAU-10',
 		'weapons.adapters.LAU-3',
@@ -117454,6 +118251,17 @@ WEAPONSLIST.Items = {
 		"weapons.containers.{AH-6_Gunners}",
 		"weapons.containers.{AH6_M134L}",
 		"weapons.containers.{AH6_M134R}",
+		"weapons.containers.AH6LMX15D_Chin",
+		"weapons.containers.{AH6LGAU-19}",
+		"weapons.containers.{AH6L_FN_HMP400_100}",
+		"weapons.containers.{AH6L_FN_HMP400_200}",
+		"weapons.containers.{AH6L_FN_HMP400}",
+		"weapons.containers.{AH6L_GIAT_M621_AP}",
+		"weapons.containers.{AH6L_GIAT_M621_APHE}",
+		"weapons.containers.{AH6L_GIAT_M621_HEAP}",
+		"weapons.containers.{AH6L_GIAT_M621_HE}",
+		"weapons.containers.{AH6L_GIAT_M621_SAPHEI}",
+		"weapons.containers.{AH6L_M134}",
 		"weapons.droptanks.ah6_auxtank",
 		"weapons.droptanks.F16V_cft_aux_cft_03",
         'weapons.adapters.ACH_47F_GL',
@@ -118149,6 +118957,7 @@ local WEAPONSLIST_MODS_ITEMS = {
 		"weapons.missiles.AGR_20_M282_REDUX",
 		"weapons.missiles.POBIT_F16V_AIM120C7",
 		"weapons.missiles.POBIT_F16V_AIM120D",
+		"weapons.missiles.POBIT_F16V_AIM2000",
 		"weapons.missiles.AIM-120B AMRAAM Active Rdr AAM",
 		"weapons.missiles.AIM-120C-5 AMRAAM - Active Rdr AAM",
 		"weapons.missiles.AIM-120C-5 AMRAAM Active Rdr AAM",
@@ -119096,8 +119905,18 @@ function WEAPONSLIST.SyncFromWarehouseLogistics(opts)
       end
     end
 
-    local dcsAirbase = getDcsAirbaseByName(airbaseName)
-    local warehouse = dcsAirbase and env.warehouses and env.warehouses.airports and env.warehouses.airports[dcsAirbase:getID()]
+    local dcsAirbase = storage and storage.airbase or getDcsAirbaseByName(airbaseName)
+    local warehouse
+    if dcsAirbase and env.warehouses then
+      local category = dcsAirbase:getDesc().category
+      local records
+      if category == Airbase.Category.AIRDROME then
+        records = env.warehouses.airports
+      elseif category == Airbase.Category.HELIPAD then
+        records = env.warehouses.warehouses
+      end
+      warehouse = records and records[tonumber(dcsAirbase:getID())]
+    end
     for _, entry in pairs((warehouse and warehouse.weapons) or {}) do
       local wsTypeId, wsType = _wsRawTypeId(entry.wsType)
       if type(entry.initialAmount) == "number" and entry.initialAmount >= 0 and wsTypeId then
@@ -119127,10 +119946,17 @@ function WEAPONSLIST.SyncFromWarehouseLogistics(opts)
     for _, zref in ipairs(bc:getZones()) do
       local zoneObj = bc.indexedZones[zref.zone]
       local airbaseName = zoneObj and zoneObj.airbaseName
-      if airbaseName and (zoneObj.side == 2 or (GlobalSettings.pvpEnabled == true and zoneObj.side == 1)) and not zoneObj.LogisticCenter and not clearedAirbases[airbaseName] then
-        clearedAirbases[airbaseName] = true
-        local storage = STORAGE:FindByName(airbaseName)
+      if airbaseName and (zoneObj.side == 0 or zoneObj.side == 2 or (GlobalSettings.pvpEnabled == true and zoneObj.side == 1)) and not zoneObj.LogisticCenter and not clearedAirbases[airbaseName] then
+        local updateStock = zoneObj.side ~= 0
+        if not updateStock then
+          local airbase = AIRBASE:FindByName(airbaseName)
+          local descriptor = airbase and airbase.descriptors
+          local category = descriptor and descriptor.category
+          updateStock = category == Airbase.Category.AIRDROME or category == Airbase.Category.HELIPAD
+        end
+        local storage = updateStock and STORAGE:FindByName(airbaseName)
         if storage then
+          clearedAirbases[airbaseName] = true
           for _, list in pairs(addedByCat) do
             for _, item in ipairs(list) do
               storage:SetItem(_getWarehouseItemKey(item), 0)
@@ -119291,7 +120117,7 @@ restrictedWeapons = restrictedWeapons or {
 
 PvPSeparateAircraftLists = PvPSeparateAircraftLists or false
 allowedPlanes = allowedPlanes or {
-  "MiG-19P","Mirage-F1AD","F/A-18A","Su-24MR","F-4E-45MC","MiG-23MLD","Mirage-F1CR","SA342Mistral","Mi-24V","F-15E","AJS37","UH-1H",
+  "F-104G","MiG-19P","Mirage-F1AD","F/A-18A","Su-24MR","F-4E-45MC","MiG-23MLD","Mirage-F1CR","SA342Mistral","Mi-24V","F-15E","AJS37","UH-1H",
   "UH-60L","MB-339A","F-14A-135-GR", "F-14A-135-GR-Early", "F-15C","F-16A MLU","Mirage-F1BD","P3C_Orion","Mirage-F1M-EE","An-30M","F-5E-3_FC",
   "Mirage-F1EQ","A-10A", "Mirage-F1M-CE","Mirage-F1ED","Ka-27","E-2C","UH-60A","Mirage-F1C","Mirage-F1CE","AH-1W","MiG-21Bis","Mirage-F1BE",
   "MB-339APAN","Hercules","Su-25","SA342M","Mirage-F1EDA","OH58D","MiG-15bis_FC","Mirage-F1CZ", "Mirage-F1BQ", "Mirage-F1B","AV8BNA","F-100D",
@@ -119301,7 +120127,7 @@ allowedPlanes = allowedPlanes or {
 
 
 allowedPlanesRed = allowedPlanesRed or {
-  "MiG-19P","Mirage-F1AD","F/A-18A","Su-24MR","F-4E-45MC","MiG-23MLD","Mirage-F1CR","SA342Mistral","Mi-24V","F-15E","AJS37","UH-1H",
+  "F-104G","MiG-19P","Mirage-F1AD","F/A-18A","Su-24MR","F-4E-45MC","MiG-23MLD","Mirage-F1CR","SA342Mistral","Mi-24V","F-15E","AJS37","UH-1H",
   "UH-60L","MB-339A","F-14A-135-GR", "F-14A-135-GR-Early", "F-15C","F-16A MLU","Mirage-F1BD","P3C_Orion","Mirage-F1M-EE","An-30M","F-5E-3_FC",
   "Mirage-F1EQ","A-10A", "Mirage-F1M-CE","Mirage-F1ED","Ka-27","E-2C","UH-60A","Mirage-F1C","Mirage-F1CE","AH-1W","MiG-21Bis","Mirage-F1BE",
   "MB-339APAN","Hercules","Su-25","SA342M","Mirage-F1EDA","OH58D","MiG-15bis_FC","Mirage-F1CZ", "Mirage-F1BQ", "Mirage-F1B","AV8BNA","F-14A-95-GR",
@@ -119310,10 +120136,10 @@ allowedPlanesRed = allowedPlanesRed or {
   "SA342L","Mi-8MT","Mirage-F1EE","Mi-24P","CH-47Fbl1","FA-18C_hornet","F-16C_50", "MiG-29 Fulcrum","UH-60L_DAP","C-130J-30","F-14B","AH-64D_BLK_II","MH-6J","AH-6J","Mi-28NE","MH-60R"}
 
 allowedPlanesVietnam = allowedPlanesVietnam or {
-  "A-4E-C","Bronco-OV-10A","CH-47Fbl1","F-100D","F-4E-45MC","F-5E-3","F-86F Sabre","OH-6A","UH-1H"}
+  "F-104G","A-4E-C","Bronco-OV-10A","CH-47Fbl1","F-100D","F-4E-45MC","F-5E-3","F-86F Sabre","OH-6A","UH-1H"}
 
 allowedPlanesRedVietnam = allowedPlanesRedVietnam or {
-  "Mi-8MT","MiG-15bis","MiG-15bis_FC","MiG-19P","MiG-21Bis"}
+  "F-104G","Mi-8MT","MiG-15bis","MiG-15bis_FC","MiG-19P","MiG-21Bis"}
 
 AllowedWW2Planes = AllowedWW2Planes or {
   "Bf-109K-4","F4U-1D","F4U-1D_CW","FW-190A8","FW-190D9","I-16","La-7","MosquitoFBMkVI","P-47D-30","P-47D-30bl1",
@@ -119324,7 +120150,7 @@ AllowedWW2RedPlanes = AllowedWW2RedPlanes or AllowedWW2Planes
 
 restockAircraft = restockAircraft or {
 "UH-60L_DAP","UH-60L","Bronco-OV-10A","Ka-50_3","Ka-50","SK-60","T-45","OH-6A","FA-18FT","EA-18G","F-22A","FA-18E","B-52H","FA-18F","FA-18ET","F15EX","A-29B","F-23A","Mi-28NE","SU22","AV8BNA","Su-30MKA","Su-30MKI","Su-30MKM","Su-30SM",
-"JAS39Gripen_AG","MiG-31BM","JAS39Gripen","Su-35S","Su-35","JAS39Gripen_BVR", "MH-6J","AH-6J","MH-60R", "Hercules"}
+"JAS39Gripen_AG","MiG-31BM","JAS39Gripen","Su-35S","Su-35","JAS39Gripen_BVR", "MH-6J","AH-6J","MH-60R","AH-6L","Hercules"}
 
 restrictedWeaponsVietnam = restrictedWeaponsVietnam or restrictedWeapons
 
@@ -119379,6 +120205,7 @@ end
 
 local function getColdwarAllowedPlaneListByAirbase(airbaseName, knownZone, knownSide)
 	local zoneSide = knownSide or (knownZone and knownZone.side or getZoneSideByAirbaseName(airbaseName))
+	zoneSide = zoneSide or (bc.aircraftListSideByAirbase and bc.aircraftListSideByAirbase[airbaseName])
 	if map == "Normandy" then
 		if zoneSide == 1 or zoneSide == 0 then
 			return AllowedWW2RedPlanes
@@ -119657,6 +120484,14 @@ function checkWeaponsList(airbase, knownZone, knownSide, knownStorage)
         end
     end
 
+
+	if (fillAll or pvpModernAircraftLists) and bc.aircraftListSideByAirbase then
+		for airbaseName in pairs(bc.aircraftListSideByAirbase) do
+			if not seen[airbaseName] then
+				airbaseList[#airbaseList + 1] = pvpModernAircraftLists and { airbaseName = airbaseName } or airbaseName
+			end
+		end
+	end
 
     local allWeapons = WEAPONSLIST.GetAllItems()
     for _, airbaseName in ipairs(airbaseList) do

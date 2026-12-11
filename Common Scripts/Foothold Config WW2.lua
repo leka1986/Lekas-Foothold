@@ -26,6 +26,8 @@ FootholdConfigTrackedTableNames = {
     "RedRunwayStrikeLimitStages",
     "BlueCapSupportStages",
     "BlueCasSupportStages",
+    "BlueCapPlaneEnabled",
+    "BlueCasPlaneEnabled",
     "AddWeightToPlaneRed",
     "AddWeightToPlaneBlue",
     "CapCountIgnoreTypes",
@@ -52,6 +54,9 @@ FootholdConfigTrackedScalarNames = {
     "DisableZonePatrol",
     "AdminCommands",
     "ewrs_enabled",
+    "EnableWingMan",
+    "WingManMaxPlayers",
+    "WingManCost",
     "PlayerZoneSuppliesConsumeStock",
     "ZoneCaptureBuildSeconds",
     "NormalSupplyCapacity",
@@ -527,6 +532,35 @@ CallsignOverrides = {
 }
 
 -- ============================================================================
+-- Escort
+-- ============================================================================
+
+-- Allow each eligible Blue player group to request one fighter or attack wingman in PvE.
+-- @gui label="Enable wingman"
+EnableWingMan = false
+
+-- Wingmen are available up to this many counted Blue players. Above this limit, active wingmen return to base.
+-- Aircraft listed in BlueCasCountIgnoreTypes do not count.
+-- @gui label="Wingman player limit" disabledWhen="EnableWingMan:false"
+WingManMaxPlayers = 1
+
+-- Coalition credits per wingman launch. Set to 0 for free wingmen.
+-- @gui label="Wingman cost" disabledWhen="EnableWingMan:false"
+WingManCost = 300
+
+-- Normandy fighter template available to the player wingman.
+-- @gui label="Fighter wingman aircraft" category="Escort" editor="checkboxTable" rowLabel="comment" installPolicy="replaceTable" disabledWhen="EnableWingMan:false"
+BlueCapPlaneEnabled = {
+    ["UKCapP51Template"] = true, -- P-51 Mustang
+}
+
+-- Normandy attack template available to the player wingman.
+-- @gui label="Attack wingman aircraft" category="Escort" editor="checkboxTable" rowLabel="comment" installPolicy="replaceTable" disabledWhen="EnableWingMan:false"
+BlueCasPlaneEnabled = {
+    ["UKCasP47Template"] = true, -- P-47 Thunderbolt
+}
+
+-- ============================================================================
 -- Logistics / Warehouse
 -- ============================================================================
 
@@ -751,9 +785,11 @@ AllowedCsar = {
 	['P-47D-30bl1'] = 1,
 	['P-47D-40'] = 1,
 	['P-51D'] = 1,
+	['P-51D-25-NA'] = 1,
 	['SpitfireLFMkIXCW'] = 1,
 	['La-7'] = 1,
     ['TF-51D'] = 1,
+	['Yak-52'] = 1,
 }
 
 -- Chance (0-100) to spawn a downed pilot when the landing pilot has no credits. This applies both to players and AI.
@@ -986,6 +1022,8 @@ AdminCommandAliases = {
     endMission = "",
 }
 
+local defaultCsar = AllowedCsar
+
 -- Don't touch this.
 if externalConfigChunk then
     applyExternalConfigWithFallbackWarning()
@@ -993,6 +1031,15 @@ if externalConfigChunk then
         FootholdLocalization:SetLocale(FootholdLocale)
     end
     SCHEDULER:New(nil, function() trigger.action.outText("Loaded " .. saveFile .. " externally.", 30) end, {}, 1)
+end
+
+-- Fill missing WW2 CSAR rows after an external override. Zero is an explicit setting.
+if type(AllowedCsar) == "table" and AllowedCsar ~= defaultCsar then
+    for aircraft, capacity in pairs(defaultCsar) do
+        if AllowedCsar[aircraft] == nil then
+            AllowedCsar[aircraft] = capacity
+        end
+    end
 end
 
 FootholdConfigLoadedOk = true

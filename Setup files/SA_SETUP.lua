@@ -1449,8 +1449,10 @@ zones.ohiggins:addGroups({
 ---------------Start of airbase definitions(this is what allows you to spawn at the airbase and allows helos------------------------
 
 zones.mountpleasant.airbaseName = 'Mount Pleasant'
+zones.mountpleasant.c130DeliveryOrigin = "dynamic"
 
 zones.portstanley.airbaseName = 'Port Stanley'
+zones.portstanley.c130DeliveryOrigin = "dynamic"
 zones.portstanley.LogisticCenter = true
 
 zones.sancarlosfob.airbaseName = 'San Carlos FOB'
@@ -1460,6 +1462,7 @@ zones.goosegreen.airbaseName = 'Goose Green'
 zones.riogrande.airbaseName = 'Rio Grande'
 
 zones.ushuaia.airbaseName = 'Ushuaia'
+zones.ushuaia.c130DeliveryOrigin = "dynamic"
 
 zones.puertonatales.airbaseName = 'Puerto Natales'
 zones.hipicoflyingclub.airbaseName = 'Hipico Flying Club'
@@ -1472,14 +1475,17 @@ zones.tolhuin.airbaseName = 'Tolhuin'
 zones.pampaguanaco.airbaseName = 'Pampa Guanaco'
 
 zones.almiranteschroeders.airbaseName = 'Almirante Schroeders'
+zones.almiranteschroeders.c130DeliveryOrigin = "dynamic"
 
 zones.porvenir.airbaseName = 'Porvenir'
 
 zones.puntaarenas.airbaseName = 'Punta Arenas'
+zones.puntaarenas.c130DeliveryOrigin = "dynamic"
 
 zones.francobianco.airbaseName = 'Franco Bianco'
 
 zones.riogallegos.airbaseName = 'Rio Gallegos'
+zones.riogallegos.c130DeliveryOrigin = "dynamic"
 
 zones.riochico.airbaseName = 'Rio Chico'
 

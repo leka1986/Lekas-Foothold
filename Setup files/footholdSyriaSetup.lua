@@ -92,10 +92,6 @@ upgrades = {
 		blue = {'blueShip', 'blueShip', 'blueShip'},
 		red = {'Molniya'}
 	},
-	carrierFixed = {
-		blue = {},
-		red = {'Molniya'}
-	},
 	airfield = {
 		blue = {'blueInfantry','Blue SAM AAA Gepard', 'Blue SAM NASAMS'},
 		red = {'Enemy ground forces', 'Red SAM SHORAD SA-8', 'Red SAM SHORAD SA-8' , 'Red SAM AAA', 'Red Armour Group 2', 'Red SAM SHORAD SA-15', 'Red SAM SHORAD SA-15','Red Armour Group 4','Red Arty 2'}
@@ -903,7 +899,6 @@ zones = {
 	tv = ZoneCommander:new({zone='TV Tower', side=1, facility='none', level=20, upgrades=upgrades.insMinimum, crates={}, flavorText=flavor.tv}),
 	sa5 = ZoneCommander:new({zone='SA-5', side=1, facility='none', level=20,size='sam', upgrades=upgrades.sa5, crates={}, flavorText=flavor.sa5, customSuspendNmRed = 100}),
 	milbase = ZoneCommander:new({zone='Military Base', side=1, facility='farp', isHeloSpawn=true, level=20, upgrades=upgrades.milbase, crates={}, flavorText=flavor.milbase,customSuspendNmBlue = 60}),
-	carrier = ZoneCommander:new({zone='Carrier Group', side=(StartNormal and not configuredStartFromIncirlik) and 2 or 0, facility='none', level=20, upgrades=upgrades.carrierFixed, crates={}, flavorText=flavor.carrier}),
 	refinery = ZoneCommander:new({zone='Refinery', side=1, facility='ground', level=20,size='smallmedium', upgrades=upgrades.generic, crates={}, flavorText=flavor.refinery, income=0.5,customSuspendNmBlue = 70}),
 	factory = ZoneCommander:new({zone='Factory', side=1, facility='ground', level=20,size='smallmedium', upgrades=upgrades.generic, crates={}, flavorText=flavor.factory, income=0.5}),
 	substationwest = ZoneCommander:new({zone='Substation West', side=1, facility='none', level=20,size='smallmedium', upgrades=upgrades.generic, crates={}, flavorText=flavor.substationwest}),
@@ -1798,8 +1793,6 @@ function SpawnFriendlyAssets(changedZone)
 
 	if zones.redcarrier.side == 2 then zones.redcarrier:disableZone(true) end
 
-	if zones.carrier.active then zones.carrier:disableZone(true) end
-
 	if Era == 'Vietnam' then return end
 
 	if changedZone and not CarrierNavRefreshZones[changedZone] then return end
@@ -2083,16 +2076,22 @@ end, 'oscarstaticcleanup')
 
 
 zones.incirlik.airbaseName = 'Incirlik'
+zones.incirlik.c130DeliveryOrigin = "dynamic"
 zones.minakh.airbaseName = 'Minakh'
 zones.alduhur.airbaseName = 'Abu al-Duhur'
+zones.alduhur.c130DeliveryOrigin = "fixed"
 zones.hatay.airbaseName = 'Hatay'
+zones.hatay.c130DeliveryOrigin = "fixed"
 zones.alassad.airbaseName = 'Bassel Al-Assad'
 zones.hama.airbaseName = 'Hama'
+zones.hama.c130DeliveryOrigin = "fixed"
 zones.jirah.airbaseName = 'Jirah'
 zones.tabqa.airbaseName = 'Tabqa'
+zones.tabqa.c130DeliveryOrigin = "fixed"
 zones.aleppo.airbaseName = 'Aleppo'
 zones.taftanaz.airbaseName = 'Taftanaz'
 zones.palmyra.airbaseName = 'Palmyra'
+zones.palmyra.c130DeliveryOrigin = "fixed"
 zones.foblima.airbaseName = 'FOB LIMA'
 zones.fobmike.airbaseName = 'FOB MIKE'
 zones.foxtrot.airbaseName = 'FOB FOXTROT'
@@ -2105,29 +2104,41 @@ zones.durayhim.airbaseName = 'HS05'
 zones.hotel.airbaseName = 'FOB HOTEL'
 zones.thalah.airbaseName = "Tha'lah"
 zones.bengurion.airbaseName = 'Ben Gurion'
+zones.bengurion.c130DeliveryOrigin = "dynamic"
 zones.ramatdavid.airbaseName = 'Ramat David'
+zones.ramatdavid.c130DeliveryOrigin = "fixed"
 zones.marka.airbaseName = 'Marka'
 zones.kinghussein.airbaseName = 'King Hussein Air College'
 zones.princehassan.airbaseName = 'Prince Hassan'
 zones.muwaffaq.airbaseName = 'Muwaffaq Salti'
+zones.muwaffaq.c130DeliveryOrigin = "dynamic"
 zones.roshpina.airbaseName = 'Rosh Pina'
 
 zones.damascus.airbaseName = 'Damascus'
+zones.damascus.c130DeliveryOrigin = "dynamic"
 zones.annasiriyah.airbaseName = 'An Nasiriyah'
 zones.rayak.airbaseName = 'Rayak'
 zones.beirut.airbaseName = "Beirut-Rafic Hariri"
+zones.beirut.c130DeliveryOrigin = "dynamic"
 zones.renemouawad.airbaseName = 'Rene Mouawad'
+zones.renemouawad.c130DeliveryOrigin = "fixed"
 zones.shayrat.airbaseName = 'Shayrat'
 zones.tiyas.airbaseName = "Tiyas"
 
 
 zones.paphos.airbaseName = 'Paphos'
+zones.paphos.c130DeliveryOrigin = "dynamic"
 zones.pinarbashi.airbaseName = 'Pinarbashi'
 zones.ercan.airbaseName = 'Ercan'
+zones.ercan.c130DeliveryOrigin = "dynamic"
 zones.gecitkale.airbaseName = 'Gecitkale'
+zones.gecitkale.c130DeliveryOrigin = "dynamic"
 zones.larnaca.airbaseName = "Larnaca"
+zones.larnaca.c130DeliveryOrigin = "dynamic"
 zones.akrotiri.airbaseName = 'Akrotiri'
-zones.carrier.airbaseName = 'CVN-72'
+zones.akrotiri.c130DeliveryOrigin = "dynamic"
+-- Preserve the aircraft list previously selected by the disabled Carrier Group zone.
+bc.aircraftListSideByAirbase = { ["CVN-72"] = 0 }
 --zones.redcarrier.airbaseName = 'CVN-73'
 
 local AirBaseToDisable = {
@@ -2240,7 +2251,6 @@ bc:addConnection("Tabqa","Dam")
 bc:addConnection("Military Base","Palmyra")
 bc:addConnection("Military Base","Tabqa")
 
---bc:addConnection("Carrier Group","Romeo")
 bc:addConnection("Juliett","Tabqa")
 bc:addConnection("Palmyra", "Refinery")
 bc:addConnection("Juliett", "Refinery")
@@ -2255,7 +2265,6 @@ bc:addConnection("Bassel Al-Assad", "Romeo", true)
 bc:addConnection("Red Carrier","Incirlik")
 bc:addConnection("Red Carrier","Bassel Al-Assad")
 --bc:addConnection("Bassel Al-Assad","Incirlik")
-bc:addConnection("Carrier Group","Akrotiri")
 bc:addConnection("Akrotiri","Paphos")
 bc:addConnection("Paphos","Polis")
 bc:addConnection("Polis","Karavostasi")
@@ -5602,7 +5611,6 @@ if GlobalSettings.pvpEnabled == true then bc:addShopItem(1, 'farphere', -1, 3, S
 supplyZones = {
     'FOB Alpha', 
     'Incirlik', 
-    'Carrier Group',
     'FOB Lima', 
     'FOB Mike', 
     'Taftanaz', 
@@ -5871,8 +5879,6 @@ if GlobalSettings.pvpEnabled ~= true and CustomFlags['StartNormalFalse'] == true
 	zones.larnaca.size = 'big'
 end
 
-local disableBlueCarrierAfterInit = GlobalSettings.pvpEnabled == true or not StartNormal or StartFromIncirlik
-
 if GlobalSettings.pvpEnabled ~= true and RemoveSouthSyria then
 	zones.palmyra.LogisticCenter = true
 end
@@ -5920,21 +5926,18 @@ end
 if GlobalSettings.pvpEnabled ~= true and not bc.saveLoaded and RemoveSouthSyria and not StartNormal then
 	zones.sa5:disableZone(true)
 end
-if disableBlueCarrierAfterInit then
-	if GlobalSettings.pvpEnabled ~= true and not StartNormal then
-		if not RemoveSouthSyria then
-			bc:addConnection("Ramat David", "Ben Gurion")
-			bc:addConnection("Thalah", "Ben Gurion")
-			bc:addConnection("King Hussein Air College", "Ben Gurion")
-			bc:addConnection("Palmyra", "An Nasiriyah")
-			bc:RefreshConnectionsLines("Ben Gurion")
-			bc:RefreshConnectionsLines("An Nasiriyah")
-		end
-		bc:addConnection("Hama","Rene Mouawad")
-		bc:RefreshConnectionsLines("Rene Mouawad")
-		zones.silkworm:disableZone(true)
+if GlobalSettings.pvpEnabled ~= true and not StartNormal then
+	if not RemoveSouthSyria then
+		bc:addConnection("Ramat David", "Ben Gurion")
+		bc:addConnection("Thalah", "Ben Gurion")
+		bc:addConnection("King Hussein Air College", "Ben Gurion")
+		bc:addConnection("Palmyra", "An Nasiriyah")
+		bc:RefreshConnectionsLines("Ben Gurion")
+		bc:RefreshConnectionsLines("An Nasiriyah")
 	end
-	zones.carrier:disableZone(true)
+	bc:addConnection("Hama","Rene Mouawad")
+	bc:RefreshConnectionsLines("Rene Mouawad")
+	zones.silkworm:disableZone(true)
 end
 	if RemoveSouthSyria or (GlobalSettings.pvpEnabled ~= true and not StartNormal) then
 		destroyGroupIfActive('Red EWR-south Fixed Coldwar')
@@ -5943,7 +5946,6 @@ end
 		CustomFlags["EWRSouth"] = true
 	end
 	if DestroyOnce then
-		zones.carrier:disableZone(true)
 		if not RemoveSouthSyria then
 			zones.benguriondefence:disableZone(true)
 		end
