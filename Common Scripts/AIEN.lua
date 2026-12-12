@@ -76,9 +76,9 @@ AIEN.config.counterBatteryRadarRange          = 50000             -- m, capable 
 AIEN.config.counterBatteryPlanDelay           = 160               -- s, will be also randomized on +-35%. Used to define the delay of the planned counter battery fire if available
 AIEN.config.smoke_source_num                  = 5                 -- number, between 4 and 9. Generated smokes for each unit when smoke reaction is called in. Any number below 4 or above 9 will be converted in the nearest threshold
 AIEN.config.delegationZoneLockTimeout         = 1200              -- s, zone delegation lock timeout (default 20 min)
-if AIEN.config.reactionRoamChance == nil then AIEN.config.reactionRoamChance = 10 end               -- %, chance to trigger zone patrol movement when no stronger response is launched
-if AIEN.config.reactionRoamCooldown == nil then AIEN.config.reactionRoamCooldown = 900 end           -- s, per-zone cooldown for reaction patrol movement
-if AIEN.config.reactionRoamStepDelay == nil then AIEN.config.reactionRoamStepDelay = 5 end           -- s, delay between each reaction patrol movement task
+if AIEN.config.reactionRoamChance == nil then AIEN.config.reactionRoamChance = 50 end               -- % at 0.6 NM, up to 25 points higher at close range. Zero disables it.
+if AIEN.config.reactionRoamCooldown == nil then AIEN.config.reactionRoamCooldown = 900 end           -- s, per-zone cooldown after a neighbour reacts
+if AIEN.config.reactionRoamStepDelay == nil then AIEN.config.reactionRoamStepDelay = 5 end           -- s, delay before the neighbour chooses its reaction
 
 -- SA evaluation variables
 AIEN.config.proxyBuildingDistance			  = 2500              -- m, if buildings are within this distance value, they are considered "close"
@@ -135,7 +135,7 @@ local underAttack                       = {}                                    
 local zoneAttackSoundAt                 = {}                                        -- coalition:zone => timer.getTime() when the zone-attack sound last played
 local movingGroups                      = 0                                         -- used to keep track of groups that are currently moving, so that no initiative actions can be taken if the number is more than allowed by AIEN.config.maxGroupInMovement
 local delegationZoneLocks               = {}                                        -- zone name => timer.getTime() when delegation started
-local reactionRoamZoneLocks             = {}                                        -- zone name => timer.getTime() when reaction patrol movement started
+local reactionRoamZoneLocks             = {}                                        -- zone name => true while pending, then time of last successful neighbour reaction
 
 -- AIEN_DELEGATED_ASSAULT_TRACKING_BEGIN
 local delegatedAssaultsByAggressor      = {}                                        -- aggressor group ID => live unit IDs and delegated return functions
@@ -9197,6 +9197,13 @@ local function isDelegatedGroundAttackerEligible(groupCoalition, shooterCategory
 end
 -- AIEN_DELEGATED_GROUND_ATTACKER_ELIGIBILITY_END
 
+local function hasGroupNameTag(groupName, tags)
+    for _, tag in ipairs(tags) do
+        if string.find(groupName, tag, 1, true) then return true end
+    end
+    return false
+end
+
 local function groupAllowedForAI(group, units, count, groupName)
     if group then
         if units == nil and count == nil then
@@ -9204,12 +9211,7 @@ local function groupAllowedForAI(group, units, count, groupName)
         end
         count = count or (units and #units) or 0
         if units and count > 0 then
-            groupName = groupName or group:getName()
-            for _, tag in ipairs(AIEN.config.AIEN_xcl_tag) do
-                if string.find(groupName, tag, 1, true) then
-                    return false
-                end
-            end
+            return not hasGroupNameTag(groupName or group:getName(), AIEN.config.AIEN_xcl_tag)
         end
     end
     return true
@@ -9323,6 +9325,7 @@ local function isReactionRoamZoneLocked(zoneName)
     end
 
     local t = reactionRoamZoneLocks[zoneName]
+    if t == true then return true end
     if not t then
         return false
     end
@@ -9332,52 +9335,6 @@ local function isReactionRoamZoneLocked(zoneName)
         return false
     end
     return true
-end
-
-local function getReactionRoamCandidates(zoneObj, excludeGroupName, coalition)
-    local candidates = {}
-    if not zoneObj or not zoneObj.built then
-        return candidates
-    end
-
-    for _, gName in ipairs(zoneObj.built) do
-        if gName ~= excludeGroupName and isReactionRoamEligibleGroupName(gName) and not isDismountedGroupName(gName) then
-            local gObj = Group.getByName(gName)
-            if gObj and gObj:isExist() and gObj:getCoalition() == coalition then
-                local gid = gObj:getID()
-                if not underAttack[gid] then
-                    local gData = groundgroupsDb[gid]
-                    if gData and gData.tasked == false and gData.excluded ~= true then
-                        candidates[#candidates+1] = gName
-                    end
-                end
-            end
-        end
-    end
-    return candidates
-end
-
-local function maybeReactionRoamZone(zoneObj, excludeGroupName, coalition)
-    if not zoneObj or not zoneObj.zone or isReactionRoamZoneLocked(zoneObj.zone) then
-        return
-    end
-
-    if math.random(1, 100) > AIEN.config.reactionRoamChance then
-        return
-    end
-
-    local candidates = getReactionRoamCandidates(zoneObj, excludeGroupName, coalition)
-    if #candidates == 0 then
-        return
-    end
-
-    local scheduled = bc:roamGroupsInZoneNow(zoneObj.zone, candidates, {stepDelay = AIEN.config.reactionRoamStepDelay})
-    if scheduled and scheduled > 0 then
-        reactionRoamZoneLocks[zoneObj.zone] = timer.getTime()
-        if AIEN.config.AIEN_debugProcessDetail == true then
-            env.info(("AIEN.event_hit, reaction patrol movement scheduled in zone " .. tostring(zoneObj.zone) .. ", groups " .. tostring(scheduled)))
-        end
-    end
 end
 
 local function isZoneDelegationLocked(zoneName)
@@ -10067,8 +10024,8 @@ local function selectUnguidedArtilleryCandidate(candidates, coalitionId, maxSpee
 end
 -- AIEN_UNGUIDED_ARTILLERY_SELECTION_END
 
-local function groupInZone(group)
-    local point = getLeadPos(group)
+local function groupInZone(group, knownPoint)
+    local point = knownPoint or getLeadPos(group)
     local zone = nil
     
     if point then
@@ -11977,7 +11934,7 @@ local function ac_disperse(group, ownPos, tgtPos, resume, sa, skill) -- basicall
     end
 end
 
-local function ac_panic(group, ownPos, tgtPos, resume, sa, skill) -- this will make the group to run away randomly.. that mean sometimes even toward the enemy.
+local function ac_panic(group, ownPos, tgtPos, resume, sa, skill, neighbourCurrent) -- this will make the group to run away randomly.. that mean sometimes even toward the enemy.
     if AIEN.isBlueSamReactionProtected(group) then return false end
     -- group is the group subject of the action
     -- pos is, when needed, the reference position for the actions, or own position
@@ -11996,6 +11953,7 @@ local function ac_panic(group, ownPos, tgtPos, resume, sa, skill) -- this will m
         end
 
         local funcDoAction = function()
+            if neighbourCurrent and not neighbourCurrent() then return end
             if group:isExist() then
                 local np = nil
                 local maxTries = 100
@@ -12042,6 +12000,7 @@ local function ac_panic(group, ownPos, tgtPos, resume, sa, skill) -- this will m
         end
 
         local funcSetParameters = function()
+            if neighbourCurrent and not neighbourCurrent() then return end
             if group:isExist() then
                 local c = group:getController()
                 if c then
@@ -12063,7 +12022,7 @@ local function ac_panic(group, ownPos, tgtPos, resume, sa, skill) -- this will m
     return false
 end
 
-local function ac_dropSmoke(group, ownPos, tgtPos, resume, sa, skill) -- basically spawn smokes around the vehicle and move it for 20-30 meters, trying to hide from enemies
+local function ac_dropSmoke(group, ownPos, tgtPos, resume, sa, skill, neighbourCurrent) -- basically spawn smokes around the vehicle and move it for 20-30 meters, trying to hide from enemies
     -- group is the group subject of the action
     -- pos is, when needed, the reference position for the actions, or own position
     -- resume is a boolean. If true, after some time the group will resume it's previous condition, else no.
@@ -12096,7 +12055,7 @@ local function ac_dropSmoke(group, ownPos, tgtPos, resume, sa, skill) -- basical
         end
 
         local funcDoAction = function()
-            
+            if neighbourCurrent and not neighbourCurrent() then return end
             if group:isExist() then
 
                 if AIEN.config.smoke_source_num > 9 then
@@ -12127,6 +12086,7 @@ local function ac_dropSmoke(group, ownPos, tgtPos, resume, sa, skill) -- basical
                                 --phase 1 generate smoke
                                 for _, pPos in pairs(points) do
                                     local f = function()
+                                        if neighbourCurrent and not neighbourCurrent() then return end
                                         trigger.action.smoke(pPos, 2)
                                     end
                                     timer.scheduleFunction(f, nil, timer.getTime() + aie_random(1, 5)) 
@@ -12166,7 +12126,7 @@ local function ac_dropSmoke(group, ownPos, tgtPos, resume, sa, skill) -- basical
     end
 end
 
-local function ac_withdraw(group, ownPos, tgtPos, resume, sa, skill) -- this will make the group to run away to the nearest allied ground group
+local function ac_withdraw(group, ownPos, tgtPos, resume, sa, skill, neighbourCurrent, knownZone) -- this will make the group to run away to the nearest allied ground group
     if map == "Kola" then return false end    
     -- group is the group subject of the action
     -- pos is, when needed, the reference position for the actions, or own position
@@ -12178,7 +12138,7 @@ local function ac_withdraw(group, ownPos, tgtPos, resume, sa, skill) -- this wil
     
     if group and ownPos then
         
-        local zoneCom = BattleCommander:getZoneOfUnit(group:getName())
+        local zoneCom = knownZone or BattleCommander:getZoneOfUnit(group:getName())
         local bestPos = nil
         local bestName= nil
         local maxDist = AIEN.config.withrawDist
@@ -12213,6 +12173,7 @@ local function ac_withdraw(group, ownPos, tgtPos, resume, sa, skill) -- this wil
             env.info(ModuleName .. ", ac_withdraw best group " .. tostring(bestName) .. " at " .. tostring(maxDist))
             end
             local funcDoAction = function()
+                if neighbourCurrent and not neighbourCurrent() then return end
                 if group:isExist() then
                     moveToPoint(group, bestPos, AIEN.config.repositionDistance*1.5, AIEN.config.repositionDistance*0.5, nil, nil, nil, nil, nil, nil, true, "ac_withdraw")
                 end
@@ -12239,6 +12200,7 @@ local function ac_withdraw(group, ownPos, tgtPos, resume, sa, skill) -- this wil
                         destination = ownPos
                     end            
                     local funcresumeRoute = function()
+                        if neighbourCurrent and not neighbourCurrent() then return end
                         if group:isExist() then
                             env.info('ac_withdraw is calling moveToPoint')
                             local dZone = bc:getZoneOfPoint(destination)
@@ -12272,7 +12234,7 @@ local function ac_withdraw(group, ownPos, tgtPos, resume, sa, skill) -- this wil
 end
 
 
-local function ac_attack(group, ownPos, tgtPos, resume, sa, skill, returnToZone, zoneLockName, aggressorGroup, attackerCategory) -- this will make the group to run toward the shooting enemy and open fire
+local function ac_attack(group, ownPos, tgtPos, resume, sa, skill, returnToZone, zoneLockName, aggressorGroup, attackerCategory, neighbourCurrent) -- this will make the group to run toward the shooting enemy and open fire
     -- group is the group subject of the action
     -- pos is, when needed, the reference position for the actions, or own position
     -- resume is a boolean. If true, after some time the group will resume it's previous condition, else no.
@@ -12332,6 +12294,7 @@ local function ac_attack(group, ownPos, tgtPos, resume, sa, skill, returnToZone,
         end
 
         local funcDoAction = function()
+            if neighbourCurrent and not neighbourCurrent() then return end
             if not returnIssued and group:isExist() then
                 local speed = 10
                 if AIEN.config.dismount == true and attackerCategory ~= 1 then
@@ -12369,6 +12332,7 @@ local function ac_attack(group, ownPos, tgtPos, resume, sa, skill, returnToZone,
                 destination = ownPos
             end            
             funcresumeRoute = function()
+                if neighbourCurrent and not neighbourCurrent() then return end
                 if returnIssued then return end
                 returnIssued = true
                 if delegatedAggressorId then
@@ -12390,6 +12354,7 @@ local function ac_attack(group, ownPos, tgtPos, resume, sa, skill, returnToZone,
             end
             local started = timer.getTime()
             local function waitThenReturn()
+                if neighbourCurrent and not neighbourCurrent() then return end
                 if returnIssued then return end
                 if not group:isExist() then return end
                 local p = getLeadPos(group)
@@ -12620,7 +12585,7 @@ local function ac_groundSupport(group, ownPos, tgtPos, resume, sa, skill) -- thi
     end
 end
 
-local function ac_coverADS(group, ownPos, tgtPos, resume, sa, skill) -- this will make the group to run into the effective range of an allied air defence group
+local function ac_coverADS(group, ownPos, tgtPos, resume, sa, skill, neighbourCurrent, knownZone) -- this will make the group to run into the effective range of an allied air defence group
     if map == "Kola" then return false end    
     -- group is the group subject of the action
     -- pos is, when needed, the reference position for the actions, or own position
@@ -12635,7 +12600,7 @@ local function ac_coverADS(group, ownPos, tgtPos, resume, sa, skill) -- this wil
         local bestVal = 0
         local bestTd  = 3000 
         local bestName = nil                                         -- NEW ➊
-        local z1 = bc:getZoneOfPoint(ownPos)
+        local z1 = knownZone or bc:getZoneOfPoint(ownPos)
         if not z1 then
             if AIEN.config.AIEN_debugProcessDetail then
                 env.info(ModuleName .. ", ac_coverADS: ownPos not in a BC zone - aborting")
@@ -12673,6 +12638,7 @@ local function ac_coverADS(group, ownPos, tgtPos, resume, sa, skill) -- this wil
                 return false
             end
             local funcDoAction = function()
+                if neighbourCurrent and not neighbourCurrent() then return end
                 if group:isExist() then
                     env.info('ac_coverADS is calling moveToPoint')
                     local destZone = bc:getZoneOfPoint(bestPos)
@@ -12703,6 +12669,7 @@ local function ac_coverADS(group, ownPos, tgtPos, resume, sa, skill) -- this wil
                     destination = ownPos
                 end            
                 local funcresumeRoute = function()
+                    if neighbourCurrent and not neighbourCurrent() then return end
                     if group:isExist() then
                         env.info('ac_coverADS is calling moveToPoint funcresumeRoute')
                         moveToPoint(group, destination, 200, 10, false, nil, nil, nil, nil, nil, false, "ac_coverADS_resume")
@@ -13592,7 +13559,7 @@ end
 -- AIEN_ENEMY_POSITION_RESPONSE_POLICY_END
 
 -- the functions that handles the reactions, using priorities
-local function executeReactions(gr, ownPos, tgtPos, actTbl, saTbl, skill, eventCat, eventCls, airSupportAttackerType, airSupportPlayerName)
+local function executeReactions(gr, ownPos, tgtPos, actTbl, saTbl, skill, eventCat, eventCls, airSupportAttackerType, airSupportPlayerName, neighbourCurrent, knownZone)
     if gr and gr:isExist() and ownPos and tgtPos and actTbl and skill then
         if actTbl and #actTbl>0 then
             for _, aData in ipairs(actTbl) do
@@ -13600,7 +13567,9 @@ local function executeReactions(gr, ownPos, tgtPos, actTbl, saTbl, skill, eventC
                 if f then
                     local success
                     if f == ac_attack then
-                        success = f(gr, ownPos, tgtPos, aData.resume, saTbl, skill, nil, nil, nil, eventCat)
+                        success = f(gr, ownPos, tgtPos, aData.resume, saTbl, skill, nil, nil, nil, eventCat, neighbourCurrent)
+                    elseif neighbourCurrent then
+                        success = f(gr, ownPos, tgtPos, aData.resume, saTbl, skill, neighbourCurrent, knownZone)
                     else
                         success = f(gr, ownPos, tgtPos, aData.resume, saTbl, skill)
                     end
@@ -13608,6 +13577,7 @@ local function executeReactions(gr, ownPos, tgtPos, actTbl, saTbl, skill, eventC
                         env.info(("AIEN.executeReactions, action success = " .. tostring(success)))
                     end
                      if success and success == true then
+                        if neighbourCurrent then return aData.name end
                         if aData.resume == true and not AIEN.isBlueSamReactionProtected(gr) then trigger.action.groupContinueMoving(gr) end
                         local reactionZone = nil
                         if AIEN.config.message_feed == true or airSupportAttackerType then
@@ -15174,6 +15144,119 @@ end
 
 --###### EVENT HANDLER FUNCTIONS ###################################################################
 
+local function reactionProximity(data, position, attackerPos)
+    local range = data.sa.rng or 1500
+    if data.class == "ARTY" or data.class == "MLRS" then
+        range = data.threatmin or range
+    end
+    return getDist(attackerPos, position) < range and 1 or 0
+end
+
+local reactionRoamRange = 0.6 * 1852
+
+local function reactionNeighbourAllowed(lead, name)
+    -- The lead stands in for a directly hit vehicle. Tags can change after registration.
+    return lead:isActive() and lead:hasAttribute("Vehicles")
+        and not hasGroupNameTag(name, AIEN.config.AIEN_xcl_tag)
+        and not hasGroupNameTag(name, AIEN.config.AIEN_xcl_tag_delegation)
+end
+
+local function getReactionRoamCandidate(zoneObj, excludeGroupName, side, origin)
+    local best, bestId, bestSlot, bestSq
+    local maxSq = reactionRoamRange * reactionRoamRange
+    local checkZoneFilter = AIEN.config.AIEN_zoneFilter and AIEN.config.AIEN_zoneFilter ~= ""
+    local templates = _DATABASE.Templates.Groups
+    for slot, name in pairs(zoneObj.built) do
+        if name ~= excludeGroupName then
+            -- A template may be missing or stale after a group is replaced.
+            local row = templates[name]
+            local id = row and row.Template and row.Template.groupId
+            local data = id and groundgroupsDb[id]
+            if not data or data.n ~= name or not data.group:isExist() or data.group:getName() ~= name then
+                local group = Group.getByName(name)
+                id = group and group:isExist() and group:getID()
+                data = id and groundgroupsDb[id]
+            end
+
+            if data and data.n == name and data.coa == side and data.tasked == false and not underAttack[id]
+                and not data.excluded and not data.delegationOnly and data.sa and data.sa.pos
+                and data.class ~= "SAM" and data.class ~= "SAML" and data.class ~= "SAMC"
+                and data.class ~= "SHORAD" and data.class ~= "AAA" then
+                -- Names are stable for the lifetime of the group record. Positions can change between SA updates.
+                if data.neighbourNameEligible == nil then
+                    data.neighbourNameEligible = isReactionRoamEligibleGroupName(name) and not isDismountedGroupName(name)
+                end
+                local lead = data.neighbourNameEligible and data.group:getUnit(1)
+                if lead and lead:isExist() and lead:getLife() > 0 then
+                    local pos = lead:getPoint()
+                    local distSq = (origin.x - pos.x)^2 + (origin.z - pos.z)^2
+                    if distSq <= maxSq and (not bestSq or distSq < bestSq or (distSq == bestSq and name < best.n))
+                        and UTILS.VecNorm(lead:getVelocity() or {x = 0, y = 0, z = 0}) < 1
+                        and reactionNeighbourAllowed(lead, name)
+                        and bc:getZoneOfPoint(pos) == zoneObj and (not checkZoneFilter or groupInZone(data.group, pos)) then
+                        best, bestId, bestSlot, bestSq = data, id, slot, distSq
+                    end
+                end
+            end
+        end
+    end
+    return best, bestId, bestSlot, bestSq
+end
+
+local function maybeReactionRoamZone(zone, hitName, side, origin, shooter, attackerPos, category, rankReactions)
+    if not zone or not zone.built or not zone.active or zone.suspended or zone.side ~= side or isReactionRoamZoneLocked(zone.zone) then return end
+    local edgeChance = AIEN.config.reactionRoamChance
+    if edgeChance <= 0 then return end
+    local bonus = 25
+    local roll = math.random(1, 100)
+    if roll > edgeChance + bonus then return end
+
+    local data, id, slot, distSq = getReactionRoamCandidate(zone, hitName, side, origin)
+    if not data then return end
+    if roll > edgeChance then
+        local chance = edgeChance + bonus * (1 - math.sqrt(distSq) / reactionRoamRange)
+        if roll > math.floor(chance + 0.5) then return end
+    end
+
+    local group = data.group
+    local zoneName = zone.zone
+    reactionRoamZoneLocks[zoneName] = true
+    timer.scheduleFunction(function()
+        -- Release the reservation on cancellation. Only an accepted action starts the cooldown.
+        reactionRoamZoneLocks[zoneName] = nil
+        if AIEN.config.reactions ~= true or AIEN.config.redAI == false then return end
+        if not zone.active or zone.suspended or zone.side ~= side or zone.built[slot] ~= data.n then return end
+        if groundgroupsDb[id] ~= data or not data.sa or not data.sa.pos or data.tasked or underAttack[id] or data.excluded or data.delegationOnly then return end
+        if not group:isExist() or group:getName() ~= data.n or group:getCoalition() ~= side then return end
+        local lead = group:getUnit(1)
+        if not lead or not lead:isExist() or lead:getLife() <= 0 or not reactionNeighbourAllowed(lead, data.n) then return end
+        if UTILS.VecNorm(lead:getVelocity() or {x = 0, y = 0, z = 0}) >= 1 then return end
+        local pos = lead:getPoint()
+        if (pos.x - origin.x)^2 + (pos.z - origin.z)^2 > reactionRoamRange^2 or bc:getZoneOfPoint(pos) ~= zone then return end
+        if AIEN.config.AIEN_zoneFilter and AIEN.config.AIEN_zoneFilter ~= "" and not groupInZone(group, pos) then return end
+
+        local controller = group:getController()
+        if not controller then return end
+        local detected = shooter and shooter:isExist() and controller:isTargetDetected(shooter)
+        local close = shooter and attackerPos and reactionProximity(data, pos, attackerPos) or 0
+        local actions = rankReactions(data, data.n, data.sa.cls or data.class, lead:hasAttribute("Armored vehicles"), detected, close, 0, true)
+
+        -- A later direct hit must take precedence, even after its own cooldown expires.
+        local started = timer.getTime()
+        local function neighbourCurrent()
+            return groundgroupsDb[id] == data and data.neighbourReactionAt == started and not data.tasked and not underAttack[id]
+                and not data.excluded and not data.delegationOnly and group:isExist()
+                and zone.active and not zone.suspended and zone.side == side and zone.built[slot] == data.n
+                and AIEN.config.reactions == true and AIEN.config.redAI ~= false
+                and lead:isExist() and reactionNeighbourAllowed(lead, data.n)
+        end
+        if executeReactions(group, pos, attackerPos, actions, data.sa, data.skill, category, nil, nil, nil, neighbourCurrent, zone) then
+            data.neighbourReactionAt = started
+            reactionRoamZoneLocks[zoneName] = started
+        end
+    end, nil, timer.getTime() + AIEN.config.reactionRoamStepDelay)
+end
+
 -- I believe this is self explanatory. Still, the event_hit function holds a lot on reactions and decision making. I'm sorry if it appear confuse, but currently it fits my condition XD.
 
     local function event_hit(unit, shooter, weapon) -- this functions run eacht time a unit gets an hit. Unit only, no statics. That's basically the core for reactions
@@ -15415,11 +15498,7 @@ end
     
                                         -- shooter is close
                                         if a_pos and position then
-                                            local d = (db_group.class == "ARTY" or db_group.class == "MLRS") and (db_group.threatmin or db_group.sa.rng or 1500) or (db_group.sa.rng or 1500)
-                                            local dist = getDist(a_pos, position)
-                                            if dist < d then
-                                                s_close = 1
-                                            end
+                                            s_close = reactionProximity(db_group, position, a_pos)
                                         end      
     
                                         -- position and speed
@@ -15478,11 +15557,18 @@ end
     
                                     -- record the attack, for preventing phases to act for 10 mins
                                     underAttack[groupId] = timer.getTime()
+                                    db_group.neighbourReactionAt = nil
 
-                                    if not blueSamProtected and (not delegationOnly or allowMobileAaaReaction) then
+                                    local function rankReactions(db_group, groupName, o_cls, armoured, s_detected, s_close, s_fireMis, isNeighbour)
                                         local av_ac = {}
                                         for i, action in pairs(reactionsDb) do
                                             av_ac[i] = action
+                                        end
+                                        if isNeighbour then
+                                            -- Only the witness reacts. Avoid urban searches and requests for other groups.
+                                            av_ac[7] = nil
+                                            av_ac[8] = nil
+                                            av_ac[10] = nil
                                         end
 
                                         -- remove not doable actions due to missin informations
@@ -15585,7 +15671,11 @@ end
                                                 return a.rank > b.rank
                                             end
                                         end)
+                                        return bc_ac
+                                    end
 
+                                    if not blueSamProtected and (not delegationOnly or allowMobileAaaReaction) then
+                                        local bc_ac = rankReactions(db_group, groupName, o_cls, armoured, s_detected, s_close, s_fireMis, false)
                                         local airSupportAttackerType = nil
                                         local airSupportPlayerName = nil
                                         if groupCoalition == coalition.side.RED and shooterKnown and s_cat == 0 then
@@ -15907,9 +15997,10 @@ end
                                         end
                                     end
 
-                                    if groupCoalition == 1 and counterBatteryDone ~= true and delegationTasked ~= true
-                                        and directorResponseTasked ~= true then
-                                        maybeReactionRoamZone(reactionRoamZone, groupName, groupCoalition)
+                                    -- Counter-battery and delegation already mark their own responders as busy.
+                                    if groupCoalition == coalition.side.RED and directorResponseTasked ~= true then
+                                        maybeReactionRoamZone(reactionRoamZone, groupName, groupCoalition, o_pos,
+                                            shooterKnown and shooter, a_pos, s_cat, rankReactions)
                                     end
 
                                 end

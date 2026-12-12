@@ -10763,16 +10763,16 @@ end
 
 local function pickClosestSubzoneToPoint(subnames, px, py)
     if not subnames or #subnames == 0 then return nil end
-    local best,bd = nil,math.huge
+    local best,bd,bestName = nil,math.huge
     for _, name in ipairs(subnames) do
         local v = vec2FromSubzoneName(name)
         if v then
             local dx,dy = v.x - px, v.y - py
             local d = dx*dx + dy*dy
-            if d < bd then best,bd = v,d end
+            if d < bd then best,bd,bestName = v,d,name end
         end
     end
-    return best
+    return best, bestName
 end
 
 local function ground_buildWP(pt, form, spd)
@@ -11400,7 +11400,69 @@ local function getZoneRoadHookPoint(zoneName, selectMode, refPoint, allowNumbere
 	return hooks[dcrandIndex(#hooks)]
 end
 
-function dc.BuildAttackConvoyRoute(originZoneName, targetZoneName, speed, useZoneRoadHooks, useMultiRoadHooks, useTargetMultiRoadHooks, useOriginRoadHooks, useTargetRoadHooks, allowNearestRoadStart, knownDistanceMeters, distanceKnown)
+do
+local function attackRoadConnects(entry, exit)
+	local path = land.findPathOnRoads("roads", entry.x, entry.y, exit.x, exit.y)
+	if not path or #path < 2 then return false end
+	local first, last = path[1], path[#path]
+	local dx, dy = first.x - entry.x, (first.z or first.y) - entry.y
+	local ex, ey = last.x - exit.x, (last.z or last.y) - exit.y
+	return dx*dx + dy*dy <= 12*12 and ex*ex + ey*ey <= 12*12
+end
+
+local function resolveAttackRoadEntry(start, entry, exit, automaticTarget)
+	if attackRoadConnects(entry, exit) then return end
+	-- A nearby segment may be disconnected. Try the opposite side of the same spawn once.
+	local x, y = land.getClosestPointOnRoads("roads", 2*start.x - entry.x, 2*start.y - entry.y)
+	if x and (x ~= entry.x or y ~= entry.y) then
+		local dx, dy = x - start.x, y - start.y
+		local offset = dx*dx + dy*dy
+		if offset > 1 and offset <= 1000*1000 and attackRoadConnects({ x = x, y = y }, exit) then
+			entry.x, entry.y = x, y
+			return
+		end
+	end
+	if not automaticTarget then return end
+
+	-- Both entries failed. Check one alternative exit using the original entry.
+	local best, bestSq = nil, math.huge
+	for _, name in ipairs(dc.ATTACK_TARGET_SUBZONE_NAMES[automaticTarget]) do
+		local road = SUBZONE_ROAD_CACHE[name]
+		if road then
+			local dx, dy = road.x - exit.x, road.z - exit.y
+			local distSq = dx*dx + dy*dy
+			if distSq > 1 and distSq < bestSq and land.getSurfaceType({ x = road.x, y = road.z }) == land.SurfaceType.ROAD then
+				best, bestSq = road, distSq
+			end
+		end
+	end
+	if best and attackRoadConnects(entry, { x = best.x, y = best.z }) then
+		exit.x, exit.y = best.x, best.z
+	end
+end
+
+function dc._restoreAttackRoadJoin(savedX, savedZ, homeName, points, lastRoadIndex, targetName)
+	local automatic = not homeName or #getZoneRoadHookList(homeName, false) == 0
+	if automatic and homeName and lastRoadIndex == 3 then
+		-- Still at the original spawn. The route builder already checked this entry.
+		local dx, dz = savedX - points[1].x, savedZ - points[1].y
+		if dx*dx + dz*dz <= 1 then return points[2].x, points[2].y end
+	end
+	local x, z = land.getClosestPointOnRoads("roads", savedX, savedZ)
+	if not (automatic and x and z) then return x, z end
+	local entry = { x = x, y = z }
+	local automaticTarget = targetName and #getZoneRoadHookList(targetName, true) == 0 and targetName
+	resolveAttackRoadEntry({ x = savedX, y = savedZ }, entry, points[lastRoadIndex], automaticTarget)
+	return entry.x, entry.y
+end
+
+function dc._resolveCachedAttackEntry(cached)
+	local points = cached.task.params.route.points
+	resolveAttackRoadEntry(cached.startV2, points[2], points[3], cached.checkEntry ~= true and cached.checkEntry)
+	cached.checkEntry = nil
+end
+
+local function buildAttackConvoyRoute(originZoneName, targetZoneName, speed, useZoneRoadHooks, useMultiRoadHooks, useTargetMultiRoadHooks, useOriginRoadHooks, useTargetRoadHooks, allowNearestRoadStart, knownDistanceMeters, distanceKnown, deferred)
 	local formations = {"Cone","Diamond","Vee"}
     local aSubs = ZONE_VALID_SUBZONES[originZoneName] or {}
     local tSubs = dc.ATTACK_TARGET_SUBZONES and dc.ATTACK_TARGET_SUBZONES[targetZoneName] or {}
@@ -11422,7 +11484,7 @@ function dc.BuildAttackConvoyRoute(originZoneName, targetZoneName, speed, useZon
     else
         env.info("DC.INFO no_distance_entry_for_pair")
     end
-    local startV2
+    local startV2, startName
     if #aSubs > 0 then
         if useZoneRoadHooks == true and originRoadHook then
             startV2 = pickClosestSubzoneToPoint(aSubs, originRoadHook.x, originRoadHook.y)
@@ -11430,7 +11492,7 @@ function dc.BuildAttackConvoyRoute(originZoneName, targetZoneName, speed, useZon
         if not startV2 then
             local tCenter = getZoneCenter(targetZoneName)
             local tx, ty = tCenter and tCenter.x or 0, tCenter and tCenter.y or 0
-            startV2 = pickClosestSubzoneToPoint(aSubs, tx, ty)
+            startV2, startName = pickClosestSubzoneToPoint(aSubs, tx, ty)
         end
 		if not startV2 then env.info("DC.BAIL no_start_from_subzones") return nil end
     else
@@ -11449,13 +11511,20 @@ function dc.BuildAttackConvoyRoute(originZoneName, targetZoneName, speed, useZon
 	local anchorSub = tSubs[1]
 	local rx, rz
 	if not originRoadHook and allowNearestStart then
-		rx, rz = land.getClosestPointOnRoads("roads", startV2.x, startV2.y)
+		local road = startName and SUBZONE_ROAD_CACHE[startName]
+		if road then rx, rz = road.x, road.z
+		else rx, rz = land.getClosestPointOnRoads("roads", startV2.x, startV2.y) end
 	end
 	local roadStart = originRoadHook or (allowNearestStart and rx and { x = rx, y = rz } or nil)
 	if not originRoadHook and roadStart and #aSubs > 0 then
-		local roadStartV2 = pickClosestSubzoneToPoint(aSubs, roadStart.x, roadStart.y)
+		local roadStartV2, roadStartName = pickClosestSubzoneToPoint(aSubs, roadStart.x, roadStart.y)
 		if roadStartV2 then
 			startV2 = roadStartV2
+			if enableOriginRoadHook and roadStartName ~= startName then
+				-- The final spawn can be closer to a different point on the road.
+				local road = SUBZONE_ROAD_CACHE[roadStartName]
+				roadStart.x, roadStart.y = road.x, road.z
+			end
 		end
 	end
 	local targetRoadHook = enableTargetRoadHook and getZoneRoadHookPoint(targetZoneName, useTargetNumberedHooks and "nearest" or nil, roadStart or startV2, useTargetNumberedHooks) or nil
@@ -11506,6 +11575,12 @@ function dc.BuildAttackConvoyRoute(originZoneName, targetZoneName, speed, useZon
 		if endRoad then
 			local dx, dy = roadStart.x - startV2.x, roadStart.y - startV2.y
 			if (dx*dx + dy*dy) > 1 then
+				if enableOriginRoadHook and not originRoadHook and #aSubs > 0 then
+					local automaticTarget = not targetRoadHook and targetZoneName
+					-- A manual exit still needs the entry check, but must never be replaced.
+					if deferred then deferred.checkEntry = automaticTarget or true
+					else resolveAttackRoadEntry(startV2, roadStart, endRoad, automaticTarget) end
+				end
 				pts[#pts+1] = ground_buildWP(startV2, "Off Road", s_kmh)
 				pts[#pts].formation = frm
 				pts[#pts+1] = ground_buildWP(roadStart, "on_road", s_kmh)
@@ -11551,6 +11626,18 @@ function dc.BuildAttackConvoyRoute(originZoneName, targetZoneName, speed, useZon
 	pts[#pts].formation = frm
 	for i = 1, #sorted do pts[#pts+1] = ground_buildWP(sorted[i], "Off Road", target_s_kmh); pts[#pts].formation = frm end
 	return { id = "Mission", params = { route = { points = pts } } }, startV2
+end
+
+function dc.BuildAttackConvoyRoute(originZoneName, targetZoneName, speed, useZoneRoadHooks, useMultiRoadHooks, useTargetMultiRoadHooks, useOriginRoadHooks, useTargetRoadHooks, allowNearestRoadStart, knownDistanceMeters, distanceKnown)
+	return buildAttackConvoyRoute(originZoneName, targetZoneName, speed, useZoneRoadHooks, useMultiRoadHooks, useTargetMultiRoadHooks, useOriginRoadHooks, useTargetRoadHooks, allowNearestRoadStart, knownDistanceMeters, distanceKnown)
+end
+
+function dc._warmAttackConvoyRoute(a, b, dist, key)
+	-- Delay road searches for unused pairs in the commander matrix.
+	local entry = {}
+	entry.task, entry.startV2 = buildAttackConvoyRoute(a, b, dc.DEFAULT_SPEED, true, true, false, nil, nil, nil, dist, true, entry)
+	if entry.task and entry.startV2 then dc.ROUTE_CACHE.attack[key] = entry end
+end
 end
 
 
@@ -12052,7 +12139,7 @@ function dc.InitRoadPathCacheFromCommanders(list)
                     local hookKey = keyPairWithRouteMode(a, b, true, true, false, key)
                     if not dc.ROUTE_CACHE.attack[key] then dc.GetAttackConvoyRoute(a,b,nil,nil,nil,nil,dist,true,key,true) end
                     if not dc.ROUTE_CACHE.supply[key] then dc.GetSupplyConvoyRoute(a,b,nil,nil,nil,nil,dist,true,key,true) end
-                    if not dc.ROUTE_CACHE.attack[hookKey] then dc.GetAttackConvoyRoute(a,b,dc.DEFAULT_SPEED,true,true,false,dist,true,hookKey,true) end
+                    if not dc.ROUTE_CACHE.attack[hookKey] then dc._warmAttackConvoyRoute(a, b, dist, hookKey) end
                     if not dc.ROUTE_CACHE.supply[hookKey] then dc.GetSupplyConvoyRoute(a,b,dc.DEFAULT_SPEED,true,true,false,dist,true,hookKey,true) end
                 end
             end
@@ -12067,13 +12154,39 @@ function dc.InitRoadPathCacheFromCommanders(list)
 			end
 		end
 	end
+	-- Shop convoys may have no commander yet. Warm automatic entries on the current Blue front.
+	local seed = dc.RSTATE
+	for _, link in ipairs(bc.connections) do
+		local origin, target = bc.indexedZones[link.from], bc.indexedZones[link.to]
+		if origin and target and origin.active and target.active then
+			if origin.side == 1 then origin, target = target, origin end
+			if origin.side == 2 and target.side == 1 then
+				local a, b = origin.zone, target.zone
+				local row = ZONE_DISTANCES[a]
+				local dist = row and row[b]
+				if dist and dist <= dc.PLAYER_GROUND_ATTACK_MAX_METERS then
+					local key = keyPairWithRouteMode(a, b, true, true, false)
+					local entry = dc.ROUTE_CACHE.attack[key]
+					if entry then
+						if entry.checkEntry then dc._resolveCachedAttackEntry(entry) end
+					elseif #getZoneRoadHookList(a, true) == 0 then
+						dc.GetAttackConvoyRoute(a, b, dc.DEFAULT_SPEED, true, true, false, dist, true, key, true)
+					end
+				end
+			end
+		end
+	end
+	dc.RSTATE = seed
     return zones
 end
 
 function dc.GetAttackConvoyRoute(originZoneName, targetZoneName, speed, useZoneRoadHooks, useMultiRoadHooks, useTargetMultiRoadHooks, knownDistanceMeters, distanceKnown, knownCacheKey, cacheMissKnown)
     local key = knownCacheKey or keyPairWithRouteMode(originZoneName, targetZoneName, useZoneRoadHooks == true, useMultiRoadHooks == true, useTargetMultiRoadHooks == true)
     local cached = cacheMissKnown ~= true and dc.ROUTE_CACHE.attack[key]
-    if cached then return cached.task, cached.startV2 end
+    if cached then
+        if cached.checkEntry then dc._resolveCachedAttackEntry(cached) end
+        return cached.task, cached.startV2
+    end
     local task, startV2 = dc.BuildAttackConvoyRoute(originZoneName, targetZoneName, speed, useZoneRoadHooks == true, useMultiRoadHooks == true, useTargetMultiRoadHooks == true, nil, nil, nil, knownDistanceMeters, distanceKnown)
     if task and startV2 then
         dc.ROUTE_CACHE.attack[key] = { task = task, startV2 = startV2 }
@@ -23122,6 +23235,19 @@ function BattleCommander:buyShopItem(coalition,id,alternateParams,buyerGroupId,b
 
 	function BattleCommander:_collectShopItemZoneCandidates(selectorSpec, coalitionSide, itemId, friendlyQueue)
 		if selectorSpec.choices then return selectorSpec.choices end
+		local blueCenter = itemId == 'zlogc' and coalitionSide == 2
+		if blueCenter and selectorSpec.candidateBucket == 'blue_airbase_unsuspended' then
+			-- Borrow the support menus' sorted Blue rows. Only the filtered list belongs to this item.
+			local friendly = self:_collectShopItemZoneCandidates(self.supportOriginSelector, coalitionSide, nil, friendlyQueue)
+			local candidates = {}
+			for _, entry in ipairs(friendly) do
+				local z = entry.z
+				if z.active and z.airbaseName and z.airbaseName ~= '' and selectorSpec.extraPredicate(z) then
+					candidates[#candidates + 1] = entry
+				end
+			end
+			return candidates, true
+		end
 		local targetzoneside = selectorSpec and selectorSpec.targetzoneside or nil
 		if selectorSpec and type(selectorSpec.targetzonesideByCoalition) == "table" then
 			targetzoneside = selectorSpec.targetzonesideByCoalition[coalitionSide] or targetzoneside
@@ -23176,7 +23302,8 @@ function BattleCommander:buyShopItem(coalition,id,alternateParams,buyerGroupId,b
 				and (itemId ~= 'supplies2' or not zoneObj.suspended
 					or (zoneObj._idleSuspended
 						and zoneObj.side == coalitionSide and not isCarrierZoneName(zoneObj.zone)))
-				and (includeSuspended or not zoneObj.suspended or zoneObj._idleSuspended)
+				and (includeSuspended or not zoneObj.suspended or zoneObj._idleSuspended
+					or (blueCenter and zoneObj.active and zoneObj.airbaseName and zoneObj.airbaseName ~= ''))
 				and (itemId ~= 'zpat' or not zoneObj:_hasPatriotUpgrade())
 			then
 				local eligible, menuData = true, nil
@@ -23286,7 +23413,8 @@ function BattleCommander:buyShopItem(coalition,id,alternateParams,buyerGroupId,b
 		local friendlyQueue = refresh and coalitionSide == 2 and GlobalSettings.pvpEnabled ~= true and self._shopSelectorRefreshWorkQueue
 		local shared
 		if tickCache then
-			if comparableSelector and (sharedPreview or (not hasZoneMenuBuilder and not selectorSpec.extraPredicate))
+			if comparableSelector and (sharedPreview or (not hasZoneMenuBuilder and (not selectorSpec.extraPredicate
+				or (itemInfo.id == 'zlogc' and coalitionSide == 2))))
 				and not selectorSpec.candidatesBuilder and type(selectorSpec.allow) ~= "function" then
 				local bySide = tickCache[itemInfo.id]
 				if not bySide then
@@ -25567,7 +25695,8 @@ function BattleCommander:applyLogisticCenterUpgrade(zoneObj, knownOwnerSide)
 	local pvpEnabled = GlobalSettings.pvpEnabled == true
 	local ownerSide = 2
 	if pvpEnabled and knownOwnerSide ~= nil then ownerSide = knownOwnerSide end
-	if not zoneObj or zoneObj.side ~= ownerSide or (zoneObj.suspended and not zoneObj._idleSuspended) or not zoneObj.active
+	if not zoneObj or zoneObj.side ~= ownerSide or not zoneObj.active
+		or (ownerSide ~= 2 and zoneObj.suspended and not zoneObj._idleSuspended)
 		or zoneObj.isHidden or isCarrierZoneName(zoneObj.zone)
 		or (pvpEnabled and self.indexedZones[zoneObj.zone] ~= zoneObj) then
 		return L10N:Get("WAREHOUSE_MUST_PICK_FRIENDLY_ZONE")
@@ -25578,7 +25707,36 @@ function BattleCommander:applyLogisticCenterUpgrade(zoneObj, knownOwnerSide)
 	if zoneObj.LogisticCenter or zoneObj.warehouseFacility then
 		return L10N:Get("WAREHOUSE_ZONE_ALREADY_UPGRADED")
 	end
-	if zoneObj:canRecieveSupply() then
+	if zoneObj.suspended and not zoneObj._idleSuspended then
+		-- Supply checks skip suspended zones. Validate only the selected airbase's saved slots.
+		local saved = zoneObj.remainingUnitsSnapshot
+		local persisted = zoneObj._persistedHibernatedSlots
+		for index, entry in pairs(zoneObj.upgrades.blue) do
+			local name = NormalizeSpawnTemplateName(getUpgradeEntryName(entry))
+			local built = zoneObj.built[index]
+			if zoneObj._upgradeStaticTemplateSet[name] then
+				if UseStatics or (pvpEnabled and zoneObj.industryCores and zoneObj.industryCores[name]) then
+					local object = built and StaticObject.getByName(built)
+					if not object or not object:isExist() or object:getLife() < 1 then
+						return L10N:Get("WAREHOUSE_ZONE_FULLY_UPGRADED_FIRST")
+					end
+				end
+			elseif not built then
+				return L10N:Get("WAREHOUSE_ZONE_FULLY_UPGRADED_FIRST")
+			elseif zoneObj._hibernated[built] or (persisted and persisted[index] == built) then
+				local units = saved[index]
+				local count = zoneObj._upgradeTemplateUnitCountCache[name]
+				if not units or not count or #units < count then
+					return L10N:Get("WAREHOUSE_ZONE_FULLY_UPGRADED_FIRST")
+				end
+			else
+				local group = Group.getByName(built)
+				if not group or group:getSize() < group:getInitialSize() then
+					return L10N:Get("WAREHOUSE_ZONE_FULLY_UPGRADED_FIRST")
+				end
+			end
+		end
+	elseif zoneObj:canRecieveSupply() then
 		return L10N:Get("WAREHOUSE_ZONE_FULLY_UPGRADED_FIRST")
 	end
 	local customZone = zoneObj._cz or CustomZone:getByName(zoneObj.zone)
@@ -25609,9 +25767,14 @@ function BattleCommander:applyLogisticCenterUpgrade(zoneObj, knownOwnerSide)
 		end
 		self:_releaseRegularSupplyPermitsForZone(zoneObj.zone)
 		self:markFsmGroupFilterDirty()
-		self._shopSelectorBucketsDirty = true
-		self:updateBlueZoneCount()
-		self:requestShopSelectorRefreshForCoalition(ownerSide, { 'warehouse_targets' })
+		if ownerSide == 2 and zoneObj.suspended and not zoneObj._idleSuspended then
+			-- Fully suspended airbases stay in blue_visible and are already outside warehouse_targets.
+			self:requestShopSelectorRefreshForCoalition(ownerSide, 'zlogc')
+		else
+			self._shopSelectorBucketsDirty = true
+			self:updateBlueZoneCount()
+			self:requestShopSelectorRefreshForCoalition(ownerSide, { 'warehouse_targets' })
+		end
 		local messageKey = WarehouseLogistics == true
 			and "WAREHOUSE_LOGISTIC_CENTER_CREATED"
 			or "WAREHOUSE_LOGISTIC_CENTER_CREATED_NO_RESTOCK"
@@ -47752,6 +47915,13 @@ do
 		end
 		local airDefence, weak = ClassifyZoneCombatAttributes(unit, attrs)
 		facts = { airDefence = airDefence, weak = weak }
+		if not weak and not airDefence and not attrs.Tanks and not attrs.IFV then
+			if attrs["SAM LL"] then
+				facts.ctldClass = "launchers"
+			elseif attrs.APC and not attrs["Air Defence"] then
+				facts.ctldClass = "apcs"
+			end
+		end
 		ZoneCombatUnitTypeCache[typeName] = facts
 		return facts
 	end
@@ -47789,6 +47959,7 @@ do
 	-- END ZONE SURRENDER TRANSITION HELPER
 
 	function ZoneCommander:_resetSurrenderRuntimeObservation()
+		self._ctldSurrender = nil
 		self._surrenderObservationSeeded = false
 		self._surrenderObservedCount = nil
 		self._surrenderObservedStrong = nil
@@ -57808,6 +57979,30 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 		return surrenderChance, tierChanged
 	end
 
+	local CTLD_SURRENDER_TIERS = {
+		{weak = 4, apcs = 0, launchers = 2, chance = 50},
+		{weak = 6, apcs = 1, launchers = 2, chance = 65},
+		{weak = 8, apcs = 2, launchers = 2, chance = 80},
+		{weak = 10, apcs = 2, launchers = 4, chance = 90},
+	}
+
+	local function rollCtldSurrender(arrivals, mobileCount)
+		-- Consume even blocked arrivals. Only a fresh deployment can earn another attempt.
+		local first = arrivals.strength - arrivals.pending + 1
+		arrivals.pending = 0
+		arrivals.batch = arrivals.batch + 1
+		if arrivals.blocked then return false end
+		local weak = mobileCount - arrivals.launchers - arrivals.apcs
+		for step = first, arrivals.strength do
+			local tier = CTLD_SURRENDER_TIERS[math.min(step, #CTLD_SURRENDER_TIERS)]
+			if weak <= tier.weak and arrivals.apcs <= tier.apcs and arrivals.launchers <= tier.launchers
+				and math.random(1, 100) <= tier.chance then
+				return true
+			end
+		end
+		return false
+	end
+
 	function ZoneCommander:_applyBuiltSurrender(combatSurrenderTargets, toRemove,
 		regularSupplyRepairFactsSnapshot, regularSupplyOperationalCapacity,
 		combatOperationalCapacity, regularSupplyDemandDamaged)
@@ -57831,7 +58026,7 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 
 	function ZoneCommander:_observeBuiltCombatGroup(gr, allObservedUnitsDead,
 		repairObservedUnits, repairObservedUnitLife, repairObservedUnitTypes,
-		templateUnits, jtacBuiltTargets, combatDegraded, combatSurrenderProtected, combatMobileCount, combatHasAirDefence)
+		templateUnits, jtacBuiltTargets, combatDegraded, combatSurrenderProtected, combatMobileCount, combatHasAirDefence, arrivals)
 		local anyAlive = false
 		local groupWeak = gr:getCategory() ~= Group.Category.SHIP
 		local groupHasShip = not groupWeak
@@ -57850,7 +58045,14 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 					if groupWeak or not combatHasAirDefence then
 						local typeFacts = GetZoneCombatUnitTypeFacts(u, repairObservedUnitTypes and repairObservedUnitTypes[uidx], templateUnits)
 						if typeFacts.airDefence then combatHasAirDefence = true end
-						if not typeFacts.weak then groupWeak = false end
+						if not typeFacts.weak then
+							groupWeak = false
+							if arrivals and not arrivals.blocked then
+								local class = typeFacts.ctldClass
+								if class then arrivals[class] = arrivals[class] + 1
+								else arrivals.blocked = true end
+							end
+						end
 					end
 					if not combatSurrenderProtected then
 						local protected
@@ -57916,6 +58118,11 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 		local combatSurrenderProtected = false
 		local combatSurrenderTargets = combatEffectivenessEligible and {} or nil
 		local surrenderedAny = false
+		local arrivals = combatEffectivenessEligible and self._ctldSurrender
+		if arrivals and arrivals.pending == 0 then arrivals = nil end
+		if arrivals then
+			arrivals.apcs, arrivals.launchers, arrivals.blocked = 0, 0, false
+		end
 
 		for i,v in pairs(self.built) do
 			local gr = Group.getByName(v)
@@ -57994,14 +58201,13 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 					anyAlive, groupWeak, groupHasShip, combatMobileCount,
 						combatDegraded, combatHasAirDefence, combatSurrenderProtected = self:_observeBuiltCombatGroup(
 							gr, allObservedUnitsDead, repairObservedUnits, repairObservedUnitLife, repairObservedUnitTypes,
-							templateUnits, jtacBuiltTargets, combatDegraded, combatSurrenderProtected, combatMobileCount, combatHasAirDefence)
+							templateUnits, jtacBuiltTargets, combatDegraded, combatSurrenderProtected, combatMobileCount, combatHasAirDefence, arrivals)
 					combatHasShip = combatHasShip or groupHasShip
 					combatHasMobile = combatHasMobile or anyAlive
-					if anyAlive and groupWeak then
+					if anyAlive and not groupWeak then combatAllMobileWeak = false end
+					if anyAlive and (groupWeak or (arrivals and not arrivals.blocked)) then
 						surrenderTarget = { index = i, name = v, group = gr, capacity = 0, damaged = false }
 						combatSurrenderTargets[#combatSurrenderTargets + 1] = surrenderTarget
-					elseif anyAlive then
-						combatAllMobileWeak = false
 					end
 				elseif not jtacBuiltTargets then
 					if repairUnitsScanned then
@@ -58120,9 +58326,13 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 				combatDegraded, combatHasMobile, combatHasStatic, combatHasShip,
 				combatHasAirDefence, combatAllMobileWeak, combatMobileCount,
 				combatSurrenderProtected)
-			if surrenderChance > 0 and math.random(1, 100) <= surrenderChance
-				and #combatSurrenderTargets > 0
-			then
+			local surrendered = surrenderChance > 0 and math.random(1, 100) <= surrenderChance
+			if arrivals then
+				arrivals.blocked = arrivals.blocked or surrendered or combatSurrenderProtected
+					or combatHasStatic or combatHasShip or combatHasAirDefence or not combatHasMobile
+				surrendered = rollCtldSurrender(arrivals, combatMobileCount) or surrendered
+			end
+			if surrendered and #combatSurrenderTargets > 0 then
 				regularSupplyOperationalCapacity, combatOperationalCapacity, regularSupplyDemandDamaged =
 					self:_applyBuiltSurrender(combatSurrenderTargets, toRemove,
 						regularSupplyRepairFactsSnapshot, regularSupplyOperationalCapacity,
@@ -58133,7 +58343,7 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 				trigger.action.outTextForCoalition(coalition.side.BLUE,
 					L10N:Format("ZONE_ENEMY_FORCES_SURRENDERED", self.zone), 15)
 			end
-			if tierChanged then self:_requestSurrenderPersistenceRefresh() end
+			if tierChanged or surrenderedAny then self:_requestSurrenderPersistenceRefresh() end
 		end
 		local anyRemoved, retiredStaticsChanged, regularSupplyRetainedDestroyed
 		anyRemoved, retiredStaticsChanged, regularSupplyRetainedDestroyed,
@@ -71711,7 +71921,13 @@ end
 		))
 
 		if hasRoadPhase and lastRoadIndex and startIndex <= lastRoadIndex and (self.mission == 'attack' or isArtilleryMission) then
-			local rx, rz = land.getClosestPointOnRoads("roads", savedX, savedZ)
+			local rx, rz
+			if self.playerGroundAttack == true and not self.playerGroundAttackRoutePoint
+				and not isArtilleryMission and not isNormandyBattleship and self._passedRoadExit ~= true then
+				rx, rz = dc._restoreAttackRoadJoin(savedX, savedZ, useHomeRoadHook and self.zoneCommander.zone, points, lastRoadIndex, self.targetzone)
+			else
+				rx, rz = land.getClosestPointOnRoads("roads", savedX, savedZ)
+			end
 			if rx and rz then
 				local joinIndex = math.max(roadContinueIndex or 1, startIndex)
 				local appendIndex = joinIndex
@@ -72734,10 +72950,17 @@ end
 			local dx, dz = ax - bx, az - bz
 			return dx * dx + dz * dz
 		end
-		-- The original restore task must still join here and use the same road exit.
-		if distanceSquared(x, z, currentLeg.entryX, currentLeg.entryZ) > 15 * 15
-			or distanceSquared(leg.exitX, leg.exitZ, currentLeg.exitX, currentLeg.exitZ) > 60 * 60
-			or land.getSurfaceType({ x = x, y = z }) ~= land.SurfaceType.ROAD then return nil end
+		if distanceSquared(x, z, currentLeg.entryX, currentLeg.entryZ) > 15 * 15 then return nil end
+		local path = restoreData.knownRoadPath
+		if distanceSquared(leg.exitX, leg.exitZ, currentLeg.exitX, currentLeg.exitZ) > 60 * 60 then
+			if self.playerGroundAttack ~= true or self.playerGroundAttackRoutePoint then return nil end
+			-- Keep the road behind the lead for the followers, but retrace it to the new exit.
+			leg = { entryX = leg.entryX, entryZ = leg.entryZ, exitX = currentLeg.exitX, exitZ = currentLeg.exitZ }
+			path = nil
+		end
+		local surface = land.getSurfaceType({ x = x, y = z })
+		local projectLead = surface == land.SurfaceType.LAND
+		if not projectLead and surface ~= land.SurfaceType.ROAD then return nil end
 
 		local count = restoreData.aliveCount
 		local savedTypes = restoreData.aliveUnitTypes
@@ -72760,7 +72983,7 @@ end
 		end
 		if slot ~= 0 then return nil end
 
-		local path = restoreData.knownRoadPath or land.findPathOnRoads("roads", leg.entryX, leg.entryZ, leg.exitX, leg.exitZ)
+		path = path or land.findPathOnRoads("roads", leg.entryX, leg.entryZ, leg.exitX, leg.exitZ)
 		if not path or #path < 2 then return nil end
 		local first, last = path[1], path[#path]
 		if distanceSquared(first.x, first.z or first.y, leg.entryX, leg.entryZ) > 12 * 12
@@ -72768,7 +72991,8 @@ end
 
 		local stations = { 0 }
 		local length = 0
-		local nearest, leadStation, leadSegment, roadHeading = 5 * 5, nil, nil, nil
+		local nearest, leadStation, leadSegment, roadHeading = projectLead and math.huge or 5 * 5, nil, nil, nil
+		local roadX, roadZ
 		local ax, az = first.x, first.z or first.y
 		for i = 2, #path do
 			local p = path[i]
@@ -72778,8 +73002,10 @@ end
 			if segmentSquared > 0 then
 				local segmentLength = math.sqrt(segmentSquared)
 				local t = math.max(0, math.min(1, ((x - ax) * dx + (z - az) * dz) / segmentSquared))
-				local offset = distanceSquared(x, z, ax + t * dx, az + t * dz)
+				local px, pz = ax + t * dx, az + t * dz
+				local offset = distanceSquared(x, z, px, pz)
 				if offset < nearest then
+					roadX, roadZ = px, pz
 					nearest, leadStation, leadSegment = offset, length + t * segmentLength, i
 					roadHeading = math.atan2(dz, dx)
 				end
@@ -72794,6 +73020,11 @@ end
 		if not leadStation or leadStation < (count - 1) * spacing or length - leadStation < 10
 			or math.cos(heading - roadHeading) < math.cos(math.rad(70)) then return nil end
 
+		if projectLead then
+			-- A saved lead just off the road may rejoin its original path, never a different road.
+			if nearest > 8 * 8 or land.getSurfaceType({ x = roadX, y = roadZ }) ~= land.SurfaceType.ROAD then return nil end
+			x, z = roadX, roadZ
+		end
 		placement[1].x, placement[1].z, placement[1].heading = x, z, heading
 		local segment = leadSegment
 		for i = 2, count do
@@ -72809,7 +73040,24 @@ end
 			local p = placement[i]
 			local fraction = (station - stations[segment - 1]) / segmentLength
 			p.x, p.z, p.heading = a.x + fraction * dx, az + fraction * dz, math.atan2(dz, dx)
-			if land.getSurfaceType({ x = p.x, y = p.z }) ~= land.SurfaceType.ROAD then return nil end
+			local probe = { x = p.x, y = p.z }
+			local terrain = land.getSurfaceType(probe)
+			if terrain ~= land.SurfaceType.ROAD then
+				if terrain ~= land.SurfaceType.LAND then return nil end
+				-- Keep the other slots fixed. Try 4 m and 8 m either way on this segment.
+				for _, shift in ipairs({ 4, -4, 8, -8 }) do
+					local candidate = fraction + shift / segmentLength
+					if candidate >= 0 and candidate <= 1 then
+						probe.x, probe.y = a.x + candidate * dx, az + candidate * dz
+						terrain = land.getSurfaceType(probe)
+						if terrain == land.SurfaceType.ROAD then
+							p.x, p.z = probe.x, probe.y
+							break
+						end
+					end
+				end
+				if terrain ~= land.SurfaceType.ROAD then return nil end
+			end
 			for j = 1, i - 1 do
 				local earlier = placement[j]
 				if distanceSquared(p.x, p.z, earlier.x, earlier.z) < 12 * 12 then return nil end
@@ -72829,7 +73077,7 @@ end
 			}, occupied)
 			if not clear then return nil end
 		end
-		return placement
+		return placement, leg
 	end
 
 	function GroupCommander:_processSurfaceRestoredSpawn(restoreData, now, bcObj)
@@ -73073,9 +73321,9 @@ end
 				bcObj:_wakeIdleMissionZones(self, idleTarget, selectedTask and selectedTask.params.route.points or { {x=px,z=pz}, targetZone._cz.point })
 			end
 			targetZone:clearWreckage()
-			local roadPlacement
+			local roadPlacement, placementLeg
 			if savedState == 'enroute' and not self._passedRoadExit and not restoreAdvanceWaiting and restoreData.farpSpawn ~= true then
-				roadPlacement = self:_buildSurfaceRoadRestorePlacement(restoreData, self._surfaceRestoreRoadLeg, tpl, px, pz, headingDeg)
+				roadPlacement, placementLeg = self:_buildSurfaceRoadRestorePlacement(restoreData, self._surfaceRestoreRoadLeg, tpl, px, pz, headingDeg)
 			end
 			local sp = SPAWN:NewFromTemplate(tpl, restoreTemplate, self.name, true)
 			if roadPlacement then
@@ -73197,7 +73445,7 @@ end
 				restored = sp:SpawnFromPointVec2(COORDINATE:NewFromVec2({ x = px, y = pz }))
 			end
 			if restored then
-				if roadPlacement then self._surfaceRestoreRoadLeg = restoreData.roadLeg end
+				if roadPlacement then self._surfaceRestoreRoadLeg = placementLeg end
 				if pvpPlayerAttack then
 					restoredGroup = Group.getByName(restored:GetName())
 					restoredController = restoredGroup and restoredGroup:isExist() and restoredGroup:getController()

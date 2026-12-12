@@ -10686,9 +10686,10 @@ for _, zoneObj in ipairs(bc:getZones()) do
 end
 
 -- Position facts live only for this synchronous check of one deployed group.
-function zoneSet:_TriggerCheck(fromstart)
+function zoneSet:_TriggerCheck(fromstart, newGroup)
   if fromstart then
-    for _, _object in pairs(self.objectset) do
+    -- Seeding a new drop must not swallow a crossing between two trigger checks.
+    for _, _object in pairs(newGroup and {newGroup} or self.objectset) do
       local obj = _object
       if obj and not obj._footholdZoneEntryComplete and obj:IsAlive() then
         local positionRead, position, coordinate = false, nil, nil
@@ -10748,6 +10749,33 @@ end
 
 zoneSet.deployedTroopTriggerInitialized = false
 
+-- Each eight contributes once. Keep the original deployment size until CTLD retires the group.
+function zoneSet:QueueTroopSurrender(zone, entry)
+  local steps = entry.surrenderSteps
+  if not steps or entry.surrenderState or zone.side ~= coalition.side.RED or not zone.active
+      or zone.isHidden or zone.suspended or zone._idleRestorePending
+      or not entry.pickupZoneName or entry.pickupZoneName == zone.zone then return end
+  local state = zone._ctldSurrender
+  if not state then
+    state = {strength = 0, pending = 0, batch = 0}
+    zone._ctldSurrender = state
+  end
+  state.strength = state.strength + steps
+  state.pending = state.pending + steps
+  entry.surrenderState = state
+  entry.surrenderBatch = state.batch
+end
+
+function zoneSet:ReleaseTroopSurrender(entry)
+  local state = entry and entry.surrenderState
+  if not state then return end
+  state.strength = state.strength - entry.surrenderSteps
+  if state.batch == entry.surrenderBatch then
+    state.pending = state.pending - entry.surrenderSteps
+  end
+  entry.surrenderState = nil
+end
+
 function zoneSet:PruneDeadDeployedTroops()
   local deadGroupNames = {}
   for groupName, troopGroup in pairs(deployedTroopsSet:GetSet()) do
@@ -10757,6 +10785,7 @@ function zoneSet:PruneDeadDeployedTroops()
   end
 
   for _, groupName in ipairs(deadGroupNames) do
+    self:ReleaseTroopSurrender(zoneCaptureInfo[groupName])
     deployedTroops[groupName] = nil
     deployedTroopsSet:RemoveGroupsByName(groupName)
     zoneCaptureInfo[groupName] = nil
@@ -10765,7 +10794,7 @@ function zoneSet:PruneDeadDeployedTroops()
   return next(deployedTroopsSet:GetSet()) ~= nil
 end
 
-function zoneSet:StartDeployedTroopTrigger()
+function zoneSet:StartDeployedTroopTrigger(newGroup)
   if not self.deployedTroopTriggerInitialized then
     self:Trigger(deployedTroopsSet)
     self.deployedTroopTriggerInitialized = true
@@ -10774,7 +10803,7 @@ function zoneSet:StartDeployedTroopTrigger()
     self:_TriggerCheck(true)
     self:__TriggerRunCheck(self.Checktime)
   else
-    self:_TriggerCheck(true)
+    self:_TriggerCheck(true, newGroup)
   end
 end
 
@@ -10963,7 +10992,7 @@ function Foothold_ctld:OnAfterTroopsDeployed(From, Event, To, Group, Unit, Troop
         troopGroup._footholdZoneEntryComplete = nil
         deployedTroops[troopGroupName] = troopGroup
         deployedTroopsSet:AddGroup(troopGroup)
-        zoneSet:StartDeployedTroopTrigger()
+        zoneSet:StartDeployedTroopTrigger(troopGroup)
 
         if not restored then
             if Group and Group:IsAlive() then
@@ -10976,6 +11005,7 @@ function Foothold_ctld:OnAfterTroopsDeployed(From, Event, To, Group, Unit, Troop
         local cargoName, stock = "unknown", 0
         local cargoType = nil
         local canCaptureZone = false
+        local surrenderSteps
 
         if restored then
             cargoName = knownLoadedGroup.CargoName
@@ -10993,6 +11023,10 @@ function Foothold_ctld:OnAfterTroopsDeployed(From, Event, To, Group, Unit, Troop
                     stock = cargoData:GetStock()
                     cargoType = cargoData.CargoType
                     canCaptureZone = Demolition.CanCapture(cargoName, cargoTypeCanCaptureZone(cargoType))
+                    if ownerSide == coalition.side.BLUE and canCaptureZone and isCtldBuildRewardPlayer(careerPlayerName)
+                        and (cargoName == "Squad 8" or cargoName == "Platoon 16" or cargoName == "Platoon 32") then
+                        surrenderSteps = cargoData:GetCratesNeeded() / 8
+                    end
                     break
                 end
             end
@@ -11203,8 +11237,10 @@ function Foothold_ctld:OnAfterTroopsDeployed(From, Event, To, Group, Unit, Troop
                     return
                 end
                 if currentZone.side == 3 - ownerSide then
-                    zoneCaptureInfo[troopGroupName] = { troopGroup = troopGroup, zoneName = zoneName, deployer = Group, cargoName = cargoName, cargoType = cargoType, ownerSide = pvpEnabled and ownerSide or nil, canCaptureZone = canCaptureZone, pickupZoneName = pickupZoneName, careerPlayerName = careerPlayerName, careerAircraftId = careerAircraftId }
+                    local entry = { troopGroup = troopGroup, zoneName = zoneName, deployer = Group, cargoName = cargoName, cargoType = cargoType, ownerSide = pvpEnabled and ownerSide or nil, canCaptureZone = canCaptureZone, pickupZoneName = pickupZoneName, careerPlayerName = careerPlayerName, careerAircraftId = careerAircraftId, surrenderSteps = surrenderSteps }
+                    zoneCaptureInfo[troopGroupName] = entry
                     troopGroup._footholdZoneEntryComplete = canCaptureZone
+                    if surrenderSteps then zoneSet:QueueTroopSurrender(currentZone, entry) end
                     recordAcceptedCareerDrop()
                     return
                 end
@@ -11217,7 +11253,7 @@ function Foothold_ctld:OnAfterTroopsDeployed(From, Event, To, Group, Unit, Troop
                 end
             end
         else
-            zoneCaptureInfo[troopGroupName] = { troopGroup = troopGroup, zoneName = nil, deployer = Group, cargoName = cargoName, cargoType = cargoType, ownerSide = pvpEnabled and ownerSide or nil, canCaptureZone = canCaptureZone, pickupZoneName = pickupZoneName, careerPlayerName = careerPlayerName, careerAircraftId = careerAircraftId }
+            zoneCaptureInfo[troopGroupName] = { troopGroup = troopGroup, zoneName = nil, deployer = Group, cargoName = cargoName, cargoType = cargoType, ownerSide = pvpEnabled and ownerSide or nil, canCaptureZone = canCaptureZone, pickupZoneName = pickupZoneName, careerPlayerName = careerPlayerName, careerAircraftId = careerAircraftId, surrenderSteps = surrenderSteps }
             recordAcceptedCareerDrop()
         end
     end
@@ -11314,6 +11350,8 @@ function zoneSet:OnAfterEnteredZone(From, Event, To, EnteredGroup, Zone)
             troopGroup._footholdZoneEntryComplete = true
             if currentZone.side == ownerSide or currentZone.side == 0 then
                 timer.scheduleFunction(function() CaptureZoneIfNeutral() end, {}, timer.getTime() + 10)
+            else
+                self:QueueTroopSurrender(currentZone, zoneCaptureInfo[troopGroupName])
             end
         end
     end
@@ -11397,6 +11435,7 @@ local function processQueuedCaptures()
     local landedThisRun= {}
 
     local function cleanupDeployment(name)
+        zoneSet:ReleaseTroopSurrender(zoneCaptureInfo[name])
         deployedTroops[name] = nil
         deployedTroopsSet:RemoveGroupsByName(name)
         zoneCaptureInfo[name] = nil

@@ -2737,10 +2737,10 @@ function EscortOrbit(group)
     local groupName = group:GetName()
     local escortGroup = escortGroups[groupName]
     if escortGroup then
-        escortPendingJoin[groupName] = nil
+        local clientCoord = group:GetPointVec2()
+        if not clientCoord then return end
         local state = spawnedGroups[groupName]
         local orbitGeneration = ((state and state.escortOrbitGeneration) or 0) + 1
-        local clientCoord = group:GetPointVec2()
         local orbitTask, needsTransit = BuildEscortOrbitCommandTask(
             escortGroup,
             clientCoord,
@@ -2750,6 +2750,8 @@ function EscortOrbit(group)
             groupName,
             orbitGeneration
         )
+        if not orbitTask then return end
+        escortPendingJoin[groupName] = nil
         if SetEscortNativeTask(escortGroup, orbitTask) then
             if state then
                 state.escortOrbitGeneration = orbitGeneration
@@ -2798,9 +2800,11 @@ function RaceTrackOnNose(group)
     local T = getMooseGroupTranslator(group)
     local escortGroup = escortGroups[group:GetName()]
     if escortGroup then
-        escortPendingJoin[group:GetName()] = nil
         local clientCoord = group:GetPointVec3()
+        if not clientCoord then return end
         local clientHeading = group:GetHeading()
+        if not clientHeading then return end
+        escortPendingJoin[group:GetName()] = nil
         local racetrackTask = BuildEscortOrbitTask(clientCoord, 25000, 370, clientHeading, 20)
         if SetEscortNativeTask(escortGroup, racetrackTask, 2) then
             local state = spawnedGroups[group:GetName()]
@@ -2817,9 +2821,11 @@ function RaceTrackLeftToRight(group)
     local T = getMooseGroupTranslator(group)
     local escortGroup = escortGroups[group:GetName()]
     if escortGroup then
-        escortPendingJoin[group:GetName()] = nil
         local clientCoord = group:GetPointVec3()
+        if not clientCoord then return end
         local clientHeading = group:GetHeading()
+        if not clientHeading then return end
+        escortPendingJoin[group:GetName()] = nil
         local headingLeftToRight = (clientHeading + 90) % 360
         local racetrackTask = BuildEscortOrbitTask(clientCoord, 25000, 370, headingLeftToRight, 20)
         if SetEscortNativeTask(escortGroup, racetrackTask, 2) then
@@ -2837,9 +2843,11 @@ function RaceTrackRightToLeft(group)
     local T = getMooseGroupTranslator(group)
     local escortGroup = escortGroups[group:GetName()]
     if escortGroup then
-        escortPendingJoin[group:GetName()] = nil
         local clientCoord = group:GetPointVec3()
+        if not clientCoord then return end
         local clientHeading = group:GetHeading()
+        if not clientHeading then return end
+        escortPendingJoin[group:GetName()] = nil
         local headingRightToLeft = (clientHeading - 90) % 360
         local racetrackTask = BuildEscortOrbitTask(clientCoord, 25000, 370, headingRightToLeft, 20)
         if SetEscortNativeTask(escortGroup, racetrackTask, 2) then
@@ -2874,6 +2882,7 @@ function EscortRejoin(group)
             end
         else
             local clientCoord = group:GetPointVec2()
+            if not clientCoord then return end
             local state = spawnedGroups[groupName]
             if SetEscortNativeTask(escortGroup, BuildEscortOrbitTask(clientCoord, 10000, 350), 2, state) then
                 if state then
