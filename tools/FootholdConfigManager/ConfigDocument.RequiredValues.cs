@@ -17,7 +17,7 @@ internal sealed class RequiredValueResolution
     internal List<string> Errors { get; } = new();
     public IReadOnlyList<RequiredValueReason> ReasonsFor(string value) => Values.TryGetValue(value, out var reasons) ? reasons : Array.Empty<RequiredValueReason>();
     public bool IsRequired(string value) => Values.ContainsKey(value);
-    public string RemovalMessage(string value) => value + " is used by AI. Disable its requiring options first.";
+    public string RemovalMessage(string value) => ManagerLocalization.Lookup("Ui.RequiredAircraft.BlockedRemoval", value);
 }
 internal sealed partial class RequiredValueSources
 {
@@ -176,20 +176,26 @@ internal sealed partial class ConfigDocument
     }
 
     internal bool RequiredValuesDependOn(ConfigStringListTable table, ConfigEntry changed, Func<ConfigEntry, bool>? presentationDepends = null, Func<RequiredValueSources>? getSources = null)
+        => RequiredValuesDependOn(table,
+            key => key == changed.DisplayKey || key == changed.Key,
+            key => key == changed.ParentKey, presentationDepends, getSources);
+
+    internal bool RequiredValuesDependOn(ConfigStringListTable table, Func<string, bool> matchesSource,
+        Func<string, bool> matchesParent, Func<ConfigEntry, bool>? presentationDepends, Func<RequiredValueSources>? getSources)
     {
         if (table.RequiredValueRules.Count == 0) return false;
         RequiredValueSources? sources = null;
         RequiredValueSources Sources() => getSources?.Invoke() ?? (sources ??= new RequiredValueSources(Entries));
         bool Depends(RequiredValueRule r) => r.ParsedConditions.Any(c =>
-            c.SourceKey == changed.DisplayKey || c.SourceKey == changed.Key ||
-            c.Index is not null && !c.Invalid && (c.BaseKey == changed.DisplayKey || c.BaseKey == changed.Key) && Sources().Find(c.SourceKey) is null) ||
-            r.Source == changed.DisplayKey || r.Source == changed.Key;
+            matchesSource(c.SourceKey) ||
+            c.Index is not null && !c.Invalid && matchesSource(c.BaseKey) && Sources().Find(c.SourceKey) is null) ||
+            r.Source is not null && matchesSource(r.Source);
         var seenSets = new HashSet<string>(StringComparer.Ordinal);
         bool RulesDepend(IReadOnlyList<RequiredValueRule> rules)
         {
             foreach (var rule in rules)
             {
-                if (rule.Each is not null && (rule.Each == changed.ParentKey || rule.Each == changed.DisplayKey || rule.Each == changed.Key)) return true;
+                if (rule.Each is not null && (matchesParent(rule.Each) || matchesSource(rule.Each))) return true;
                 if (Depends(rule)) return true;
                 if (rule.Source is not null && presentationDepends is not null && Sources().Find(rule.Source) is { } linkedSource && presentationDepends(linkedSource)) return true;
                 foreach (var key in rule.SetKeys)
@@ -197,7 +203,7 @@ internal sealed partial class ConfigDocument
                 if (rule.From is null) continue;
                 foreach (var key in rule.SourceKeys)
                 {
-                    if (key == changed.DisplayKey || key == changed.Key || key == changed.ParentKey) return true;
+                    if (matchesSource(key) || matchesParent(key)) return true;
                     if (Entries.Any(e => (e.ParentKey == key || e.DisplayKey == key || e.Key == key) && (e.RequiredValueRules.Any(Depends) || e.RequiredValueRules.Count > 0 && presentationDepends?.Invoke(e) == true))) return true;
                 }
             }

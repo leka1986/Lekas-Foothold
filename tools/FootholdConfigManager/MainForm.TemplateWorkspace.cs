@@ -5,6 +5,12 @@ namespace FootholdConfigManager;
 
 internal sealed partial class MainForm
 {
+    private static void CenterEditorHeaderControl(Control control)
+    {
+        control.Anchor = AnchorStyles.Left;
+        control.Margin = new Padding(control.Margin.Left, 0, control.Margin.Right, 0);
+    }
+
     private void ConfigureTableHeaderSizing(TableLayoutPanel group, FlowLayoutPanel header, Font? headingFont = null)
     {
         if (group.RowStyles.Count == 0) group.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -13,7 +19,7 @@ internal sealed partial class MainForm
         header.AutoSize = false;
         header.WrapContents = true;
         var heading = header.Controls.OfType<Label>().First();
-        heading.Font = headingFont ?? GetConfigValueFont(2.85f, FontStyle.Bold);
+        heading.Font = headingFont ?? ConfigSectionHeadingFont;
         void SizeHeaderRow()
         {
             if (!ReferenceEquals(header.Parent, group)) return;
@@ -42,6 +48,7 @@ internal sealed partial class MainForm
         header.SizeChanged += (_, _) => SizeHeading();
         void WireHeaderChild(Control child)
         {
+            CenterEditorHeaderControl(child);
             child.SizeChanged += (_, _) => SizeHeaderRow();
             child.VisibleChanged += (_, _) => SizeHeaderRow();
         }

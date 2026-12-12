@@ -10,15 +10,20 @@ internal sealed class LoadingScreenController : IDisposable
     private int _modalDepth;
 
     internal LoadingScreenController(int pictureIndex)
+        : this(pictureIndex, null)
     {
-        Presentation = new LoadingScreenForm(pictureIndex);
+    }
+
+    internal LoadingScreenController(int pictureIndex, RuntimeSettings? settings)
+    {
+        Presentation = new LoadingScreenForm(pictureIndex, settings);
         Presentation.CancelRequested += (_, _) => _activeCancellation?.Cancel();
     }
 
     internal async Task RunAsync(Form? owner, string stage,
         Func<IProgress<LoadingProgress>, CancellationToken, Task> work, CancellationToken cancellationToken)
     {
-        if (_activeCancellation is not null) throw new InvalidOperationException("Loading work is already active.");
+        if (_activeCancellation is not null) throw new InvalidOperationException(ManagerLocalization.Translate("Loading work is already active."));
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _activeCancellation = cancellation;
         _owner = owner;

@@ -124,7 +124,7 @@ internal sealed class PendingNewItemStore
         {
             return new PendingNewItemStore
             {
-                LoadWarning = "Pending NEW marker storage could not be read: " + ex.Message
+                LoadWarning = ex.Message
             };
         }
     }

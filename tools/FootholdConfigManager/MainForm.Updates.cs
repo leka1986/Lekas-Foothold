@@ -4,11 +4,13 @@ namespace FootholdConfigManager;
 
 internal sealed partial class MainForm
 {
+    private const string DownloadsAndUpdatesCaption = "Downloads & Updates";
     private Button? _updatesButton;
     private Panel? _updatesPanel;
     private TableLayoutPanel? _updatesContent;
     private Font? _updatesHeadingFont, _updatesSectionFont;
-    private Label? _updatesHeading, _updatesManagerTitle, _updatesManagerDetail, _updatesFootholdTitle, _updatesFootholdDetail, _updatesStatus;
+    private Label? _updatesManagerDetail, _updatesFootholdTitle, _updatesFootholdDetail, _updatesStatus;
+    private readonly ManagerLanguageBindings _missionLanguage = new();
     private Button? _updatesManagerAction, _updatesSkip, _updatesReleaseAction, _updatesDismiss, _updatesCheck;
     private CheckBox? _updatesAutomatic;
     private Button? _updatesDownloadAction;
@@ -33,7 +35,7 @@ internal sealed partial class MainForm
                 current ? _document!.MissionReleaseTag : null);
         }).ToArray();
     }
-    private void ReconcileMissionConfigHeaderInputs()
+    private void ReconcileMissionConfigHeaderInputs(bool refreshPresentation = true)
     {
         var inputs = CaptureMissionConfigHeaderInputs();
         if (_missionConfigHeaderInputs.SequenceEqual(inputs)) return;
@@ -44,7 +46,7 @@ internal sealed partial class MainForm
             input.Id == fact.Id && PathsEqual(input.ConfigPath,fact.ConfigPath)
             && previous.Any(old => old.Id == input.Id && PathsEqual(old.ConfigPath,input.ConfigPath)
                 && old.IsCurrent == input.IsCurrent && old.CurrentReleaseTag == input.CurrentReleaseTag))).ToArray();
-        RefreshUpdatesPresentation();
+        if (refreshPresentation) RefreshUpdatesPresentation();
     }
     private void InvalidateMissionConfigHeaders(IEnumerable<string> paths)
     {
@@ -54,10 +56,10 @@ internal sealed partial class MainForm
     }
     private static string MissionFilesScanStatus(string groupId, MissionFilesPreparation? preparation)
     {
-        if (preparation is null) return "Missions not scanned";
+        if (preparation is null) return ManagerLocalization.Translate("Missions not scanned");
         var rows = preparation.Rows.Where(row => row.GroupId == groupId).ToArray();
-        var status = "Last scan: " + rows.Length + " MIZs, "
-            + rows.Count(row => row.State == FileUpdateInspectionState.Compatible) + " compatible";
+        var status = ManagerLocalization.Translate("Last scan: {0} MIZs, {1} compatible",
+            rows.Length, rows.Count(row => row.State == FileUpdateInspectionState.Compatible));
         var group = preparation.Groups.FirstOrDefault(group => group.Id == groupId);
         if (group is not null && group.Status != "No MIZ files" && !group.Status.EndsWith(" MIZ files", StringComparison.Ordinal))
             status += " · " + group.Status;
@@ -147,6 +149,7 @@ internal sealed partial class MainForm
             (result.ImportedFootholdVersion is not { } incoming || incoming < imported))
             result = result with { State = result.State with { HighestImportedFootholdTag = _updatesResult.State.HighestImportedFootholdTag }, PersistenceError = _updatesResult.PersistenceError };
         _updatesResult = result;
+        if (_updateChecker?.CachedWeaponCatalog is { } catalog) RefreshWarehouseWeaponCatalog(catalog);
         RefreshUpdatesPresentation();
     }
 
@@ -179,16 +182,14 @@ internal sealed partial class MainForm
             LeaveUpdatesPanel();
             return;
         }
-        if (_weatherWindow is { Visible: true })
-        {
-            _weatherWindow.LeaveWeather();
-            if (_weatherWindow.Visible) return;
-        }
+        var weather = _weatherWindow is { Visible: true } visibleWeather ? visibleWeather : null;
+        if (weather is not null && !weather.SaveBeforeLeaving()) return;
         if (_updatesPanel is null) BuildUpdatesPanel();
-        ReconcileMissionConfigHeaderInputs();
+        ReconcileMissionConfigHeaderInputs(refreshPresentation: false);
         PrepareUpdatesReveal();
         _updatesPanel!.Visible = true;
         _updatesPanel.BringToFront();
+        if (weather is not null) ShowConfigWorkspace(presentImmediately: false);
         _updatesPanel.SelectNextControl(null, true, true, true, true);
         await BeginUpdateChecksAsync();
         if (IsDisposed || Disposing || _updatesPanel is not { Visible: true } || _updatesContent is not { Visible: true }
@@ -229,20 +230,19 @@ internal sealed partial class MainForm
         _updatesContent.Dock = DockStyle.None;
         _updatesContent.VisibleChanged += (_, _) => { if (_updatesContent.Visible) LayoutUpdatesPanel(); };
         _updatesPanel.Controls.Add(_updatesContent);
-        _updatesHeading = EnumerateChildControls<Label>(_updatesContent).First(label => label.Text == "Updates");
-        _updatesManagerTitle = EnumerateChildControls<Label>(_updatesContent).First(label => label.Text == "Foothold Config Manager");
         _updatesManagerDetail = _missionFilesManagerText;
         _updatesFootholdTitle = _missionFilesReleaseTitle;
         _updatesFootholdDetail = _missionFilesReleaseDetail;
-        _updatesManagerAction = MissionFilesButton("FilesUpdatesManagerAction", AppMode.IsExportedUserBuild ? "Update Manager" : "View download", () => _ = UpdateManagerFromNoticeAsync());
+        _updatesManagerAction = MissionFilesButton("FilesUpdatesManagerAction", AppMode.IsExportedUserBuild
+            ? ManagerLocalization.Translate("Update Manager") : ManagerLocalization.Translate("View download"), () => _ = UpdateManagerFromNoticeAsync());
         ((PreviewButton)_updatesManagerAction).AccentOutline = true;
-        _updatesSkip = MissionFilesButton("FilesUpdatesSkip", "Skip this version", () =>
+        _updatesSkip = LocalizedMissionFilesButton("FilesUpdatesSkip", "Skip this version", () =>
         {
             if (_updatesResult?.Manager.Data is { } displayed)
                 _ = RunUpdateActionAsync((checker, token) => checker.SkipManagerAsync(displayed.Version, token));
         });
         _missionFilesManagerActions!.Controls.AddRange([_updatesManagerAction, _updatesSkip]);
-        _updatesDismiss = MissionFilesButton("FilesUpdatesDismiss", "Dismiss this release", () =>
+        _updatesDismiss = LocalizedMissionFilesButton("FilesUpdatesDismiss", "Dismiss this release", () =>
         {
             if (_updatesResult?.Foothold.Data is { } displayed)
                 _ = RunUpdateActionAsync((checker, token) => checker.AcknowledgeFootholdAsync(displayed.Id, displayed.Tag, token));
@@ -265,7 +265,7 @@ internal sealed partial class MainForm
         LayoutUpdatesPanel();
     }
 
-    private void LayoutUpdatesPanel()
+    private void LayoutUpdatesPanel(bool sizeView = true)
     {
         if (_updatesPanel is null || _updatesContent is null) return;
         var oldHeading = _updatesHeadingFont;
@@ -282,10 +282,13 @@ internal sealed partial class MainForm
         // Reserve the scrollbar gutter, so expanding sources cannot change the page width.
         _updatesContent.Width = Math.Max(1, _updatesPanel.Width - SystemInformation.VerticalScrollBarWidth);
         _updatesContent.Padding = new Padding(Zoomed(24));
-        var width = Math.Max(1, _updatesContent.Width - _updatesContent.Padding.Horizontal - Zoomed(18));
-        foreach (var label in EnumerateChildControls<Label>(_updatesContent)) label.MaximumSize = new Size(width, 0);
+        var contentWidth = _updatesContent.Width - _updatesContent.Padding.Horizontal;
+        var width = Math.Max(1, contentWidth - Zoomed(18));
+        foreach (var label in EnumerateChildControls<Label>(_updatesContent))
+            if (!_missionFilesUpdateOptions!.Contains(label)) label.MaximumSize = new Size(width, 0);
         foreach (var action in _updatesContent.Controls.OfType<FlowLayoutPanel>()) action.MaximumSize = new Size(width, 0);
-        SizeMissionFilesUpdatesView();
+        SizeMissionUpdateOptions(contentWidth);
+        if (sizeView) SizeMissionFilesUpdatesView();
     }
 
     private void RefreshUpdatesButtonPresentation(UpdateCheckResult? result)
@@ -297,20 +300,80 @@ internal sealed partial class MainForm
         var missionNotice = result?.FootholdUpdateAvailable == true || compatibleMissionNotice;
         if (_updatesDismiss is { } dismiss) dismiss.Visible = missionNotice;
         var hasNotice = managerNotice || missionNotice;
-        var caption = managerNotice && missionNotice ? "New updates available"
-            : managerNotice ? "Manager update available" : compatibleMissionNotice ? "Mission update available" : missionNotice ? "New mission release" : "Updates";
+        var caption = managerNotice && missionNotice ? ManagerLocalization.Translate("New updates available")
+            : managerNotice ? ManagerLocalization.Translate("Manager update available")
+            : compatibleMissionNotice ? ManagerLocalization.Translate("Mission update available")
+            : missionNotice ? ManagerLocalization.Translate("New mission release")
+            : ManagerLocalization.Translate("Downloads & Updates");
         if (_updatesButton is PreviewButton updateButton)
         {
-            var changed = updateButton.Text != caption || updateButton.HasUpdateNotice != hasNotice;
+            var badgeCaption = ManagerLocalization.Translate("NEW");
+            var changed = updateButton.Text != caption || updateButton.HasUpdateNotice != hasNotice
+                || updateButton.UpdateBadgeCaption != badgeCaption;
             updateButton.HasUpdateNotice = hasNotice;
+            updateButton.UpdateBadgeCaption = badgeCaption;
             updateButton.Text = caption;
             updateButton.AccessibleName = caption;
             if (changed)
             {
+                SizeTopToolbarButton(updateButton, 60, updateButton.Height);
                 LayoutPreviewHeader();
                 updateButton.Update(); // Flush the invalidation raised by the text/notice change without waiting for hover.
             }
         }
+    }
+
+    private T BindMissionText<T>(T control, string english) where T : Control
+    {
+        if (english.Length != 0) _missionLanguage.Bind(text => control.Text = text, english);
+        return control;
+    }
+
+    private void RefreshDownloadsAndUpdatesLanguage()
+    {
+        _missionLanguage.Refresh();
+        _missionFilesUpdatesAppearance = null;
+        _missionFilesUpdatesRowMeasurements = null;
+        _missionMapProgressContext = null;
+        _missionDownloadAppearance = null;
+        _missionFilesAppearance = null;
+        foreach (var item in _missionFilesUpdateInstanceRows.Values)
+            if (item.Row.ColumnCount > 2 && item.Row.GetControlFromPosition(2, 0) is Button remove)
+                remove.Text = ManagerLocalization.Translate("Remove");
+        RefreshUpdatesPresentation();
+        if (_missionDownloadsPanel is not null)
+        {
+            RefreshMissionDownloadCollisionChoices();
+            if (_missionDownloadRelease is { } release)
+                _missionDownloadSubtitle!.Text = ManagerLocalization.Translate("Full mission download • Foothold {0}", release.Tag.TrimStart('v', 'V'));
+            foreach (var check in _missionAssetChecks.Values.OfType<MissionMapCheckBox>())
+                check.Eras = MissionAssetCaption((MissionReleaseAsset)check.Tag!).Eras;
+            foreach (var choice in _missionProfileChoices)
+            {
+                choice.Parent!.Controls.OfType<Label>().Single().Text = choice.SelectedItem is WeatherNamedProfile profile
+                    ? MissionProfileSummary(profile) : ManagerLocalization.Translate("Choose a saved profile.");
+                choice.Parent.Controls.OfType<Button>().Single().AccessibleName = ManagerLocalization.Translate("Remove profile");
+            }
+            RefreshMissionWarehouseLanguage();
+            _missionZipToggle!.Text = _missionZipNames!.Visible ? ManagerLocalization.Translate("▾ Hide release ZIP filenames")
+                : ManagerLocalization.Translate("▸ Show release ZIP filenames");
+            _missionDownloadResultsToggle!.Text = _missionDownloadResultDetails!.Visible ? ManagerLocalization.Translate("Hide installed files")
+                : ManagerLocalization.Translate("Show installed files");
+            RefreshCustomMissionOutputControls(retainResultSummary: true);
+            if (_missionDownloadsPanel.Visible) LayoutMissionDownloads();
+        }
+        if (_missionFilesPanel is not null)
+        {
+            if (_missionDownloadsPanel is null) RefreshCustomMissionOutputControls(retainResultSummary: true);
+            if (_missionFilesPreparedRelease is { } release) PresentMissionFilesRelease(release.Tag.TrimStart('v', 'V'));
+            _missionFilesDetailsToggle!.Text = _missionFilesDetails!.Visible
+                ? ManagerLocalization.Translate("Hide details") : ManagerLocalization.Translate("Show details");
+            foreach (var (path, row) in _missionFileRows)
+                row.Status.Text = MissionFilesRowStatus(_missionFilesState.Candidates[path]);
+            RefreshMissionFilesSelection();
+            if (_missionFilesPanel.Visible) LayoutMissionFiles(force: true);
+        }
+        if (_managerUpdateNotice is { IsDisposed: false } notice) LayoutManagerUpdateNotice(notice);
     }
 
     private void RefreshUpdatesPresentation()
@@ -325,19 +388,24 @@ internal sealed partial class MainForm
             || !_updatesPreparingReveal && (!_updatesPanel.Visible || !_updatesContent.Visible)) return;
         UpdateMissionFilesUpdatesLayout(() => {
         PresentMissionScanPreferences();
+        var release = result?.Foothold.Data;
+        RefreshManualDownloadPresentation(result?.Manual.Data);
         if (result is null)
         {
             _missionFilesUpdatesDetails!.Visible = true;
+            _missionFilesUpdateOptions!.Visible = false;
             _missionFilesPreservationCallout!.Visible = false;
             _missionFilesUpdatesCheckMissions!.Enabled = _missionFilesUpdatesOpen!.Enabled = false;
             _missionFilesUpdatesAddFolder!.Enabled = _missionFilesUpdatesAddMiz!.Enabled = _missionFilesUpdatesAutoScan!.Enabled;
-            _updatesStatus!.Text = _updatesError ?? (_updatesBusy ? "Checking GitHub…" : "Loading saved update information…");
+            _updatesStatus!.Text = _updatesError ?? (_updatesBusy ? ManagerLocalization.Translate("Checking GitHub…")
+                : ManagerLocalization.Translate("Loading saved update information…"));
             _updatesManagerAction!.Visible = _updatesSkip!.Visible = _updatesReleaseAction!.Visible = false;
             _missionFilesDownloadsSection!.Visible = false;
             _updatesDownloadAction!.Visible = false;
             _updatesAutomatic!.Enabled = false;
-            PresentMissionFilesUpdates(new(false,"Update information has not been checked yet.","Foothold mission releases",false,[]));
-            LayoutUpdatesPanel();
+            PresentMissionFilesUpdates(new(false, ManagerLocalization.Translate("Update information has not been checked yet."),
+                ManagerLocalization.Translate("Foothold mission releases"), false, []));
+            LayoutUpdatesPanel(sizeView: false);
             return;
         }
         _updatesAutomatic!.Enabled = true;
@@ -345,35 +413,55 @@ internal sealed partial class MainForm
         try
         {
             var manager = result.Manager.Data;
-            _updatesManagerTitle!.Text = "Foothold Config Manager";
-            _updatesManagerDetail!.Text = FeedDetail(result.Manager, manager is null ? "No published Manager version was found." : "Running " + ManagerBuildInfo.VersionText + " · GitHub " + manager.Version.ToString(manager.Version.Revision == 0 ? 3 : 4));
-            _updatesManagerAction!.Text = AppMode.IsExportedUserBuild ? "Update Manager" : "View download";
+            var managerVersion = manager?.Version.ToString(manager.Version.Revision == 0 ? 3 : 4);
+            _updatesManagerDetail!.Text = FeedDetail(result.Manager, manager is null
+                ? ManagerLocalization.Translate("No published Manager version was found.")
+                : ManagerLocalization.Translate("Running {0} · GitHub {1}", ManagerBuildInfo.VersionText, managerVersion));
+            _updatesManagerAction!.Text = AppMode.IsExportedUserBuild ? ManagerLocalization.Translate("Update Manager") : ManagerLocalization.Translate("View download");
             _updatesManagerAction.Visible = result.ManagerUpdateDownloadAvailable;
             _updatesSkip!.Visible = result.ManagerUpdateAvailable;
             _updatesManagerAction.Enabled = !_updatesInstalling && !_missionDownloadBusy;
             _updatesSkip.Enabled = !_updatesInstalling;
-            var release = result.Foothold.Data;
-            _updatesFootholdTitle!.Text = release is null ? "Foothold mission releases" : release.Title + (result.FootholdUpdateAvailable ? " is available" : "");
-            _updatesFootholdDetail!.Text = FeedDetail(result.Foothold, release is null ? "No release information is available." : result.FootholdUpdateAvailable ? "View the release notes and download the maps you use." : result.ImportedFootholdVersion is null && !result.FootholdReleaseAcknowledged ? "No mission version has been recorded yet. You can view the latest release here." : result.FootholdReleaseImported ? "This release has already been imported. All map downloads remain available on GitHub." : "You have already seen this release. All map downloads remain available on GitHub.");
-            if (result.FilesEnvelope.Error is { } filesError) _updatesFootholdDetail.Text += " Files-only update check: " + filesError;
+            _updatesFootholdTitle!.Text = release is null ? ManagerLocalization.Translate("Foothold mission releases")
+                : result.FootholdUpdateAvailable ? ManagerLocalization.Translate("{0} is available", release.Title) : release.Title;
+            _updatesFootholdDetail!.Text = FeedDetail(result.Foothold, release is null ? ManagerLocalization.Translate("No release information is available.")
+                : result.FootholdUpdateAvailable ? ManagerLocalization.Translate("View the release notes and download the maps you use.")
+                : result.ImportedFootholdVersion is null && !result.FootholdReleaseAcknowledged ? ManagerLocalization.Translate("No mission version has been recorded yet. You can view the latest release here.")
+                : result.FootholdReleaseImported ? ManagerLocalization.Translate("This release has already been imported. All map downloads remain available on GitHub.")
+                : ManagerLocalization.Translate("You have already seen this release. All map downloads remain available on GitHub."));
+            if (result.FilesEnvelope.Error is { } filesError)
+                _updatesFootholdDetail.Text = ManagerLocalization.Translate("{0} Files-only update check: {1}", _updatesFootholdDetail.Text, filesError);
             else if (release?.FilesEnvelopeAsset is not null && result.FilesEnvelope.Status != UpdateFeedStatus.Fresh)
-                _updatesFootholdDetail.Text += " Files-only: " + FeedDetail(result.FilesEnvelope,"Ready to check mission files.");
+                _updatesFootholdDetail.Text = ManagerLocalization.Translate("{0} Files-only: {1}", _updatesFootholdDetail.Text,
+                    FeedDetail(result.FilesEnvelope, ManagerLocalization.Translate("Ready to check mission files.")));
             _updatesDownloadAction!.Visible = release is not null;
             _missionFilesDownloadsSection!.Visible = release is not null;
             _updatesDownloadAction.Enabled = release is { AssetMetadataLoaded: true, Assets.Count: > 0 } && !_missionDownloadBusy && !_updatesInstalling;
-            _updatesDownloadAction.Text = release?.AssetMetadataLoaded == false ? "Check again to load maps" : "Download missions";
+            var downloadCaption = release?.AssetMetadataLoaded == false
+                ? ManagerLocalization.Translate("Check again to load maps") : ManagerLocalization.Translate("Download missions");
+            if (_updatesDownloadAction.Text != downloadCaption)
+            {
+                _updatesDownloadAction.Text = downloadCaption;
+                _missionFilesUpdatesAppearance = null;
+            }
             _updatesReleaseAction!.Visible = release is not null;
             _updatesAutomatic!.Checked = result.AutomaticChecksEnabled;
             _updatesCheck!.Enabled = !_updatesBusy && !_updatesInstalling;
-            _updatesStatus!.Text = _updatesInstalling ? "Preparing the Manager update…" : _updatesBusy ? "Checking GitHub…" : _updatesError ?? result.PersistenceError ?? (result.AutomaticChecksEnabled ? "Checks GitHub for Manager and mission releases on startup. Check again refreshes both." : "Startup release checks are off. Check again checks Manager and mission releases.");
-            var managerText = _updatesBusy ? "Checking GitHub…" : result.Manager.Status == UpdateFeedStatus.Fresh && manager is not null && result.ManagerUpdateDownloadAvailable
-                ? "Manager " + manager.Version.ToString(manager.Version.Revision == 0 ? 3 : 4) + (result.ManagerUpdateAvailable ? " is available" : " · reminder skipped")
-                : _updatesManagerDetail.Text;
+            _updatesStatus!.Text = _updatesInstalling ? ManagerLocalization.Translate("Preparing the Manager update…")
+                : _updatesBusy ? ManagerLocalization.Translate("Checking GitHub…")
+                : _updatesError ?? result.PersistenceError ?? (result.AutomaticChecksEnabled
+                    ? ManagerLocalization.Translate("Checks GitHub for Manager and mission releases on startup. Check again refreshes both.")
+                    : ManagerLocalization.Translate("Startup release checks are off. Check again checks Manager and mission releases."));
+            var managerText = _updatesBusy ? ManagerLocalization.Translate("Checking GitHub…")
+                : result.Manager.Status == UpdateFeedStatus.Fresh && manager is not null && result.ManagerUpdateDownloadAvailable
+                    ? result.ManagerUpdateAvailable ? ManagerLocalization.Translate("Manager {0} is available", managerVersion)
+                        : ManagerLocalization.Translate("Manager {0} · reminder skipped", managerVersion)
+                    : _updatesManagerDetail.Text;
             RefreshMissionScanPresentation(result, !_updatesBusy && result.ManagerVerifiedCurrent, managerText);
 
         }
         finally { _updatesRendering = false; }
-        LayoutUpdatesPanel();
+        LayoutUpdatesPanel(sizeView: false);
         });
     }
 
@@ -394,17 +482,22 @@ internal sealed partial class MainForm
             sourceRows.Add((id, folder, MissionFilesScanStatus(scannedId, preparation)));
         }
         foreach (var path in externalPaths)
-            sourceRows.Add(("source-file:" + path.ToUpperInvariant(), path, preparation is null ? "Missions not scanned"
-                : preparation.Rows.FirstOrDefault(row => PathsEqual(row.Path, path)) is { } row ? row.State.ToString() : "Not found in last scan"));
+            sourceRows.Add(("source-file:" + path.ToUpperInvariant(), path, preparation is null ? ManagerLocalization.Translate("Missions not scanned")
+                : preparation.Rows.FirstOrDefault(row => PathsEqual(row.Path, path)) is { } row ? MissionFilesStateCaption(row.State)
+                : ManagerLocalization.Translate("Not found in last scan")));
         _missionFilesUpdatesDetails!.Visible = true;
         _missionFilesUpdatesScanStatus!.Text = preparation is null
-            ? roots.Length == 0 && externalPaths.Length == 0 ? "No mission folders found. Add a mission folder to check."
-                : "Choose Scan now to check your sources."
-            : compatibleCount == 0 ? installedCount > 0 ? installedCount + " currently installed; no older missions need updating."
-                : "No compatible missions found in the folders checked."
-            : compatibleCount == 1 ? "1 compatible mission found" : $"{compatibleCount} compatible missions found";
+            ? roots.Length == 0 && externalPaths.Length == 0 ? ManagerLocalization.Translate("No mission folders found. Add a mission folder to check.")
+                : ManagerLocalization.Translate("Choose Scan now to check your sources.")
+            : compatibleCount == 0 ? installedCount > 0 ? ManagerLocalization.Translate("{0} currently installed; no older missions need updating.", installedCount)
+                : ManagerLocalization.Translate("No compatible missions found in the folders checked.")
+            : compatibleCount == 1 ? ManagerLocalization.Translate("1 compatible mission found")
+                : ManagerLocalization.Translate("{0} compatible missions found", compatibleCount);
         if (!string.IsNullOrEmpty(_missionUnresolvedFolders)) _missionFilesUpdatesScanStatus.Text += Environment.NewLine + _missionUnresolvedFolders;
         _missionFilesPreservationCallout!.Visible = filesAvailable;
+        var downloadsAvailable = result.Foothold.Data is not null;
+        _missionFilesUpdateOptions!.Visible = filesAvailable || downloadsAvailable;
+        _missionFilesUpdateDivider!.Visible = filesAvailable && downloadsAvailable;
         var canOpenFiles = filesAvailable && MissionFilesOpenRequested is not null
             && !_updatesBusy && !_missionDownloadBusy && !_updatesInstalling && !_configLoadingOperation;
         _missionFilesUpdatesOpen!.Visible = true;
@@ -416,11 +509,24 @@ internal sealed partial class MainForm
             sourceRows.ToArray()));
     }
 
+    private static string MissionFilesStateCaption(FileUpdateInspectionState state) => state switch
+    {
+        FileUpdateInspectionState.Checking => ManagerLocalization.Translate("Checking"),
+        FileUpdateInspectionState.Compatible => ManagerLocalization.Translate("Compatible"),
+        FileUpdateInspectionState.Incompatible => ManagerLocalization.Translate("Incompatible"),
+        FileUpdateInspectionState.Unknown => ManagerLocalization.Translate("Unknown"),
+        FileUpdateInspectionState.Error => ManagerLocalization.Translate("Error"),
+        FileUpdateInspectionState.Stale => ManagerLocalization.Translate("Stale"),
+        FileUpdateInspectionState.Updated => ManagerLocalization.Translate("Updated"),
+        _ => state.ToString()
+    };
+
     private static string FeedDetail<T>(UpdateFeedResult<T> feed, string good) where T : class => feed.Status switch
     {
-        UpdateFeedStatus.Unknown => feed.Error ?? "Not checked yet.",
-        UpdateFeedStatus.Stale => "Saved information · " + (feed.Error ?? "Could not refresh this check."),
-        UpdateFeedStatus.Backoff => "Check paused until " + feed.RetryAfterUtc?.ToLocalTime().ToString("g") + ". " + (feed.Error ?? "Saved information is shown."),
+        UpdateFeedStatus.Unknown => feed.Error ?? ManagerLocalization.Translate("Not checked yet."),
+        UpdateFeedStatus.Stale => ManagerLocalization.Translate("Saved information · {0}", feed.Error ?? ManagerLocalization.Translate("Could not refresh this check.")),
+        UpdateFeedStatus.Backoff => ManagerLocalization.Translate("Check paused until {0}. {1}", feed.RetryAfterUtc?.ToLocalTime().ToString("g"),
+            feed.Error ?? ManagerLocalization.Translate("Saved information is shown.")),
         _ => good
     };
 
@@ -428,7 +534,7 @@ internal sealed partial class MainForm
     {
         if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
             uri.Host != "github.com" || !uri.AbsolutePath.StartsWith("/leka1986/Lekas-Foothold/", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("The GitHub update link is not valid.");
+            throw new InvalidDataException(ManagerLocalization.Translate("The GitHub update link is not valid."));
         Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
     }
 
@@ -448,8 +554,10 @@ internal sealed partial class MainForm
         try
         {
             if (!AppMode.IsExportedUserBuild) { OpenUpdatePage(manager.HtmlUrl); return; }
-            if (MessageBox.Show(this, "Download and install Manager " + manager.Version.ToString(manager.Version.Revision == 0 ? 3 : 4) + "? The Manager will save your changes, close and restart using the new versioned filename. Matching shortcuts will be updated.",
-                "Update Manager", MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK) return;
+            if (MessageBox.Show(this, ManagerLocalization.Translate(
+                    "Download and install Manager {0}? The Manager will save your changes, close and restart using the new versioned filename. Matching shortcuts will be updated.",
+                    manager.Version.ToString(manager.Version.Revision == 0 ? 3 : 4)),
+                ManagerLocalization.Translate("Update Manager"), MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK) return;
             _updatesInstalling = true;
             _updatesError = null;
             RefreshUpdatesPresentation();
@@ -457,11 +565,11 @@ internal sealed partial class MainForm
             using var prepared = await ManagerSelfUpdater.PrepareAsync(new ManagerSelfUpdateCandidate(manager.Name, manager.Version.ToString(4), manager.Sha, manager.Size), token);
             if (IsDisposed || Disposing) return;
             HideCurrentGridSelectionHighlights(); // Reuse Save's active table-edit commit contract.
-            if (HasChanges() && MessageBox.Show(this, "Save the current configuration before updating the Manager?", "Update Manager",
+            if (HasChanges() && MessageBox.Show(this, ManagerLocalization.Translate("Save the current configuration before updating the Manager?"), ManagerLocalization.Translate("Update Manager"),
                     MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
             if (_document is not null) SaveConfig();
-            if (!_lastConfigSaveSucceeded && _document is not null || HasChanges()) { _updatesError = "The configuration or its preset was not saved. The Manager was kept open."; return; }
-            await SettleMissionScanBeforeManagerUpdateAsync(token);
+            if (!_lastConfigSaveSucceeded && _document is not null || HasChanges()) { _updatesError = ManagerLocalization.Translate("The configuration or its preset was not saved. The Manager was kept open."); return; }
+            await SettleBackgroundMissionScanAsync(token);
             if (IsDisposed || Disposing) return;
             await prepared.StartHelperAsync(token);
             if (IsDisposed || Disposing) return;
@@ -477,23 +585,23 @@ internal sealed partial class MainForm
             try
             {
                 Close(); // Existing FormClosing handlers may cancel; only FormClosed authorizes replacement.
-                if (!closed) _updatesError = "Closing was cancelled. No Manager update was installed.";
+                if (!closed) _updatesError = ManagerLocalization.Translate("Closing was cancelled. No Manager update was installed.");
                 if (closeFailure is not null)
-                    MessageBox.Show("The update could not start. Your original Manager was kept." + Environment.NewLine + closeFailure.Message,
-                        "Update Manager", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    MessageBox.Show(ManagerLocalization.Translate("The update could not start. Your original Manager was kept.{0}{1}",
+                            Environment.NewLine, closeFailure.Message), ManagerLocalization.Translate("Update Manager"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             finally { FormClosed -= Authorize; }
         }
-        catch (OperationCanceledException) { if (!IsDisposed && !Disposing) _updatesError = "The update was cancelled. Your original Manager was kept."; }
+        catch (OperationCanceledException) { if (!IsDisposed && !Disposing) _updatesError = ManagerLocalization.Translate("The update was cancelled. Your original Manager was kept."); }
         catch (Exception error) { if (!IsDisposed && !Disposing) _updatesError = error.Message; }
         finally { if (!IsDisposed && !Disposing) { _updatesInstalling = false; RefreshUpdatesPresentation(); } }
     }
 
-    private async Task SettleMissionScanBeforeManagerUpdateAsync(CancellationToken token)
+    private async Task SettleBackgroundMissionScanAsync(CancellationToken token)
     {
         if (_missionFilesBackgroundTask is not { IsCompleted: false } scan) return;
         _missionFilesScan?.Cancellation.Cancel();
-        await scan; // Keep the prepared helper alive until shared scan cleanup has finished.
+        await scan;
         token.ThrowIfCancellationRequested();
     }
 
@@ -571,7 +679,7 @@ internal sealed partial class MainForm
 
         var notice = new ManagerUpdateNoticeForm
         {
-            Name = "ManagerUpdateNotice", Text = "New Manager available", Tag = manager!.Version,
+            Name = "ManagerUpdateNotice", Tag = manager!.Version,
             StartPosition = FormStartPosition.Manual, FormBorderStyle = FormBorderStyle.FixedDialog,
             ShowInTaskbar = false, MinimizeBox = false, MaximizeBox = false, Font = Font,
             AutoScaleMode = AutoScaleMode.None
@@ -580,22 +688,16 @@ internal sealed partial class MainForm
         content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         content.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         content.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        var version = manager.Version.ToString(manager.Version.Revision == 0 ? 3 : 4);
-        content.Controls.Add(new Label
-        {
-            AutoSize = true, Dock = DockStyle.Fill, Margin = Padding.Empty,
-            Text = "Foothold Config Manager " + version + " is available." + Environment.NewLine + Environment.NewLine +
-                "You are running " + ManagerBuildInfo.VersionText + ". Would you like to update?"
-        });
+        content.Controls.Add(new Label { AutoSize = true, Dock = DockStyle.Fill, Margin = Padding.Empty });
         var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true, Margin = Padding.Empty };
-        var update = MakeButton(AppMode.IsExportedUserBuild ? "Update Manager" : "View download", () =>
+        var update = MakeButton("", () =>
         {
             notice.Close();
             _ = UpdateManagerFromNoticeAsync(); // The existing action owns confirmation, Save and updater authorization.
         });
         update.Name = "FilesUpdatesManagerAction";
         ((PreviewButton)update).AccentOutline = true;
-        var later = MakeButton("Later", () => notice.Close());
+        var later = MakeButton("", () => notice.Close());
         actions.Controls.Add(update);
         actions.Controls.Add(later);
         content.Controls.Add(actions);
@@ -616,10 +718,18 @@ internal sealed partial class MainForm
         try
         {
             notice.Font = Font;
+            notice.Text = ManagerLocalization.Translate("New Manager available");
+            var content = notice.Controls.OfType<TableLayoutPanel>().Single();
+            var version = (Version)notice.Tag!;
+            content.Controls.OfType<Label>().Single().Text = ManagerLocalization.Translate(
+                "Foothold Config Manager {0} is available.{1}{1}You are running {2}. Would you like to update?",
+                version.ToString(version.Revision == 0 ? 3 : 4), Environment.NewLine, ManagerBuildInfo.VersionText);
+            ((Button)notice.AcceptButton!).Text = AppMode.IsExportedUserBuild
+                ? ManagerLocalization.Translate("Update Manager") : ManagerLocalization.Translate("View download");
+            ((Button)notice.CancelButton!).Text = ManagerLocalization.Translate("Later");
             notice.Padding = new Padding(Zoomed(18));
             notice.ClientSize = FittedDialogClientSize(500, 210, 360, 190);
-            foreach (var button in notice.Controls.OfType<TableLayoutPanel>().Single().Controls
-                .OfType<FlowLayoutPanel>().Single().Controls.OfType<Button>())
+            foreach (var button in content.Controls.OfType<FlowLayoutPanel>().Single().Controls.OfType<Button>())
             {
                 button.Dock = DockStyle.None;
                 button.Margin = new Padding(0, Zoomed(12), Zoomed(10), 0);

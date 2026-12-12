@@ -14,9 +14,9 @@ internal sealed partial class MainForm
 
     private WeatherCheckBox CreateServerRegistrationChoice(string name)
     {
-        var choice = new WeatherCheckBox { Name = name, Text = "Add created missions to the server list",
-            AutoSize = true, Dock = DockStyle.Top, Checked = false, Visible = false };
-        _toolTip.SetToolTip(choice, "After saving, add each new MIZ to the verified dedicated instance\u2019s server list. Running missions stay running. For a verified stopped instance, update its saved list. Load the mission later through DCS or ServerBot.");
+        var choice = BindMissionText(new WeatherCheckBox { Name = name,
+            AutoSize = true, Dock = DockStyle.Top, Checked = false, Visible = false }, "Add created missions to the server list");
+        _missionLanguage.Bind(text => _toolTip.SetToolTip(choice, text), "After saving, add each new MIZ to the verified dedicated instance\u2019s server list. Running missions stay running. For a verified stopped instance, update its saved list. Load the mission later through DCS or ServerBot.");
         return choice; // Checking is intent only: no discovery, HTTP, settings write or view rebuild.
     }
 
@@ -147,7 +147,7 @@ internal sealed partial class MainForm
         var filesAvailable = CanOfferFilesServerRegistration;
         var downloadChanged = _missionDownloadRegisterServer is { } download && download.Visible != downloadAvailable;
         var filesChanged = _missionFilesRegisterServer is { } files && files.Visible != filesAvailable;
-        const string hint = "Verified dedicated target. The server is checked again after saving.";
+        var hint = ManagerLocalization.Translate("Verified dedicated target. The server is checked again after saving.");
         var busy = _missionDownloadBusy || _configLoadingOperation || _updatesBusy || _updatesInstalling || _updatesDisposed;
         if (_missionDownloadRegisterServer is not null)
         {
@@ -181,7 +181,7 @@ internal sealed partial class MainForm
         outputs = outputs.Where(path => path.EndsWith(".miz", StringComparison.OrdinalIgnoreCase)).ToArray();
         if (outputs.Count == 0 || token.IsCancellationRequested || _missionCloseRequested
             || _updatesDisposed || IsDisposed || Disposing) return [];
-        progress.Report(new LoadingProgress("Adding saved missions to the server list…"));
+        progress.Report(new LoadingProgress(ManagerLocalization.Translate("Adding saved missions to the server list…")));
         _dedicatedServerService ??= new(new DcsDedicatedServerPlatform(), (endpoint, installation) => new(endpoint, installation));
         // Reuse the admitted save job's radar/CTS. No second overlay or detached post-save job.
         var results = await Task.Run(() => _dedicatedServerService.RegisterSavedMissionsAsync(outputs, targets, token), token);
@@ -197,6 +197,16 @@ internal sealed partial class MainForm
         roots.Where(root => !root.Id.StartsWith("source-folder:", StringComparison.Ordinal))
             .Select(root => new DcsServerTarget(root.Id, root.Name, root.MissionsDirectory)).ToArray();
 
-    private static string FormatServerRegistrationOutcome(DcsServerActionOutcome outcome) =>
-        "Server list · " + Path.GetFileName(outcome.OutputPath) + " · " + outcome.RegistrationState + ": " + outcome.Message;
+    private static string FormatServerRegistrationOutcome(DcsServerActionOutcome outcome)
+    {
+        var status = outcome.RegistrationState switch
+        {
+            "Added" => ManagerLocalization.Translate("Added"),
+            "Already listed" => ManagerLocalization.Translate("Already listed"),
+            "Not added" => ManagerLocalization.Translate("Not added"),
+            "Unconfirmed" => ManagerLocalization.Translate("Unconfirmed"),
+            _ => outcome.RegistrationState
+        };
+        return ManagerLocalization.Translate("Server list · {0} · {1}: {2}", Path.GetFileName(outcome.OutputPath), status, outcome.Message);
+    }
 }

@@ -56,14 +56,14 @@ internal sealed class PreparedMissionDownload : IDisposable
     internal void ReserveCapturedBytes(long length)
     {
         if (length < 0 || length > _limits.CapturedBytes - CapturedBytes)
-            throw new InvalidDataException("The selected downloads exceed the total preparation memory limit. Select fewer ZIPs.");
+            throw new InvalidDataException(ManagerLocalization.Lookup("Ui.Download.PreparationMemoryLimit"));
         CapturedBytes += length;
     }
 
     internal void ReserveStagedBytes(long length)
     {
         if (length < 0 || length > _limits.StagedBytes - StagedBytes)
-            throw new InvalidDataException("The selected downloads exceed the total temporary-file limit. Select fewer ZIPs.");
+            throw new InvalidDataException(ManagerLocalization.Lookup("Ui.Download.TemporaryFileLimit"));
         StagedBytes += length;
     }
     internal void ReleaseCapturedBytes(long length)
@@ -90,7 +90,7 @@ internal sealed class PreparedMissionDownload : IDisposable
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            var warning = "Temporary download files could not be removed at " + directory + ": " + error.Message;
+            var warning = ManagerLocalization.Lookup("Ui.Download.CleanupFailed", directory, error.Message);
             _cleanupWarnings[directory] = warning;
             System.Diagnostics.Trace.TraceWarning(warning);
             return false;
@@ -172,6 +172,6 @@ internal sealed record MissionPathIdentity(string Path, bool Exists, long Length
     {
         var current = Capture(Path, sharing: ownedReservation is null ? FileShare.Read : FileShare.ReadWrite | FileShare.Delete);
         if (current.Exists != Exists || current.Length != Length || !string.Equals(current.Sha256, Sha256, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("This file changed after review. Prepare and review again: " + Path);
+            throw new InvalidDataException(ManagerLocalization.Lookup("Ui.Download.FileChangedAfterReview", Path));
     }
 }

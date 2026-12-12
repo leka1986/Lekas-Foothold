@@ -1,6 +1,8 @@
 using System.IO.Compression;
+using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
+using System.Text;
 
 namespace FootholdConfigManager;
 
@@ -44,12 +46,12 @@ internal sealed class MissionDownloadService : IDisposable
         IReadOnlyList<MissionReleaseAsset> assets, IProgress<LoadingProgress> progress, CancellationToken token)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (_preparing) throw new InvalidOperationException("A mission preparation is already running.");
+        if (_preparing) throw new InvalidOperationException(ManagerLocalization.Translate("A mission preparation is already running."));
         token.ThrowIfCancellationRequested();
         var selected = assets.ToArray();
         if (selected.Length is 0 or > 512 || selected.Select(a => a.Id).Distinct().Count() != selected.Length
             || selected.Any(a => !GitHubUpdateChecker.IsValidReleaseAsset(a, release.Tag) || !release.Assets.Contains(a)))
-            throw new InvalidDataException("Choose ZIP assets from the selected Foothold release.");
+            throw new InvalidDataException(ManagerLocalization.Translate("Choose ZIP assets from the selected Foothold release."));
         _preparing = true;
         try
         {
@@ -57,7 +59,7 @@ internal sealed class MissionDownloadService : IDisposable
             {
                 _prepared?.Dispose();
                 if (_prepared is not null && Directory.Exists(_prepared.StageDirectory))
-                    throw new IOException("The previous temporary download folder is still in use. Close its reader and try again: " + _prepared.StageDirectory);
+                    throw new IOException(ManagerLocalization.Translate("The previous temporary download folder is still in use. Close its reader and try again: {0}", _prepared.StageDirectory));
                 _prepared = null;
             }
             if (_prepared is null)
@@ -75,10 +77,10 @@ internal sealed class MissionDownloadService : IDisposable
                 if (_prepared.Packages.TryGetValue(asset.Id, out var cached) && cached.Asset == asset
                     && !_prepared.InvalidatedPackageIds.Contains(asset.Id))
                 {
-                    progress.Report(new LoadingProgress("Using prepared " + asset.Name + "…", index + 1, selected.Length));
+                    progress.Report(new LoadingProgress(ManagerLocalization.Translate("Using prepared {0}…", asset.Name), index + 1, selected.Length));
                     continue;
                 }
-                progress.Report(new LoadingProgress("Downloading " + asset.Name + "…", index, selected.Length));
+                progress.Report(new LoadingProgress(ManagerLocalization.Translate("Downloading {0}…", asset.Name), index, selected.Length));
                 var directory = Path.Combine(_prepared.StageDirectory, Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(directory);
                 var capturedBefore = _prepared.CapturedBytes;
@@ -88,7 +90,7 @@ internal sealed class MissionDownloadService : IDisposable
                     _prepared.ReserveStagedBytes(asset.Size);
                     var zipPath = Path.Combine(directory, "package.zip");
                     var downloadedHash = await DownloadAsync(asset, zipPath, token).ConfigureAwait(false);
-                    progress.Report(new LoadingProgress("Inspecting " + asset.Name + "…", index, selected.Length));
+                    progress.Report(new LoadingProgress(ManagerLocalization.Translate("Inspecting {0}…", asset.Name), index, selected.Length));
                     var package = (await Task.Run(() => InspectPackage(asset, zipPath, directory, _prepared, token), token).ConfigureAwait(false))
                         with { Sha256 = downloadedHash, CapturedBytes = _prepared.CapturedBytes - capturedBefore,
                             StagedBytes = _prepared.StagedBytes - stagedBefore };
@@ -106,7 +108,7 @@ internal sealed class MissionDownloadService : IDisposable
                 }
             }
             _prepared.Templates = Array.AsReadOnly(selected.SelectMany(a => _prepared.Packages[a.Id].Templates).ToArray());
-            progress.Report(new LoadingProgress("Missions ready for review.", selected.Length, selected.Length));
+            progress.Report(new LoadingProgress(ManagerLocalization.Translate("Missions ready for review."), selected.Length, selected.Length));
             return _prepared;
         }
         finally { _preparing = false; }
@@ -114,18 +116,33 @@ internal sealed class MissionDownloadService : IDisposable
 
     internal static Uri ReviewReleaseAssetRedirect(Uri original, Uri current, Uri? location, int redirects)
     {
-        if (redirects >= 3 || location is null) throw new InvalidDataException("The mission download redirected too many times.");
+        if (redirects >= 3 || location is null) throw new InvalidDataException(ManagerLocalization.Translate("The mission download redirected too many times."));
         var next = location.IsAbsoluteUri ? location : new Uri(current, location);
         if (next.Scheme != Uri.UriSchemeHttps || !next.IsDefaultPort || next.UserInfo.Length != 0 || next.Fragment.Length != 0
             || !(next == original || next.Host is "release-assets.githubusercontent.com" or "objects.githubusercontent.com"))
-            throw new InvalidDataException("The mission download left GitHub's release asset hosts.");
+            throw new InvalidDataException(ManagerLocalization.Translate("The mission download left GitHub's release asset hosts."));
         return next;
     }
 
     private Task<string> DownloadAsync(MissionReleaseAsset asset, string destination, CancellationToken token)
         => DownloadAsync(asset.DownloadUri, asset.Size, asset.Sha256, destination, token);
 
-    internal async Task<string> DownloadAsync(Uri downloadUri, long expectedLength, string? expectedDigest, string destination, CancellationToken token)
+    internal Task SaveManualAsync(ManualDownloadInfo manual, string destination, CancellationToken token)
+        => AtomicFile.WriteStagedAsync(destination, async temporary =>
+        {
+            await DownloadAsync(manual.DownloadUri, manual.Size, manual.GitBlobSha, temporary, token, gitBlob: true).ConfigureAwait(false);
+            using var pdf = File.OpenRead(temporary);
+            var signature = new byte[5];
+            if (await pdf.ReadAtLeastAsync(signature, signature.Length, false, token).ConfigureAwait(false) != signature.Length
+                || !signature.AsSpan().SequenceEqual("%PDF-"u8))
+                throw new InvalidDataException("The manual download is not a PDF.");
+        }, token);
+
+    internal Task<string> DownloadAsync(Uri downloadUri, long expectedLength, string? expectedDigest, string destination,
+        CancellationToken token) => DownloadAsync(downloadUri, expectedLength, expectedDigest, destination, token, gitBlob: false);
+
+    private async Task<string> DownloadAsync(Uri downloadUri, long expectedLength, string? expectedDigest, string destination,
+        CancellationToken token, bool gitBlob)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromMinutes(15));
@@ -137,17 +154,19 @@ internal sealed class MissionDownloadService : IDisposable
             request.Headers.Accept.ParseAdd("application/octet-stream");
             using var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
             if (response.RequestMessage?.RequestUri != uri)
-                throw new InvalidDataException("The download transport followed an unreviewed redirect.");
+                throw new InvalidDataException(ManagerLocalization.Translate("The download transport followed an unreviewed redirect."));
             if (response.StatusCode is HttpStatusCode.MovedPermanently or HttpStatusCode.Found or HttpStatusCode.SeeOther
                 or HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect)
             {
+                if (gitBlob) throw new InvalidDataException("The manual download redirected away from its GitHub file.");
                 uri = ReviewReleaseAssetRedirect(downloadUri, uri, response.Headers.Location, redirects);
                 continue;
             }
             response.EnsureSuccessStatusCode();
             if (response.Content.Headers.ContentLength is { } length && length != expectedLength)
-                throw new InvalidDataException("The mission download size differs from its release metadata.");
-            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                throw new InvalidDataException(ManagerLocalization.Translate("The mission download size differs from its release metadata."));
+            using var hash = IncrementalHash.CreateHash(gitBlob ? HashAlgorithmName.SHA1 : HashAlgorithmName.SHA256);
+            if (gitBlob) hash.AppendData(Encoding.ASCII.GetBytes("blob " + expectedLength.ToString(CultureInfo.InvariantCulture) + "\0"));
             await using var input = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
             await using var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536,
                 FileOptions.Asynchronous | FileOptions.SequentialScan);
@@ -158,14 +177,15 @@ internal sealed class MissionDownloadService : IDisposable
             {
                 count += read;
                 if (count > expectedLength || count > MissionReleaseAsset.MaximumSize)
-                    throw new InvalidDataException("The mission download exceeded its declared size.");
+                    throw new InvalidDataException(ManagerLocalization.Translate("The mission download exceeded its declared size."));
                 hash.AppendData(buffer, 0, read);
                 await output.WriteAsync(buffer.AsMemory(0, read), timeout.Token).ConfigureAwait(false);
             }
             var downloadedHash = Convert.ToHexString(hash.GetHashAndReset());
             if (count != expectedLength || expectedDigest is { } digest
                 && !downloadedHash.Equals(digest, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("The mission download did not match its release size or SHA-256 digest.");
+                throw new InvalidDataException(gitBlob ? "The manual download did not match its GitHub file identity."
+                    : ManagerLocalization.Translate("The mission download did not match its release size or SHA-256 digest."));
             await output.FlushAsync(timeout.Token).ConfigureAwait(false);
             return downloadedHash;
         }
@@ -176,12 +196,12 @@ internal sealed class MissionDownloadService : IDisposable
         using var zip = ZipFile.OpenRead(zipPath);
         CheckNames(zip);
         var candidates = zip.Entries.Where(e => e.FullName.EndsWith(".miz", StringComparison.OrdinalIgnoreCase)).ToArray();
-        if (candidates.Length == 0) throw new InvalidDataException("This ZIP contains no MIZ missions.");
+        if (candidates.Length == 0) throw new InvalidDataException(ManagerLocalization.Translate("This ZIP contains no MIZ missions."));
         var templates = new List<PreparedMissionTemplate>();
         foreach (var entry in candidates)
         {
             token.ThrowIfCancellationRequested();
-            if (entry.Length > _limits.MizBytes) throw new InvalidDataException("A downloaded MIZ exceeds the supported size.");
+            if (entry.Length > _limits.MizBytes) throw new InvalidDataException(ManagerLocalization.Translate("A downloaded MIZ exceeds the supported size."));
             var path = Path.Combine(directory, "mission-" + templates.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".miz");
             prepared.ReserveStagedBytes(entry.Length);
             using (var input = entry.Open())
@@ -209,13 +229,13 @@ internal sealed class MissionDownloadService : IDisposable
     {
         using var file = File.OpenRead(path);
         if (file.Length > (requireMission ? _limits.MizBytes : MissionReleaseAsset.MaximumSize))
-            throw new InvalidDataException("The archive exceeds the supported size.");
+            throw new InvalidDataException(ManagerLocalization.Translate("The archive exceeds the supported size."));
         var digest = knownSha256 ?? Convert.ToHexString(SHA256.HashData(file));
         file.Position = 0;
         using var miz = new ZipArchive(file, ZipArchiveMode.Read);
         CheckNames(miz);
         if (requireMission && miz.Entries.Count(e => e.FullName == "mission") != 1)
-            throw new InvalidDataException("The downloaded MIZ must contain exactly one root mission.");
+            throw new InvalidDataException(ManagerLocalization.Translate("The downloaded MIZ must contain exactly one root mission."));
         var members = new List<MissionArchiveMember>();
         var captures = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         long expanded = 0;
@@ -223,7 +243,7 @@ internal sealed class MissionDownloadService : IDisposable
         {
             token.ThrowIfCancellationRequested();
             if (entry.Length > _limits.MemberBytes || entry.Length > _limits.ExpandedBytes - expanded)
-                throw new InvalidDataException("The downloaded MIZ exceeds the expanded-member limits.");
+                throw new InvalidDataException(ManagerLocalization.Translate("The downloaded MIZ exceeds the expanded-member limits."));
             var capture = captureMember(entry.FullName);
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             if (capture) prepared.ReserveCapturedBytes(entry.Length);
@@ -238,12 +258,12 @@ internal sealed class MissionDownloadService : IDisposable
                 token.ThrowIfCancellationRequested();
                 count += read;
                 if (count > entry.Length || count > _limits.MemberBytes || count > _limits.ExpandedBytes - expanded)
-                    throw new InvalidDataException("The downloaded MIZ exceeded its expanded-byte limits.");
+                    throw new InvalidDataException(ManagerLocalization.Translate("The downloaded MIZ exceeded its expanded-byte limits."));
                 hash.AppendData(buffer, 0, read);
                 if (bytes is not null) Buffer.BlockCopy(buffer, 0, bytes, checked((int)(count - read)), read);
                 crc = UpdateCrc(crc, buffer.AsSpan(0, read));
             }
-            if (count != entry.Length || ~crc != entry.Crc32) throw new InvalidDataException("A downloaded MIZ member failed its length or CRC check.");
+            if (count != entry.Length || ~crc != entry.Crc32) throw new InvalidDataException(ManagerLocalization.Translate("A downloaded MIZ member failed its length or CRC check."));
             expanded += count;
             var memberHash = Convert.ToHexString(hash.GetHashAndReset());
             members.Add(new(entry.FullName, count, memberHash, entry.LastWriteTime, entry.ExternalAttributes));
@@ -255,7 +275,7 @@ internal sealed class MissionDownloadService : IDisposable
 
     private void CheckNames(ZipArchive zip)
     {
-        if (zip.Entries.Count > _limits.Entries) throw new InvalidDataException("The downloaded archive has too many entries.");
+        if (zip.Entries.Count > _limits.Entries) throw new InvalidDataException(ManagerLocalization.Translate("The downloaded archive has too many entries."));
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var entry in zip.Entries)
         {
@@ -263,7 +283,7 @@ internal sealed class MissionDownloadService : IDisposable
             var parts = name.TrimEnd('/').Split('/');
             if (name.Length is 0 or > 1024 || name.StartsWith('/') || name.Contains('\\') || name.Contains(':')
                 || parts.Any(p => p is "" or "." or ".." || p.Any(char.IsControl)) || !names.Add(name))
-                throw new InvalidDataException("The downloaded archive contains ambiguous or unsafe member names.");
+                throw new InvalidDataException(ManagerLocalization.Translate("The downloaded archive contains ambiguous or unsafe member names."));
         }
     }
 
@@ -277,11 +297,11 @@ internal sealed class MissionDownloadService : IDisposable
         {
             token.ThrowIfCancellationRequested();
             count += read;
-            if (count > expected || count > maximum) throw new InvalidDataException("The downloaded MIZ exceeded its declared size.");
+            if (count > expected || count > maximum) throw new InvalidDataException(ManagerLocalization.Translate("The downloaded MIZ exceeded its declared size."));
             output.Write(buffer, 0, read);
             crc = UpdateCrc(crc, buffer.AsSpan(0, read));
         }
-        if (count != expected || ~crc != expectedCrc) throw new InvalidDataException("The downloaded MIZ failed its length or CRC check.");
+        if (count != expected || ~crc != expectedCrc) throw new InvalidDataException(ManagerLocalization.Translate("The downloaded MIZ failed its length or CRC check."));
     }
 
     private static readonly uint[] CrcTable = Enumerable.Range(0, 256).Select(value =>
@@ -298,7 +318,7 @@ internal sealed class MissionDownloadService : IDisposable
     }
     public void Dispose()
     {
-        if (_preparing) throw new InvalidOperationException("Cancel and finish the active download before disposing its stage.");
+        if (_preparing) throw new InvalidOperationException(ManagerLocalization.Translate("Cancel and finish the active download before disposing its stage."));
         _disposed = true;
         _prepared?.Dispose();
     }

@@ -75,56 +75,56 @@ internal sealed class MissionOptionsSettings
         Birds = new(0) { Enforce = true }
     };
 
-    internal static readonly (string Label, string Value)[] F10Choices =
+    internal static readonly (Func<string> Label, string Value)[] F10Choices =
     {
-        ("Map Only", "optview_onlymap"), ("My A/C", "optview_myaircraft"),
-        ("Fog of War", "optview_allies"), ("Allies Only", "optview_onlyallies"), ("All", "optview_all")
+        (() => ManagerLocalization.Translate("Map Only"), "optview_onlymap"), (() => ManagerLocalization.Translate("My A/C"), "optview_myaircraft"),
+        (() => ManagerLocalization.Translate("Fog of War"), "optview_allies"), (() => ManagerLocalization.Translate("Allies Only"), "optview_onlyallies"), (() => ManagerLocalization.Translate("All"), "optview_all")
     };
-    internal static readonly (string Label, int Value)[] LabelChoices =
+    internal static readonly (Func<string> Label, int Value)[] LabelChoices =
     {
-        ("Full", 1), ("Abbreviated", 2), ("Symbol Only", 3), ("Dot Neutral", 4), ("No Labels", 0)
+        (() => ManagerLocalization.Translate("Full"), 1), (() => ManagerLocalization.Translate("Abbreviated"), 2), (() => ManagerLocalization.Translate("Symbol Only"), 3), (() => ManagerLocalization.Translate("Dot Neutral"), 4), (() => ManagerLocalization.Translate("No Labels"), 0)
     };
-    internal static readonly (string Label, int Value)[] SpottingChoices =
+    internal static readonly (Func<string> Label, int Value)[] SpottingChoices =
     {
-        ("Off", 0), ("Auto", 3), ("1 pixel", 1), ("2 pixels", 2)
+        (() => ManagerLocalization.Translate("Off"), 0), (() => ManagerLocalization.Translate("Auto"), 3), (() => ManagerLocalization.Translate("1 pixel"), 1), (() => ManagerLocalization.Translate("2 pixels"), 2)
     };
-    internal static readonly (string Label, string Value)[] TrafficChoices =
+    internal static readonly (Func<string> Label, string Value)[] TrafficChoices =
     {
-        ("Off", ""), ("Low", "low"), ("Medium", "medium"), ("High", "high")
+        (() => ManagerLocalization.Translate("Off"), ""), (() => ManagerLocalization.Translate("Low"), "low"), (() => ManagerLocalization.Translate("Medium"), "medium"), (() => ManagerLocalization.Translate("High"), "high")
     };
 
-    internal static readonly (string Label, string Value)[] GEffectChoices =
+    internal static readonly (Func<string> Label, string Value)[] GEffectChoices =
     {
-        ("None", "none"), ("Reduced", "reduced"), ("Simulation", "realistic")
+        (() => ManagerLocalization.Translate("None"), "none"), (() => ManagerLocalization.Translate("Reduced"), "reduced"), (() => ManagerLocalization.Translate("Simulation"), "realistic")
     };
 
     public void Validate()
     {
         if (F10View is null || Labels is null || SpottingDots is null || EasyCommunication is null
             || CivilTraffic is null || BattleDamage is null || DeckCrew is null || Carrier1Mc is null)
-            throw new InvalidDataException("Mission options contain an incomplete Enforce/value pair.");
+            throw new InvalidDataException(ManagerLocalization.Translate("Mission options contain an incomplete Enforce/value pair."));
         if (CrashRecovery is null || ExternalViews is null || SimplifiedFlight is null || Immortal is null
             || UnlimitedFuel is null || UnlimitedWeapons is null || RadioAssists is null || UnrestrictedSatnav is null
             || Padlock is null || WakeTurbulence is null || RandomFailures is null || GWarmUp is null
             || MiniHud is null || CockpitVisualRecon is null || F10UserMarks is null || CockpitStatusBar is null
             || GEffects is null || Birds is null)
-            throw new InvalidDataException("Mission options contain an incomplete Enforce/value pair.");
+            throw new InvalidDataException(ManagerLocalization.Translate("Mission options contain an incomplete Enforce/value pair."));
         if (!GEffectChoices.Any(item => item.Value == GEffects.Value))
-            throw new InvalidDataException("Choose a valid G-Effects value.");
+            throw new InvalidDataException(ManagerLocalization.Translate("Choose a valid G-Effects value."));
         if (Birds.Value is < 0 or > 1000)
-            throw new InvalidDataException("Birds must be between 0 and 1,000, as in the DCS editor.");
+            throw new InvalidDataException(ManagerLocalization.Translate("Birds must be between 0 and 1,000, as in the DCS editor."));
         if (!F10Choices.Any(item => item.Value == F10View.Value) && F10View.Value != "optview_extended")
-            throw new InvalidDataException("Choose a valid F10 view option.");
+            throw new InvalidDataException(ManagerLocalization.Translate("Choose a valid F10 view option."));
         if (ExtendedF10 is null || ExtendedF10.Count != 6)
-            throw new InvalidDataException("Extended F10 requires the six DCS role settings.");
+            throw new InvalidDataException(ManagerLocalization.Translate("Extended F10 requires the six DCS role settings."));
         for (var role = 1; role <= 6; role++)
             if (!ExtendedF10.TryGetValue(role, out var options) || options is null
                 || !F10Choices.Any(item => item.Value == options.View)
                 || options.VisibleUnitLayers is null || options.VisibleUnitLayers.Length != 15)
-                throw new InvalidDataException("Extended F10 requires a standard view and 15 visibility layers for each role.");
-        if (!LabelChoices.Any(item => item.Value == Labels.Value)) throw new InvalidDataException("Choose a valid Labels value.");
-        if (!SpottingChoices.Any(item => item.Value == SpottingDots.Value)) throw new InvalidDataException("Choose a valid Spotting Dots value.");
-        if (!TrafficChoices.Any(item => item.Value == CivilTraffic.Value)) throw new InvalidDataException("Choose a valid Civ. Traffic value.");
+                throw new InvalidDataException(ManagerLocalization.Translate("Extended F10 requires a standard view and 15 visibility layers for each role."));
+        if (!LabelChoices.Any(item => item.Value == Labels.Value)) throw new InvalidDataException(ManagerLocalization.Translate("Choose a valid Labels value."));
+        if (!SpottingChoices.Any(item => item.Value == SpottingDots.Value)) throw new InvalidDataException(ManagerLocalization.Translate("Choose a valid Spotting Dots value."));
+        if (!TrafficChoices.Any(item => item.Value == CivilTraffic.Value)) throw new InvalidDataException(ManagerLocalization.Translate("Choose a valid Civ. Traffic value."));
     }
 
     internal void ApplyTo(LuaDataTable forced)
@@ -161,7 +161,7 @@ internal sealed class MissionOptionsSettings
             {
                 var existing = extended.Get(roleId);
                 if (existing is not null && existing is not LuaDataTable)
-                    throw new InvalidDataException("Extended F10 role " + roleId + " is not a table.");
+                    throw new InvalidDataException(ManagerLocalization.Translate("Extended F10 role {0} is not a table.", roleId));
                 var role = existing as LuaDataTable ?? new LuaDataTable();
                 var options = ExtendedF10[roleId];
                 role.Set("f10ViewOption", options.View);
@@ -198,12 +198,12 @@ internal static class MissionOptions
                 && statement.Variables[0] is IdentifierNameSyntax name && name.Identifier.Text == "options").ToArray();
         if (assignments.Length != 1 || assignments[0].EqualsValues.Values.Count != 1
             || assignments[0].EqualsValues.Values[0] is not TableConstructorExpressionSyntax options)
-            throw new InvalidDataException("Expected one literal options table.");
+            throw new InvalidDataException(ManagerLocalization.Translate("Expected one literal options table."));
         var fields = options.Fields.Where(field => OptionFieldName(field) == "difficulty").ToArray();
-        if (fields.Length > 1) throw new InvalidDataException("Duplicate options difficulty fields.");
+        if (fields.Length > 1) throw new InvalidDataException(ManagerLocalization.Translate("Duplicate options difficulty fields."));
         var existing = fields.Length == 0 ? null : MissionWeather.FieldValue(fields[0]);
         if (existing is not null && existing is not TableConstructorExpressionSyntax)
-            throw new InvalidDataException("Expected a literal difficulty table in options.");
+            throw new InvalidDataException(ManagerLocalization.Translate("Expected a literal difficulty table in options."));
         var newLine = optionsText.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
         var changes = new List<(int Start, int Length, string Text)>();
         var values = new (string Name, object Value)[] { ("labels", labels), ("setGlobal", false) };
@@ -213,13 +213,13 @@ internal static class MissionOptions
             foreach (var value in values)
             {
                 var matches = difficulty.Fields.Where(field => OptionFieldName(field) == value.Name).ToArray();
-                if (matches.Length > 1) throw new InvalidDataException("Duplicate difficulty field: " + value.Name);
+                if (matches.Length > 1) throw new InvalidDataException(ManagerLocalization.Translate("Duplicate difficulty field: {0}", value.Name));
                 var text = WeatherLua.Serialize(value.Value);
                 if (matches.Length == 1)
                 {
                     var expression = MissionWeather.FieldValue(matches[0]);
                     if (WeatherLua.Read(expression) is LuaDataTable)
-                        throw new InvalidDataException("Expected a literal difficulty value: " + value.Name);
+                        throw new InvalidDataException(ManagerLocalization.Translate("Expected a literal difficulty value: {0}", value.Name));
                     changes.Add((expression.Span.Start, expression.Span.Length, text));
                 }
                 else additions.Add("\t\t[\"" + value.Name + "\"] = " + text + ",");
@@ -263,12 +263,12 @@ internal static class MissionOptions
                 && statement.Variables[0] is IdentifierNameSyntax name && name.Identifier.Text == "mission").ToArray();
         if (assignments.Length != 1 || assignments[0].EqualsValues.Values.Count != 1
             || assignments[0].EqualsValues.Values[0] is not TableConstructorExpressionSyntax mission)
-            throw new InvalidDataException("Expected one literal mission table.");
+            throw new InvalidDataException(ManagerLocalization.Translate("Expected one literal mission table."));
         var fields = mission.Fields.Where(field => MissionWeather.FieldName(field) == "forcedOptions").ToArray();
-        if (fields.Length > 1) throw new InvalidDataException("Duplicate mission forcedOptions fields.");
+        if (fields.Length > 1) throw new InvalidDataException(ManagerLocalization.Translate("Duplicate mission forcedOptions fields."));
         var existing = fields.Length == 0 ? null : MissionWeather.FieldValue(fields[0]);
         if (existing is not null && existing is not TableConstructorExpressionSyntax)
-            throw new InvalidDataException("Expected a literal forcedOptions table in the mission.");
+            throw new InvalidDataException(ManagerLocalization.Translate("Expected a literal forcedOptions table in the mission."));
         var forced = existing is TableConstructorExpressionSyntax syntax ? WeatherLua.ReadTable(syntax, rejectDuplicates: true) : new LuaDataTable();
         settings.ApplyTo(forced);
         if (existing is null && forced.Entries.Count == 0) return missionText;

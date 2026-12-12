@@ -82,11 +82,14 @@ internal sealed partial class MainForm
             if (_updatingCompactHeight) { _compactHeightDirty = true; return; }
             if (_compactHeightPending || !HasCompactHeightLayout || !IsHandleCreated || IsDisposed) return;
             _compactHeightPending = true;
-            BeginInvoke((Action)(() =>
-            {
-                _compactHeightPending = false;
-                if (!IsDisposed) UpdateCompactHeightLayout();
-            }));
+            BeginInvoke((Action)FlushPendingCompactHeightLayout);
+        }
+
+        internal void FlushPendingCompactHeightLayout()
+        {
+            if (!_compactHeightPending || IsDisposed) return;
+            _compactHeightPending = false;
+            UpdateCompactHeightLayout();
         }
 
         private void UpdateCompactHeightLayout()

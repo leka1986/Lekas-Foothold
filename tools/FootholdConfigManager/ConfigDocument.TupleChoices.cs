@@ -173,10 +173,14 @@ internal sealed partial class ConfigDocument
         return errors;
     }
 
-    internal bool TupleChoicesDependOn(string key, ConfigEntry changed) => _tupleChoiceSpecs.TryGetValue(key, out var specs) &&
-        specs.Any(spec => spec.Source == changed.ParentKey || spec.Source == changed.Key || spec.ActiveLists.Contains(changed.Key) ||
-            spec.VisibleWhen.Any(rule => rule.SourceKey == changed.Key) ||
-            _tupleChoiceDefaults.Any(pair => pair.Key.StartsWith(spec.Source + ".", StringComparison.Ordinal) && pair.Value.Any(rule => rule.SourceKey == changed.Key)) ||
+    internal bool TupleChoicesDependOn(string key, ConfigEntry changed, Func<string, List<(string SourceKey, List<string> Values)>> parseRules) =>
+        TupleChoicesDependOn(key, source => source == changed.Key, parent => parent == changed.ParentKey, parseRules);
+
+    internal bool TupleChoicesDependOn(string key, Func<string, bool> matchesKey, Func<string, bool> matchesParent,
+        Func<string, List<(string SourceKey, List<string> Values)>> parseRules) => _tupleChoiceSpecs.TryGetValue(key, out var specs) &&
+        specs.Any(spec => matchesParent(spec.Source) || matchesKey(spec.Source) || spec.ActiveLists.Any(matchesKey) ||
+            spec.VisibleWhen.Any(rule => matchesKey(rule.SourceKey)) ||
+            _tupleChoiceDefaults.Any(pair => pair.Key.StartsWith(spec.Source + ".", StringComparison.Ordinal) && pair.Value.Any(rule => matchesKey(rule.SourceKey))) ||
             spec.ActiveLists.Any(listKey => StringListTables.FirstOrDefault(table => table.Key == listKey) is { } table &&
-                ConfigConditions.Parse(table.GuiVisibleWhen ?? "").Any(rule => rule.SourceKey == changed.Key)));
+                !string.IsNullOrWhiteSpace(table.GuiVisibleWhen) && parseRules(table.GuiVisibleWhen).Any(rule => matchesKey(rule.SourceKey))));
 }

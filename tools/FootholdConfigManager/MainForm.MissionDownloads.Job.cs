@@ -20,21 +20,21 @@ internal sealed partial class MainForm
         if (!zipOnly && destination is null) return;
         var instances = SelectedMissionConfigTargets.Select(item => item.Profile).ToArray();
         if (!zipOnly && _missionUpdateConfig!.Checked && instances.Length == 0)
-        { MessageBox.Show(this, "Select the instances whose Config files should be updated.", "Download missions"); return; }
+        { MessageBox.Show(this, ManagerLocalization.Translate("Select the instances whose Config files should be updated."), ManagerLocalization.Translate("Download missions")); return; }
         HideCurrentGridSelectionHighlights();
         if (!zipOnly && (_missionUpdateConfig!.Checked || _missionUseProfiles!.Checked || _missionApplyOptions!.Checked) && HasChanges())
-        { MessageBox.Show(this, "Save or reload pending configuration changes before preparing modified missions.", "Download missions"); return; }
+        { MessageBox.Show(this, ManagerLocalization.Translate("Save or reload pending configuration changes before preparing modified missions."), ManagerLocalization.Translate("Download missions")); return; }
         var zipDirectory = zipOnly || _missionKeepZip!.Checked
             ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads") : "";
         if (!zipOnly && _missionUseProfiles!.Checked && _missionProfileChoices.Any(choice => choice.SelectedItem is not WeatherNamedProfile))
-        { MessageBox.Show(this, "Choose each saved profile, or turn profile missions off.", "Download missions"); return; }
+        { MessageBox.Show(this, ManagerLocalization.Translate("Choose each saved profile, or turn profile missions off."), ManagerLocalization.Translate("Download missions")); return; }
         var selectedProfiles = !zipOnly && _missionUseProfiles!.Checked
             ? _missionProfileChoices.Select(choice => choice.SelectedItem as WeatherNamedProfile
-                ?? throw new InvalidDataException("Choose each saved profile."))
+                ?? throw new InvalidDataException(ManagerLocalization.Translate("Choose each saved profile.")))
                 .Select(profile => new ProfileMissionSnapshot(profile.Name, profile.Settings)).ToArray()
             : Array.Empty<ProfileMissionSnapshot>();
         if (!zipOnly && _missionUseProfiles!.Checked && selectedProfiles.Length == 0)
-        { MessageBox.Show(this, "Add at least one saved profile, or turn profile missions off.", "Download missions"); return; }
+        { MessageBox.Show(this, ManagerLocalization.Translate("Add at least one saved profile, or turn profile missions off."), ManagerLocalization.Translate("Download missions")); return; }
         var release = _missionDownloadRelease;
         var applyOptions = !zipOnly && _missionApplyOptions!.Checked;
         var options = applyOptions ? _weatherWindow!.ReadMissionOptions() : null;
@@ -55,7 +55,7 @@ internal sealed partial class MainForm
         _missionDownloadsPanel!.Enabled = false;
         _missionDownloadResultDetails!.Hide();
         _missionDownloadResultsToggle!.Hide();
-        _missionDownloadResultsToggle.Text = "Show installed files";
+        _missionDownloadResultsToggle.Text = ManagerLocalization.Translate("Show installed files");
         UpdateMissionDownloadLocation(null);
         _missionDownloadCancellation = CancellationTokenSource.CreateLinkedTokenSource(_updatesLifetime.Token);
         var cancellation = _missionDownloadCancellation;
@@ -77,11 +77,11 @@ internal sealed partial class MainForm
                 if (updateConfig)
                 {
                     var choices = MissionConfigTargetChoices(templates, instances);
-                    if (choices.Length == 0) throw new InvalidDataException("The selected missions contain no Config defaults to update.");
+                    if (choices.Length == 0) throw new InvalidDataException(ManagerLocalization.Translate("The selected missions contain no Config defaults to update."));
                     targets = choices.Where(choice => choice.Selected).Select(choice => choice.Target).ToArray();
                     if (targets.Count == 0)
-                        throw new InvalidDataException("These mission defaults do not match the selected instances’ current Normal/WW2 Config. "
-                            + "Select an instance using the matching Config, or turn Update Config after download off.");
+                        throw new InvalidDataException(ManagerLocalization.Translate(
+                            "These mission defaults do not match the selected instances’ current Normal/WW2 Config. Select an instance using the matching Config, or turn Update Config after download off."));
                     var candidates = targets.Select(target => Path.GetFileName(target.Path)).Distinct(StringComparer.OrdinalIgnoreCase)
                         .ToDictionary(variant => variant, variant => MissionConfigSourceChoices(templates, variant), StringComparer.OrdinalIgnoreCase);
                     if (targets.Count > 0 && candidates.Values.All(items => items.Length == 1))
@@ -144,7 +144,7 @@ internal sealed partial class MainForm
                     if (decision == DialogResult.OK) reviewed = candidate;
                     break;
                 }
-            }, cancellation.Token, "Preparing mission downloads…", finishCommittedPreparation: true, errorTitle: "Download missions");
+            }, cancellation.Token, ManagerLocalization.Translate("Preparing mission downloads…"), finishCommittedPreparation: true, errorTitle: ManagerLocalization.Translate("Download missions"));
             if (reviewed is not null && !cancellation.IsCancellationRequested && !IsDisposed && !Disposing)
                 await RunConfigLoadingAsync(async (progress, token) =>
                 {
@@ -158,14 +158,14 @@ internal sealed partial class MainForm
                     {
                         try { await RefreshMissionFilesAfterFullInstallAsync(result.Installed); }
                         catch (OperationCanceledException) when (_updatesLifetime.IsCancellationRequested || _missionCloseRequested) { }
-                        catch (Exception error) { result.Warnings.Add("Could not refresh mission update status: " + error.Message); }
+                        catch (Exception error) { result.Warnings.Add(ManagerLocalization.Translate("Could not refresh mission update status: {0}", error.Message)); }
                     }
-                }, cancellation.Token, "Installing missions…", finishCommittedPreparation: true, errorTitle: "Download missions");
+                }, cancellation.Token, ManagerLocalization.Translate("Installing missions…"), finishCommittedPreparation: true, errorTitle: ManagerLocalization.Translate("Download missions"));
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (Exception error)
         {
-            if (!IsDisposed && !Disposing) MessageBox.Show(this, error.Message, "Download missions", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            if (!IsDisposed && !Disposing) MessageBox.Show(this, error.Message, ManagerLocalization.Translate("Download missions"), MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
         finally
         {
@@ -188,18 +188,16 @@ internal sealed partial class MainForm
                     finally { _missionDownloadsRendering = false; }
                 }
                 RefreshMissionDownloadSelection();
-                if (result is null) _missionDownloadSummary!.Text = "No installation started. Your prepared downloads remain available to try again.";
-                else
+                PresentMissionDownloadResultSummary(result);
+                if (result is not null)
                 {
-                    _missionDownloadSummary!.Text = (result.Cancelled ? "Cancelled · " : "Finished · ") + result.Installed.Count
-                        + " mission(s), " + result.UpdatedConfigs.Count + " Config(s), " + result.SavedZips.Count + " ZIP(s).";
-                    var lines = result.Installed.Select(path => "Installed: " + path)
-                        .Concat(result.UpdatedConfigs.Select(path => "Config updated: " + path))
-                        .Concat(result.SavedZips.Select(path => "ZIP saved: " + path))
-                        .Concat(result.Skipped.Select(path => "Skipped: " + path))
-                        .Concat(result.Failed.Select(path => "Not installed: " + path))
-                        .Concat(result.FailedConfigs.Select(path => "Config not updated: " + path))
-                        .Concat(result.Warnings.Select(warning => "Warning: " + warning))
+                    var lines = result.Installed.Select(path => ManagerLocalization.Translate("Installed: {0}", path))
+                        .Concat(result.UpdatedConfigs.Select(path => ManagerLocalization.Translate("Config updated: {0}", path)))
+                        .Concat(result.SavedZips.Select(path => ManagerLocalization.Translate("ZIP saved: {0}", path)))
+                        .Concat(result.Skipped.Select(path => ManagerLocalization.Translate("Skipped: {0}", path)))
+                        .Concat(result.Failed.Select(path => ManagerLocalization.Translate("Not installed: {0}", path)))
+                        .Concat(result.FailedConfigs.Select(path => ManagerLocalization.Translate("Config not updated: {0}", path)))
+                        .Concat(result.Warnings.Select(warning => ManagerLocalization.Translate("Warning: {0}", warning)))
                         .Concat(serverOutcomes.Select(FormatServerRegistrationOutcome));
                     _missionDownloadResultDetails.Text = string.Join(Environment.NewLine, lines);
                     _missionDownloadResultsToggle!.Show();
@@ -207,7 +205,7 @@ internal sealed partial class MainForm
                 if (_missionDownloadService is not null && _missionDownloadService.CleanupWarnings.Count > 0)
                 {
                     _missionDownloadResultDetails.Text += Environment.NewLine + string.Join(Environment.NewLine,
-                        _missionDownloadService.CleanupWarnings.Select(warning => "Warning: " + warning));
+                        _missionDownloadService.CleanupWarnings.Select(warning => ManagerLocalization.Translate("Warning: {0}", warning)));
                     _missionDownloadResultsToggle!.Show();
                 }
                 UpdateMissionDownloadLocation(result);
@@ -223,6 +221,22 @@ internal sealed partial class MainForm
         }
     }
 
+    private void PresentMissionDownloadResultSummary(MissionDownloadResult? result)
+    {
+        if (result is null)
+            _missionDownloadResultSummary = static () => ManagerLocalization.Translate("No installation started. Your prepared downloads remain available to try again.");
+        else
+        {
+            var missions = result.Installed.Count;
+            var configs = result.UpdatedConfigs.Count;
+            var zips = result.SavedZips.Count;
+            _missionDownloadResultSummary = result.Cancelled
+                ? () => ManagerLocalization.Translate("Cancelled · {0} mission(s), {1} Config(s), {2} ZIP(s).", missions, configs, zips)
+                : () => ManagerLocalization.Translate("Finished · {0} mission(s), {1} Config(s), {2} ZIP(s).", missions, configs, zips);
+        }
+        _missionDownloadSummary!.Text = _missionDownloadResultSummary();
+    }
+
     private void UpdateMissionDownloadLocation(MissionDownloadResult? result)
     {
         _missionDownloadResultFolder = result?.Installed.FirstOrDefault() is { } path ? Path.GetDirectoryName(path) : null;
@@ -233,7 +247,7 @@ internal sealed partial class MainForm
     private void OpenMissionDownloadFolder(string folder)
     {
         try { Process.Start(new ProcessStartInfo(folder) { UseShellExecute = true }); }
-        catch (Exception error) { _missionDownloadSummary!.Text += Environment.NewLine + "Could not open the result folder: " + error.Message; }
+        catch (Exception error) { _missionDownloadSummary!.Text += Environment.NewLine + ManagerLocalization.Translate("Could not open the result folder: {0}", error.Message); }
     }
 
     private bool _missionDownloadLifetimeRegistered;

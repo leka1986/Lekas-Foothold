@@ -11,6 +11,12 @@ internal sealed partial class MainForm
     private Font ConfigCellValueFont => GetConfigValueFont(ValueFontPointsAtZoom(_uiZoomPercent / 100f));
     private Font ConfigGridHeaderFont => GetConfigValueFont(ValueFontPointsAtZoom(_uiZoomPercent / 100f), FontStyle.Bold);
 
+    private Font ConfigSettingLabelFont => GetConfigValueFont(2.1f, FontStyle.Bold);
+    private Font ConfigSectionHeadingFont => GetConfigSectionFont(FontStyle.Bold);
+
+    private Font GetConfigSectionFont(FontStyle style = FontStyle.Regular) =>
+        GetConfigValueFont(2.85f, style);
+
     private Font GetConfigValueFont(float extraPoints, FontStyle style = FontStyle.Regular)
     {
         var key = (_uiZoomPercent, extraPoints, style);

@@ -34,6 +34,7 @@ internal sealed class RuntimeSettings
     public string? MasterConfigPath { get; set; }
     public string? MissionScriptingPath { get; set; }
     public List<string> DeployTargetFolders { get; set; } = new();
+    public string UiLanguage { get; set; } = ManagerLocalization.DefaultLocale;
     public int UiZoomPercent { get; set; } = 100;
     public bool? UiZoomUserSelected { get; set; }
     public int EditorContentWidth { get; set; }
@@ -46,46 +47,38 @@ internal sealed class RuntimeSettings
     public int WindowHeight { get; set; }
     public bool DarkMode { get; set; }
 
+    public static string SavedGamesDirectory => WindowsSavedGames.Directory;
+
     public static string SettingsDirectory =>
-        AppContext.GetData("FootholdManager3.DataDirectory") as string ??
-        System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Saved Games", "Foothold Config Manager");
+        AppContext.GetData(ManagerDataLocation.OverrideKey) as string ??
+        ManagerDataLocation.SelectedDirectory ?? ManagerDataLocation.DefaultDirectory;
 
     public static string SettingsPath => System.IO.Path.Combine(SettingsDirectory, "settings.json");
 
     public static RuntimeSettings Load()
     {
-        if (!File.Exists(SettingsPath))
-        {
-            return new RuntimeSettings();
-        }
+        try { return ReadFrom(SettingsPath); }
+        catch { return new RuntimeSettings(); }
+    }
 
-        try
-        {
-            var loaded = JsonSerializer.Deserialize<RuntimeSettings>(File.ReadAllText(SettingsPath), JsonOptions);
-            if (loaded is null)
-            {
-                return new RuntimeSettings();
-            }
-
-            loaded.Path = SettingsPath;
-            loaded.RecentConfigPaths = NormalizePaths(loaded.RecentConfigPaths);
-            loaded.DeployTargetFolders = NormalizePaths(loaded.DeployTargetFolders);
-            loaded.ServerProfiles = NormalizeServerProfiles(loaded.ServerProfiles);
-            loaded.MissionMapUpdates ??= new();
-            loaded.UiZoomPercent = Math.Clamp(loaded.UiZoomPercent, 80, 130);
-            loaded.UiZoomUserSelected ??= true; // Legacy settings already contain a saved preferred zoom.
-            loaded.EditorContentWidth = loaded.EditorContentWidth > 0 ? Math.Clamp(loaded.EditorContentWidth, 1075, 4500) : 0;
-            loaded.EditorGridColumnWidths ??= new();
-            loaded.EquipmentListRows ??= new();
-            loaded.CategoryNavigationWidth = Math.Max(0, loaded.CategoryNavigationWidth);
-            loaded.WindowWidth = Math.Max(0, loaded.WindowWidth);
-            loaded.WindowHeight = Math.Max(0, loaded.WindowHeight);
-            return loaded;
-        }
-        catch
-        {
-            return new RuntimeSettings();
-        }
+    internal static RuntimeSettings ReadFrom(string path)
+    {
+        var loaded = JsonSerializer.Deserialize<RuntimeSettings>(File.ReadAllText(path), JsonOptions)
+            ?? throw new InvalidDataException(ManagerLocalization.Translate("The Manager settings file is empty."));
+        loaded.Path = path;
+        loaded.RecentConfigPaths = NormalizePaths(loaded.RecentConfigPaths);
+        loaded.DeployTargetFolders = NormalizePaths(loaded.DeployTargetFolders);
+        loaded.ServerProfiles = NormalizeServerProfiles(loaded.ServerProfiles);
+        loaded.MissionMapUpdates ??= new();
+        loaded.UiZoomPercent = Math.Clamp(loaded.UiZoomPercent, 80, 130);
+        loaded.UiZoomUserSelected ??= true; // Legacy settings already contain a saved preferred zoom.
+        loaded.EditorContentWidth = loaded.EditorContentWidth > 0 ? Math.Clamp(loaded.EditorContentWidth, 1075, 4500) : 0;
+        loaded.EditorGridColumnWidths ??= new();
+        loaded.EquipmentListRows ??= new();
+        loaded.CategoryNavigationWidth = Math.Max(0, loaded.CategoryNavigationWidth);
+        loaded.WindowWidth = Math.Max(0, loaded.WindowWidth);
+        loaded.WindowHeight = Math.Max(0, loaded.WindowHeight);
+        return loaded;
     }
 
     public void Save()
@@ -147,9 +140,7 @@ internal sealed class RuntimeSettings
 
     public static List<string> FindSavedGamesConfigs()
     {
-        var savedGames = ExperimentBootstrap.IsIsolated ? SettingsDirectory : System.IO.Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-            "Saved Games");
+        var savedGames = ExperimentBootstrap.IsIsolated ? SettingsDirectory : SavedGamesDirectory;
         if (!Directory.Exists(savedGames))
         {
             return new List<string>();
@@ -215,9 +206,7 @@ internal sealed class RuntimeSettings
     public static string GetBestInitialDirectory()
     {
         if (ExperimentBootstrap.IsIsolated) return SettingsDirectory;
-        var savedGames = System.IO.Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-            "Saved Games");
+        var savedGames = SavedGamesDirectory;
         return Directory.Exists(savedGames) ? savedGames : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
     }
 

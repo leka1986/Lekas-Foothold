@@ -6,11 +6,11 @@ internal static class ExperimentBootstrap
 
     internal static void Initialize(bool useNormalData)
     {
-#if FOOTHOLD_USER_BUILD
-        useNormalData = true; // Exported releases use the normal per-user store without shortcut arguments.
+#if FOOTHOLD_USER_BUILD || FOOTHOLD_ADMIN_BUILD || FOOTHOLD_LOCALIZATION_PREVIEW
+        useNormalData = true; // Packaged editions and localization builds open the normal per-user store.
 #endif
         if (!useNormalData) { Initialize(); return; }
-        // Explicit desktop opt-in uses RuntimeSettings' existing normal root.
+        // Normal Windows data location is resolved by Program before opening the manager.
         // A harness-supplied directory still wins, so tests never require real user data.
         AppContext.SetData("FootholdManager3.Experiment", false);
     }
@@ -19,9 +19,9 @@ internal static class ExperimentBootstrap
     {
         AppContext.SetData("FootholdManager3.Experiment", true);
         // A harness-supplied root must win, before any settings/store/coordinator access.
-        if (AppContext.GetData("FootholdManager3.DataDirectory") is string) return;
+        if (AppContext.GetData(ManagerDataLocation.OverrideKey) is string) return;
         var directory = GetDataDirectory(AppContext.BaseDirectory);
-        AppContext.SetData("FootholdManager3.DataDirectory", directory);
+        AppContext.SetData(ManagerDataLocation.OverrideKey, directory);
         Directory.CreateDirectory(directory);
     }
 

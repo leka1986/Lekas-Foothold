@@ -42,16 +42,16 @@ internal sealed class SingleInstanceCoordinator : IDisposable
     private bool _idleAttached;
     internal bool IsOwner => _ownsMutex;
     internal int SecondaryResult { get; private set; } = 3;
-    internal string FailureReason { get; private set; } = "The manager owning this data folder could not be contacted. Switch to it or close it normally before retrying.";
+    internal string FailureReason { get; private set; } = ManagerLocalization.Translate("The manager owning this data folder could not be contacted. Switch to it or close it normally before retrying.");
 
     private SingleInstanceCoordinator(string effectiveDirectory)
     {
         if (Thread.CurrentThread.GetApartmentState() != ApartmentState.STA)
-            throw new InvalidOperationException("Single-instance admission must run on the original STA.");
+            throw new InvalidOperationException(ManagerLocalization.Translate("Single-instance admission must run on the original STA."));
         using var identity = WindowsIdentity.GetCurrent();
         using var process = Process.GetCurrentProcess();
         _sessionId = checked((uint)process.SessionId);
-        _userSid = identity.User ?? throw new InvalidOperationException("Current Windows user SID is unavailable.");
+        _userSid = identity.User ?? throw new InvalidOperationException(ManagerLocalization.Translate("Current Windows user SID is unavailable."));
         var digest = BuildIdentity(effectiveDirectory, _userSid.Value, process.SessionId);
         _pipeName = "FootholdConfigManager." + digest + ".activate";
         _mutex = new Mutex(false, @"Local\FootholdConfigManager." + digest);
@@ -61,7 +61,7 @@ internal sealed class SingleInstanceCoordinator : IDisposable
     {
         ArgumentException.ThrowIfNullOrEmpty(sid);
         var full = Path.GetFullPath(directory);
-        var root = Path.GetPathRoot(full) ?? throw new ArgumentException("Effective data directory has no root.", nameof(directory));
+        var root = Path.GetPathRoot(full) ?? throw new ArgumentException(ManagerLocalization.Translate("Effective data directory has no root."), nameof(directory));
         var trimmed = full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         var rootTrimmed = root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         full = trimmed.Equals(rootTrimmed, StringComparison.OrdinalIgnoreCase)
@@ -185,7 +185,7 @@ internal sealed class SingleInstanceCoordinator : IDisposable
             await client.ConnectAsync(connectTimeout, deadline).ConfigureAwait(false);
             if (!PeerSession(client.SafePipeHandle, server: true, out var pid))
             {
-                FailureReason = "The manager activation endpoint could not be verified for this Windows user/session. Query access may be denied across elevation contexts.";
+                FailureReason = ManagerLocalization.Translate("The manager activation endpoint could not be verified for this Windows user/session. Query access may be denied across elevation contexts.");
                 return Notification.Failed;
             }
             _ = AllowSetForegroundWindow(pid); // Eligibility/foreground success are separate from queue acceptance.
@@ -194,21 +194,21 @@ internal sealed class SingleInstanceCoordinator : IDisposable
             await client.ReadExactlyAsync(reply, deadline).ConfigureAwait(false);
             if (reply[0] != 70 || reply[1] != 67 || reply[2] != 77 || reply[3] != 82 || reply[4] != 1 || reply[6] != 0 || reply[7] != 0)
             {
-                FailureReason = "The running manager uses an incompatible activation protocol. Close it normally before retrying.";
+                FailureReason = ManagerLocalization.Translate("The running manager uses an incompatible activation protocol. Close it normally before retrying.");
                 return Notification.Failed;
             }
             if ((Reply)reply[5] == Reply.Accepted) return Notification.Accepted;
             if ((Reply)reply[5] == Reply.Closing) return Notification.Retry;
             FailureReason = (Reply)reply[5] == Reply.Incompatible
-                ? "The running manager uses an incompatible activation protocol. Close it normally before retrying."
-                : "The running manager rejected this activation request. Switch to it or close it normally before retrying.";
+                ? ManagerLocalization.Translate("The running manager uses an incompatible activation protocol. Close it normally before retrying.")
+                : ManagerLocalization.Translate("The running manager rejected this activation request. Switch to it or close it normally before retrying.");
             return Notification.Failed;
         }
         catch (TimeoutException) { return Notification.Retry; }
         catch (OperationCanceledException) { return Notification.Retry; }
         catch (UnauthorizedAccessException)
         {
-            FailureReason = "Activation was denied for this Windows user or elevation context. Switch to the existing manager or close it normally before retrying.";
+            FailureReason = ManagerLocalization.Translate("Activation was denied for this Windows user or elevation context. Switch to the existing manager or close it normally before retrying.");
             return Notification.Failed;
         }
         catch (IOException) { return Notification.Retry; }
@@ -240,7 +240,7 @@ internal sealed class SingleInstanceCoordinator : IDisposable
         AssertSta();
         lock (_sync)
         {
-            if (!_ownsMutex || _dispatcher is not null || _closing) throw new InvalidOperationException("Owner UI attachment is one-time before closing.");
+            if (!_ownsMutex || _dispatcher is not null || _closing) throw new InvalidOperationException(ManagerLocalization.Translate("Owner UI attachment is one-time before closing."));
             _form = form; _dispatcher = dispatcher; _adminAction = adminAction; _adminSafe = adminSafe;
         }
         UpdateIdleSubscription();
@@ -297,7 +297,7 @@ internal sealed class SingleInstanceCoordinator : IDisposable
         }
         try
         {
-            if (failure is not null) throw new IOException("The single-instance activation listener stopped. This process still owns the data folder; close it normally before reopening.", failure);
+            if (failure is not null) throw new IOException(ManagerLocalization.Translate("The single-instance activation listener stopped. This process still owns the data folder; close it normally before reopening."), failure);
             var form = _form;
             if (form is null || form.IsDisposed || !form.IsHandleCreated) return;
             var main = form.Handle; // Never captured/read on the worker.
@@ -372,7 +372,7 @@ internal sealed class SingleInstanceCoordinator : IDisposable
     }
     private void AssertSta()
     {
-        if (Environment.CurrentManagedThreadId != _staThread) throw new InvalidOperationException("Owner lifetime/UI operation left its original STA.");
+        if (Environment.CurrentManagedThreadId != _staThread) throw new InvalidOperationException(ManagerLocalization.Translate("Owner lifetime/UI operation left its original STA."));
     }
 
     private static IntPtr PresentationTarget(IntPtr main)

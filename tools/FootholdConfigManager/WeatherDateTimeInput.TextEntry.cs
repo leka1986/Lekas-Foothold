@@ -32,7 +32,7 @@ internal sealed partial class WeatherDateTimeInput
             var text = new TextBox
             {
                 Name = "WeatherDateText", BorderStyle = BorderStyle.None, HideSelection = true,
-                AccessibleName = "Mission date, yyyy-MM-dd", Text = DateText(Value), Font = Font,
+                AccessibleName = ManagerLocalization.Translate("Mission date, yyyy-MM-dd"), Text = DateText(Value), Font = Font,
                 BackColor = SurfaceColor, ForeColor = ForeColor
             };
             _dateTextEditor = text;
@@ -53,7 +53,7 @@ internal sealed partial class WeatherDateTimeInput
                     _openingDateCalendar = true;
                     try
                     {
-                        if (!Focus() || !Focused) throw new InvalidOperationException("The mission date calendar could not receive focus.");
+                        if (!Focus() || !Focused) throw new InvalidOperationException(ManagerLocalization.Translate("The mission date calendar could not receive focus."));
                         AccessibilityObject.DoDefaultAction();
                     }
                     finally { _openingDateCalendar = false; }
@@ -80,7 +80,12 @@ internal sealed partial class WeatherDateTimeInput
     internal string DateDraftText => _dateTextEditor?.Text ?? DateText(Value);
     internal bool HasValidDateDraft => TryReadDateDraft(out _, out _);
     internal string? DateDraftError { get { TryReadDateDraft(out _, out var error); return error; } }
-    internal string DateDraftSummary => TryReadDateDraft(out var date, out _) ? DateText(date) : "Invalid date (yyyy-MM-dd)";
+    internal void RefreshDateLanguage()
+    {
+        if (_dateTextEditor is { } dateTextEditor) dateTextEditor.AccessibleName = ManagerLocalization.Translate("Mission date, yyyy-MM-dd");
+    }
+
+    internal string DateDraftSummary => TryReadDateDraft(out var date, out _) ? DateText(date) : ManagerLocalization.Translate("Invalid date (yyyy-MM-dd)");
 
     internal void CommitDateText()
     {
@@ -105,12 +110,12 @@ internal sealed partial class WeatherDateTimeInput
         if (_dateTextEditor is null) return true;
         if (!DateTime.TryParseExact(_dateTextEditor.Text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out date))
         {
-            error = "Enter a valid mission date as yyyy-MM-dd.";
+            error = ManagerLocalization.Translate("Enter a valid mission date as yyyy-MM-dd.");
             return false;
         }
         if (date < MinDate.Date || date > MaxDate.Date)
         {
-            error = "Mission date must be between " + DateText(MinDate) + " and " + DateText(MaxDate) + ".";
+            error = ManagerLocalization.Translate("Mission date must be between {0} and {1}.", DateText(MinDate), DateText(MaxDate));
             return false;
         }
         return true;

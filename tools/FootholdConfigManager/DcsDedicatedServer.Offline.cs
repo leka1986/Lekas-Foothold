@@ -21,17 +21,17 @@ internal sealed partial class DcsDedicatedServerPlatform
             .Where(s => s.Variables.Count == 1 && s.Variables[0] is IdentifierNameSyntax name && name.Identifier.Text == "cfg").ToArray();
         if (syntax.Statements.Statements.Count != 1 || assignments.Length != 1 || assignments[0].EqualsValues.Values.Count != 1
             || assignments[0].EqualsValues.Values[0] is not TableConstructorExpressionSyntax cfg)
-            throw new InvalidDataException("Expected one literal cfg table in serverSettings.lua.");
+            throw new InvalidDataException(ManagerLocalization.Translate("Expected one literal cfg table in serverSettings.lua."));
         var fields = cfg.Fields.Where(field => field is IdentifierKeyedTableFieldSyntax named && named.Identifier.Text == "missionList"
             || field is ExpressionKeyedTableFieldSyntax keyed && WeatherLua.Read(keyed.Key) is "missionList").ToArray();
-        if (fields.Length > 1) throw new InvalidDataException("The server mission list is duplicated.");
+        if (fields.Length > 1) throw new InvalidDataException(ManagerLocalization.Translate("The server mission list is duplicated."));
         var expression = fields.FirstOrDefault() switch {
             IdentifierKeyedTableFieldSyntax named => named.Value,
             ExpressionKeyedTableFieldSyntax keyed => keyed.Value,
             _ => null
         };
         if (expression is not null && expression is not TableConstructorExpressionSyntax)
-            throw new InvalidDataException("The server mission list must be a literal table.");
+            throw new InvalidDataException(ManagerLocalization.Translate("The server mission list must be a literal table."));
         var list = expression as TableConstructorExpressionSyntax;
         var literal = WeatherLua.ReadTable(cfg, rejectDuplicates: true);
         var entries = literal.Get("missionList") as LuaDataTable ?? new LuaDataTable();
@@ -40,7 +40,7 @@ internal sealed partial class DcsDedicatedServerPlatform
         for (var index = 1; index <= entries.Entries.Count; index++)
         {
             if (entries.Get(index) is not string path || string.IsNullOrWhiteSpace(path))
-                throw new InvalidDataException("The server mission list has missing or unsupported entries.");
+                throw new InvalidDataException(ManagerLocalization.Translate("The server mission list has missing or unsupported entries."));
             var full = Path.GetFullPath(Path.IsPathFullyQualified(path) ? path : Path.Combine(root, path));
             listed.Add(physical is null ? full : physical(full));
         }
@@ -51,14 +51,15 @@ internal sealed partial class DcsDedicatedServerPlatform
             var full = physical is null ? Path.GetFullPath(output) : physical(output);
             if (!Path.IsPathFullyQualified(output) || !DcsDedicatedServerService.ContainsPath(root, full)
                 || !Path.GetExtension(full).Equals(".miz", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("An offline mission entry must be a MIZ inside this instance's Missions folder.");
-            if (listed.Contains(full)) outcomes.Add(new(output, "Already listed", target.DisplayName + ": already in the server list."));
+                throw new InvalidDataException(ManagerLocalization.Translate("An offline mission entry must be a MIZ inside this instance's Missions folder."));
+            if (listed.Contains(full))
+                outcomes.Add(new(output, "Already listed", ManagerLocalization.Translate("{0}: already in the server list.", target.DisplayName)));
             else if (DcsDedicatedServerService.HasBotCounterpart(root, full))
-                outcomes.Add(new(output, "Not added", target.DisplayName + ": a ServerBot copy already exists; manage that entry through the bot."));
+                outcomes.Add(new(output, "Not added", ManagerLocalization.Translate("{0}: a ServerBot copy already exists; manage that entry through the bot.", target.DisplayName)));
             else
             {
                 listed.Add(full); added.Add(full);
-                outcomes.Add(new(output, "Added", target.DisplayName + ": added to the stopped server's mission list."));
+                outcomes.Add(new(output, "Added", ManagerLocalization.Translate("{0}: added to the stopped server's mission list.", target.DisplayName)));
             }
         }
         if (added.Count == 0) return new(text, outcomes);
@@ -80,14 +81,14 @@ internal sealed partial class DcsDedicatedServerPlatform
         token.ThrowIfCancellationRequested();
         var root = CanonicalPath(target.MissionsDirectory);
         var profile = Directory.GetParent(Path.GetFullPath(target.MissionsDirectory))?.FullName
-            ?? throw new InvalidDataException("The server profile could not be resolved.");
+            ?? throw new InvalidDataException(ManagerLocalization.Translate("The server profile could not be resolved."));
         var settings = Path.Combine(profile, "Config", "serverSettings.lua");
         var log = Path.Combine(profile, "Logs", "dcs.log");
         var settingsIdentity = CanonicalPath(settings);
         var utf8 = new UTF8Encoding(false, true);
         VerifyStopped(snapshot);
         if (new FileInfo(settings).Length > 4 * 1024 * 1024)
-            throw new InvalidDataException("The server settings are too large to verify.");
+            throw new InvalidDataException(ManagerLocalization.Translate("The server settings are too large to verify."));
         var original = File.ReadAllBytes(settings);
         var text = utf8.GetString(original).TrimStart('\uFEFF');
         var plan = AppendOfflineMissionList(text, target with { MissionsDirectory = root }, outputs, physical);
@@ -105,21 +106,22 @@ internal sealed partial class DcsDedicatedServerPlatform
                 VerifyStopped(CaptureCapabilities(token));
                 if (!CanonicalPath(settings).Equals(settingsIdentity, StringComparison.OrdinalIgnoreCase)
                     || !SHA256.HashData(File.ReadAllBytes(settings)).SequenceEqual(beforeHash))
-                    throw new InvalidDataException("The server settings changed before registration; no edit was applied.");
+                    throw new InvalidDataException(ManagerLocalization.Translate("The server settings changed before registration; no edit was applied."));
                 foreach (var output in plan.Outcomes.Where(item => item.RegistrationState == "Added"))
                     if (!File.Exists(output.OutputPath) || !DcsDedicatedServerService.ContainsPath(root, CanonicalPath(output.OutputPath)))
-                        throw new InvalidDataException("A saved mission moved or disappeared before registration.");
+                        throw new InvalidDataException(ManagerLocalization.Translate("A saved mission moved or disappeared before registration."));
                 mayHaveCommitted = true;
             });
             VerifyStopped(CaptureCapabilities(token));
             if (!File.ReadAllBytes(settings).SequenceEqual(utf8.GetBytes(plan.Text)))
-                throw new IOException("The server settings changed during registration.");
+                throw new IOException(ManagerLocalization.Translate("The server settings changed during registration."));
             return plan.Outcomes;
         }
         catch (Exception error) when (mayHaveCommitted && (Unavailable(error) || error is OperationCanceledException))
         {
             return plan.Outcomes.Select(item => item.RegistrationState != "Added" ? item : item with {
-                RegistrationState = "Unconfirmed", Message = "The offline list edit could not be fully confirmed; no retry was sent. " + error.Message }).ToArray();
+                RegistrationState = "Unconfirmed",
+                Message = ManagerLocalization.Translate("The offline list edit could not be fully confirmed; no retry was sent. {0}", error.Message) }).ToArray();
         }
 
         void VerifyStopped(DcsCapabilitySnapshot capabilities) =>
@@ -170,7 +172,7 @@ internal sealed partial class DcsDedicatedServerPlatform
             || root.StartsWith(@"\\", StringComparison.Ordinal) || !CanonicalPath(target.MissionsDirectory).Equals(root, StringComparison.OrdinalIgnoreCase)
             || !DcsDedicatedServerService.ContainsPath(CanonicalPath(profile), settingsIdentity)
             || !File.Exists(log) || LogOwners(log).Length != 0)
-            throw new InvalidDataException("This dedicated instance could not be verified as stopped; its settings were not edited.");
+            throw new InvalidDataException(ManagerLocalization.Translate("This dedicated instance could not be verified as stopped; its settings were not edited."));
         // The target's own bounded startup header supplies offline dedicated-profile provenance.
         using var reader = new StreamReader(new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete), utf8, true);
         var buffer = new char[65536]; var count = reader.ReadBlock(buffer, 0, buffer.Length);
@@ -178,11 +180,11 @@ internal sealed partial class DcsDedicatedServerPlatform
         var command = Regex.Match(header, @"Command line:\s*""(?<exe>[^""\r\n]+DCS_server\.exe)""(?<args>[^\r\n]*)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
         var instance = Regex.Match(command.Groups["args"].Value, @"(?:^|\s)-w\s+(?:""(?<name>[^""]+)""|(?<name>\S+))", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
         if (!command.Success || !instance.Success || !instance.Groups["name"].Value.Equals(Path.GetFileName(profile), StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("The instance log does not identify this stopped dedicated profile; its settings were not edited.");
+            throw new InvalidDataException(ManagerLocalization.Translate("The instance log does not identify this stopped dedicated profile; its settings were not edited."));
         var executable = CanonicalPath(command.Groups["exe"].Value);
         var installation = Directory.GetParent(Path.GetDirectoryName(executable)!)?.FullName;
         if (!Path.GetFileName(executable).Equals("DCS_server.exe", StringComparison.OrdinalIgnoreCase)
             || !capabilities.DedicatedInstallations.Contains(installation, StringComparer.OrdinalIgnoreCase))
-            throw new InvalidDataException("The instance log does not identify a verified dedicated installation; its settings were not edited.");
+            throw new InvalidDataException(ManagerLocalization.Translate("The instance log does not identify a verified dedicated installation; its settings were not edited."));
     }
 }

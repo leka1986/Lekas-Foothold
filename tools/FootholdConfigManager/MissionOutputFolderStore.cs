@@ -14,7 +14,7 @@ internal static class MissionOutputFolderStore
         catch (FileNotFoundException) { return null; }
         catch (DirectoryNotFoundException) { return null; }
         return Normalize(JsonSerializer.Deserialize<string>(json)
-            ?? throw new InvalidDataException("The saved custom output folder is empty."));
+            ?? throw ValidationError(() => ManagerLocalization.Lookup("Ui.Download.EmptyOutputFolder")));
     }
 
     internal static string Save(string folder)
@@ -24,10 +24,20 @@ internal static class MissionOutputFolderStore
         return normalized;
     }
 
+    private static InvalidDataException ValidationError(Func<string> format)
+    {
+        var error = new InvalidDataException(format());
+        error.Data[typeof(MissionOutputFolderStore)] = format;
+        return error;
+    }
+
+    internal static string GetLocalizedErrorDetail(Exception error) =>
+        error.Data[typeof(MissionOutputFolderStore)] is Func<string> format ? format() : error.Message;
+
     private static string Normalize(string folder)
     {
         if (string.IsNullOrWhiteSpace(folder) || !Path.IsPathFullyQualified(folder))
-            throw new InvalidDataException("Choose a full custom output folder path.");
+            throw ValidationError(() => ManagerLocalization.Lookup("Ui.Download.InvalidOutputFolder"));
         return Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
     }
 }

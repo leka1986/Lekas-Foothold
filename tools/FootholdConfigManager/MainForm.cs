@@ -23,6 +23,7 @@ internal sealed partial class MainForm : Form
     private const string ImportedNewBadgeTag = "ImportedNewBadge";
     private const string LockedPrefixTag = "LockedPrefix";
     private const string ConfigSearchTargetNamePrefix = "ConfigSearchTarget:";
+    private const string FullTableChoiceSuffix = " (full table)";
     private const int ConfigBackupRetention = 5;
     private const int CategoryPanelCacheCapacity = 18;
     private static readonly JsonSerializerOptions StoredDefaultsJsonOptions = new() { WriteIndented = true };
@@ -50,7 +51,7 @@ internal sealed partial class MainForm : Form
     private static Color LockedTextColor = Color.Firebrick;
 
     private sealed record UndoStep(
-        string Description,
+        Func<string> Describe,
         Action Action,
         Action? RefreshAction,
         string? CollapseKey = null,
@@ -61,7 +62,8 @@ internal sealed partial class MainForm : Form
     private sealed record StringListBucketItem(string Value, ConfigStringListItem? Item, bool IsActive, bool CatalogOnly, bool IsNew);
     private sealed record ImportedNewEntryMarker(string Category, string DisplayKey);
     private sealed record SideMultiplierPreviewBinding(ConfigEntry Entry, NumericUpDown Input, bool IsRed);
-    private sealed record StageEditorBinding(string Key, DataGridView Grid, Control Actions, Label LockNote, Label LockedPrefix, Func<string> GetDifficulty);
+    private sealed record StageEditorBinding(string Key, DataGridView Grid, Button AddButton, Button RemoveButton,
+        Label LockNote, Label LockedPrefix, Func<string> GetDifficulty);
     private sealed class EntryEditorBinding
     {
         public EntryEditorBinding(ConfigEntry entry, Control editor, Label lockedPrefix, Label helpText, string description)
@@ -288,10 +290,11 @@ internal sealed partial class MainForm : Form
             using var fill = new SolidBrush(fillColor);
             using var shape = ConfigSearchSurface.RoundedRectangle(new RectangleF(0.5F, 0.5F, bounds.Width - 1, bounds.Height - 1), 5);
             e.Graphics.FillPath(fill, shape);
-            var borderColor = Enabled && (_hover || _pressed)
-                ? HoverBorderColor.IsEmpty ? BrandColor : HoverBorderColor
+            var showHover = Enabled && _hover;
+            var borderColor = showHover ? InteractionHoverColor
+                : Enabled && _pressed ? HoverBorderColor.IsEmpty ? BrandColor : HoverBorderColor
                 : NormalBorderColor.IsEmpty ? BorderColor : NormalBorderColor;
-            using var border = new Pen(borderColor, _pressed ? 2 : 1);
+            using var border = new Pen(borderColor, showHover ? InteractionHoverWidth : _pressed ? 2 : 1);
             e.Graphics.DrawPath(border, shape);
 
             var undoIcon = IconKind == ToolbarIconKind.Undo;
@@ -370,6 +373,9 @@ internal sealed partial class MainForm : Form
 
     internal sealed partial class SmoothDataGridView : DataGridView
     {
+        private Point _hoveredCell = new(-1, -1);
+        internal int HoverOutlineRadius { get; set; } = 4;
+
         internal event EventHandler? ColumnWidthPreferencesReset;
         internal void OnColumnWidthPreferencesReset() => ColumnWidthPreferencesReset?.Invoke(this, EventArgs.Empty);
 
@@ -377,6 +383,70 @@ internal sealed partial class MainForm : Form
         {
             DoubleBuffered = true;
             InitializeScrollbarPresentation();
+            MouseLeave += (_, _) => ClearCellHover();
+            Scroll += (_, _) => ClearCellHover();
+            VisibleChanged += (_, _) => { if (!Visible) ClearCellHover(); };
+            RowsAdded += (_, _) => ClearCellHover();
+            RowsRemoved += (_, _) => ClearCellHover();
+            ColumnRemoved += (_, _) => ClearCellHover();
+            Sorted += (_, _) => ClearCellHover();
+        }
+
+        internal void ClearCellHover() => SetHoveredCell(new Point(-1, -1));
+
+        internal bool IsCellHovered(int column, int row) => row >= 0 && column >= 0 && _hoveredCell == new Point(column, row);
+
+        protected override void OnCellMouseEnter(DataGridViewCellEventArgs e)
+        {
+            if (e.RowIndex >= 0 && e.ColumnIndex >= 0)
+                SetHoveredCell(new Point(e.ColumnIndex, e.RowIndex));
+            else
+                ClearCellHover();
+            base.OnCellMouseEnter(e);
+        }
+
+        protected override void OnCellMouseLeave(DataGridViewCellEventArgs e)
+        {
+            if (IsCellHovered(e.ColumnIndex, e.RowIndex)) ClearCellHover();
+            base.OnCellMouseLeave(e);
+        }
+
+        private void SetHoveredCell(Point cell)
+        {
+            if (_hoveredCell == cell) return;
+            var previous = _hoveredCell;
+            _hoveredCell = cell;
+            InvalidateHoverCell(previous);
+            InvalidateHoverCell(cell);
+        }
+
+        private void InvalidateHoverCell(Point cell)
+        {
+            if ((uint)cell.X < (uint)ColumnCount && (uint)cell.Y < (uint)RowCount)
+                InvalidateCell(cell.X, cell.Y);
+        }
+
+        protected override void OnCellPainting(DataGridViewCellPaintingEventArgs e)
+        {
+            base.OnCellPainting(e);
+            if (ReadGridChangeMark(e.ColumnIndex, e.RowIndex) is { } pending)
+            {
+                PaintGridChange(e, pending);
+                return;
+            }
+            if (!IsCellHovered(e.ColumnIndex, e.RowIndex) ||
+                (IsCurrentCellInEditMode && CurrentCellAddress == _hoveredCell)) return;
+            if (!e.Handled) e.Paint(e.ClipBounds, e.PaintParts);
+            PaintGridHoverOutline(e.Graphics!, e.CellBounds, HoverOutlineRadius);
+            e.Handled = true;
+        }
+
+        private static void PaintGridHoverOutline(Graphics graphics, Rectangle bounds, int radius)
+        {
+            if (bounds.Width < 4 || bounds.Height < 4) return;
+            using var outline = ConfigSearchSurface.RoundedRectangle(Rectangle.Inflate(bounds, -1, -1), radius);
+            using var pen = new Pen(InteractionHoverColor, InteractionHoverWidth);
+            graphics.DrawPath(pen, outline);
         }
     }
 
@@ -407,7 +477,7 @@ internal sealed partial class MainForm : Form
         private Color _iconColor;
         private Color _hoverColor;
 
-        public ConfigSearchSurface(TextBox input, bool isSearch = true)
+        public ConfigSearchSurface(TextBox input, bool isSearch = true, bool trackInputHover = false)
         {
             _input = input;
             _isSearch = isSearch;
@@ -431,6 +501,11 @@ internal sealed partial class MainForm : Form
             _input.FontChanged += (_, _) => PerformLayout();
             _input.GotFocus += (_, _) => Invalidate();
             _input.LostFocus += (_, _) => Invalidate();
+            if (isSearch || trackInputHover)
+            {
+                _input.MouseEnter += (_, e) => OnMouseEnter(e);
+                _input.MouseLeave += (_, e) => OnMouseLeave(e);
+            }
         }
 
         public void ApplyMetrics(int horizontalPadding, int iconSize, int iconGap, int clearWidth, int cornerRadius)
@@ -454,6 +529,7 @@ internal sealed partial class MainForm : Form
             BackColor = surfaceColor;
             _input.BackColor = surfaceColor;
             _input.ForeColor = PrimaryTextColor;
+            if (_input is CueTextBox cueInput) cueInput.CueColor = iconColor;
             Invalidate();
         }
 
@@ -519,6 +595,25 @@ internal sealed partial class MainForm : Form
             base.OnMouseDown(e);
         }
 
+        internal sealed class CueTextBox : TextBox
+        {
+            internal Color CueColor { get; set; }
+            internal string CueText { get; init; } = "";
+
+            protected override void WndProc(ref Message message)
+            {
+                base.WndProc(ref message);
+                if (message.Msg is not (0x000F or 0x0318) || Focused || TextLength != 0 || !IsHandleCreated) return;
+                if (message.Msg == 0x0318 && message.WParam == IntPtr.Zero) return;
+                using var graphics = message.Msg == 0x0318 ? Graphics.FromHdc(message.WParam) : Graphics.FromHwnd(Handle);
+                TextRenderer.DrawText(graphics, CueText, Font, ClientRectangle, CueColor,
+                    TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            }
+
+            protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+            protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
+        }
+
         protected override void OnMouseUp(MouseEventArgs e)
         {
             if (e.Button == MouseButtons.Left &&
@@ -549,8 +644,9 @@ internal sealed partial class MainForm : Form
             e.Graphics.FillPath(surface, path);
 
             var focused = _input.Focused;
-            var borderColor = focused ? _focusColor : _hover ? ColorBlend(_borderColor, _focusColor, 0.35F) : _borderColor;
-            using var border = new Pen(borderColor, focused ? 1.8F : 1F);
+            var showHover = Enabled && _hover;
+            var borderColor = showHover ? InteractionHoverColor : focused ? _focusColor : _borderColor;
+            using var border = new Pen(borderColor, showHover ? InteractionHoverWidth : focused ? 1.8F : 1F);
             e.Graphics.DrawPath(border, path);
 
             if (_isSearch) DrawSearchIcon(e.Graphics, focused ? _focusColor : _iconColor);
@@ -720,7 +816,8 @@ internal sealed partial class MainForm : Form
             var g = e.Graphics;
             g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
             using var background = new SolidBrush(_pressed ? SelectionBackground : _hover ? HeaderBackground : ButtonBackground);
-            using var border = new Pen(BorderColor);
+            var showHover = Enabled && _hover;
+            using var border = new Pen(showHover ? InteractionHoverColor : BorderColor, showHover ? InteractionHoverWidth : 1);
             var buttonBounds = new Rectangle(1, 1, Width - 3, Height - 3);
             g.FillRectangle(background, buttonBounds);
             g.DrawRectangle(border, buttonBounds);
@@ -1343,8 +1440,9 @@ internal sealed partial class MainForm : Form
     };
 
     private readonly TextBox _pathBox = new();
-    private readonly ComboBox _instanceBox = new WheelSafeComboBox();
-    private readonly ComboBox _configVariantBox = new WheelSafeComboBox();
+    private sealed class InstanceToolbarComboBox : WheelSafeComboBox { }
+    private readonly ComboBox _instanceBox = new InstanceToolbarComboBox();
+    private readonly ComboBox _configVariantBox = new InstanceToolbarComboBox();
     private readonly TextBox _searchBox = new();
     private readonly TextBox _rawSearchBox = new();
     private readonly ComboBox _sectionFilter = new WheelSafeComboBox();
@@ -1400,7 +1498,7 @@ internal sealed partial class MainForm : Form
     private TableLayoutPanel? _topAreaLayout;
     private TableLayoutPanel? _toolbarLayout;
     private TableLayoutPanel? _instanceLayout;
-    private TableLayoutPanel? _zoomLayout;
+
     private TableLayoutPanel? _leftRailLayout;
     private DcsDesanitizeStatus _dcsDesanitizeStatus = DcsDesanitizeStatus.FileNotSelected;
     private SplitContainer? _mainSplit;
@@ -1408,7 +1506,8 @@ internal sealed partial class MainForm : Form
 
     private ConfigDocument? _document;
     private ConfigEntry? _activeEntry;
-    private readonly RuntimeSettings _settings = RuntimeSettings.Load();
+    private readonly RuntimeSettings _settings;
+    private ManagerLocalization _localization;
     private readonly StringListCatalogStore _stringListCatalog = StringListCatalogStore.Load();
     private readonly PendingNewItemStore _pendingNewItemStore = PendingNewItemStore.Load();
     private PendingNewItemSession? _pendingNewItemSession;
@@ -1434,6 +1533,7 @@ internal sealed partial class MainForm : Form
     private readonly UiViewGeneration _uiViewGeneration = new();
     private readonly HashSet<string> _dirtyCategoryPanels = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, Point> _categoryScrollPositions = new(StringComparer.OrdinalIgnoreCase);
+    private (string Category, long Generation, Point Position)? _pendingCategoryScrollRestore;
     private readonly Dictionary<string, HashSet<string>> _unseenImportedNewEntryKeysByCategory = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _activeImportedNewEntryKeys = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _viewedStageDifficulties = new(StringComparer.Ordinal);
@@ -1459,9 +1559,17 @@ internal sealed partial class MainForm : Form
     private string? _lastUiMapSignature;
 
     public MainForm(bool requestAdminOnLoad = false)
+        : this(requestAdminOnLoad, RuntimeSettings.Load())
     {
+    }
+
+    internal MainForm(bool requestAdminOnLoad, RuntimeSettings settings)
+    {
+        _settings = settings;
         _requestAdminOnLoad = requestAdminOnLoad;
-        Text = "Foothold Config Manager";
+        _localization = ManagerLocalization.Load(_settings.UiLanguage);
+        ManagerLocalization.Activate(_localization);
+        Text = ManagerWindowTitle(ManagerBuildInfo.VersionText);
         ApplyApplicationIcon();
         MinimumSize = GetMainMinimumSize(Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1920, 1080));
         StartPosition = FormStartPosition.Manual;
@@ -1477,7 +1585,7 @@ internal sealed partial class MainForm : Form
         ApplyThemeToShell();
         RefreshDcsDesanitizeStatus(updateStatusLine: false);
         EnableMizDragDrop();
-        FormClosing += (_, _) => SaveWindowSize();
+        FormClosing += SaveWindowSizeOnClose;
         FormClosed += (_, _) =>
         {
             DisposeConfigSearchRefreshTimer();
@@ -1547,8 +1655,8 @@ internal sealed partial class MainForm : Form
             if (HasChanges())
             {
                 var answer = MessageBox.Show(this,
-                    "You have unsaved configuration changes. Save them before closing?\n\nYes: save and close.\nNo: close without saving.\nCancel: return to the Manager.",
-                    "Unsaved changes", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button3);
+                    ManagerLocalization.Translate("You have unsaved configuration changes. Save them before closing?\n\nYes: save and close.\nNo: close without saving.\nCancel: return to the Manager."),
+                    ManagerLocalization.Translate("Unsaved changes"), MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button3);
                 if (answer == DialogResult.Yes)
                 {
                     SaveConfig();
@@ -1610,14 +1718,14 @@ internal sealed partial class MainForm : Form
             return;
         }
 
-        MainBackground = Color.FromArgb(0xF5, 0xF8, 0xFB);
-        EditorBackground = Color.White;
-        InputBackground = Color.FromArgb(0xF0, 0xF5, 0xFB);
-        PrimaryTextColor = Color.FromArgb(0x18, 0x2B, 0x41);
-        HelpTextColor = Color.FromArgb(0x41, 0x59, 0x72);
-        BorderColor = Color.FromArgb(0xC8, 0xD4, 0xE1);
+        MainBackground = Color.FromArgb(0xDC, 0xE5, 0xED);
+        EditorBackground = Color.FromArgb(0xED, 0xF3, 0xF7);
+        InputBackground = Color.FromArgb(0xF4, 0xF8, 0xFB);
+        PrimaryTextColor = Color.FromArgb(0x17, 0x2D, 0x43);
+        HelpTextColor = Color.FromArgb(0x38, 0x53, 0x6D);
+        BorderColor = Color.FromArgb(0x9A, 0xAF, 0xC1);
         ButtonBackground = InputBackground;
-        HeaderBackground = InputBackground;
+        HeaderBackground = Color.FromArgb(0xCC, 0xDC, 0xE9);
         SelectionBackground = Color.FromArgb(0xD7, 0xE8, 0xFA);
         SelectionText = PrimaryTextColor;
         UndoBackground = Color.FromArgb(244, 232, 203);
@@ -1635,16 +1743,16 @@ internal sealed partial class MainForm : Form
         if (_configLoadingOperation) return;
         await RunConfigLoadingAsync(async (progress, token) =>
         {
+            token.ThrowIfCancellationRequested();
+            SaveRenderedCategoryScroll();
             RestoreConfigSearchHighlight();
             _darkMode = !_darkMode;
             _settings.DarkMode = _darkMode;
             _settings.Save();
             ApplyThemePalette();
             ApplyThemeToShell();
-            ClearCategoryPanelCache();
-            RefreshCurrentView(invalidateCachedPanels: false);
-            await PrepareConfigViewsAsync(progress, token);
-            await PrepareMissionSettingsAsync(progress, token);
+            InvalidateCategoryAppearance();
+            await PrepareConfigAppearanceAsync(progress, token, refreshSelection: true);
             SetStatus(_darkMode ? "Dark mode enabled." : "Light mode enabled.");
         }, CancellationToken.None, _darkMode ? "Switching to light mode…" : "Switching to dark mode…");
     }
@@ -1661,8 +1769,6 @@ internal sealed partial class MainForm : Form
             foreach (Control group in _toolbarLayout.Controls)
                 group.BackColor = EditorBackground;
         }
-        if (_contextPresetName is not null)
-            _contextPresetName.BackColor = EditorBackground;
         if (_darkMode && _instanceLayout is not null)
         {
             _instanceLayout.BackColor = EditorBackground;
@@ -1710,28 +1816,59 @@ internal sealed partial class MainForm : Form
 
     private void StyleToolbarMenus()
     {
-        StyleToolbarMenu(_fileMenu);
-        StyleToolbarMenu(_updateConfigMenu);
-        StyleToolbarMenu(_manageInstanceMenu);
-        StyleToolbarMenu(_zoomLabel.ContextMenuStrip);
+        var rowHeight = Math.Max(Zoomed(40), _fileMenuButton?.Height ?? 0);
+        StyleToolbarMenu(_fileMenu, rowHeight);
+        StyleToolbarMenu(_updateConfigMenu, rowHeight);
+        StyleToolbarMenu(_manageInstanceMenu, rowHeight);
+        StyleToolbarMenu(_zoomLabel.ContextMenuStrip, rowHeight);
+        StyleToolbarMenu(_languageButton?.ContextMenuStrip, rowHeight, fitToText: true);
     }
 
-    private void StyleToolbarMenu(ContextMenuStrip? menu)
+    private void StyleToolbarMenu(ContextMenuStrip? menu, int toolbarRowHeight = 0, bool fitToText = false)
     {
         if (menu is null)
         {
             return;
         }
 
-        menu.Font = Font;
+        menu.Font = toolbarRowHeight > 0 ? GetConfigValueFont(2.1f) : Font;
         menu.BackColor = ButtonBackground;
         menu.ForeColor = PrimaryTextColor;
         if (menu.Renderer is not ToolbarMenuRenderer)
             menu.Renderer = new ToolbarMenuRenderer();
+        var width = Zoomed(106);
+        if (toolbarRowHeight > 0)
+        {
+            if (fitToText)
+            {
+                width = Math.Max(width, GetLanguageMenuTextWidth(menu) + Zoomed(14));
+            }
+            else
+            {
+                foreach (ToolStripItem item in menu.Items)
+                {
+                    if (item is ToolStripMenuItem)
+                        width = Math.Max(width, item.GetPreferredSize(Size.Empty).Width);
+                }
+            }
+            menu.MinimumSize = new Size(width + menu.Padding.Horizontal, 0);
+            if (fitToText)
+            {
+                // WinForms includes the check gutter in its preferred item width.
+                menu.MaximumSize = menu.MinimumSize;
+                width = menu.MinimumSize.Width - menu.Padding.Right;
+            }
+        }
+        var itemSize = new Size(width, toolbarRowHeight);
         foreach (ToolStripItem item in menu.Items)
         {
             item.BackColor = ButtonBackground;
             item.ForeColor = PrimaryTextColor;
+            if (toolbarRowHeight > 0 && item is ToolStripMenuItem)
+            {
+                item.AutoSize = false;
+                item.Size = itemSize;
+            }
         }
     }
 
@@ -1780,9 +1917,8 @@ internal sealed partial class MainForm : Form
                 {
                     if (control is ComboBox configChoice) owner.StyleConfigDropdown(configChoice);
                     else control.Font = control is NumericUpDown ? owner.ConfigDropdownFont : owner.ConfigCellValueFont;
-                    var scalar = control.Parent is TableLayoutPanel { ColumnCount: 2 } direct && direct.Name.StartsWith("ConfigSearchTarget:", StringComparison.Ordinal)
-                        ? direct : control.Parent?.Parent is TableLayoutPanel { ColumnCount: 2 } nested && nested.Name.StartsWith("ConfigSearchTarget:", StringComparison.Ordinal) ? nested : null;
-                    if (scalar is not null)
+                    if (control.Parent is EditorLayoutPanel { SettingsValueColumn: not null } ||
+                        control.Parent?.Parent is EditorLayoutPanel { SettingsValueColumn: not null })
                     {
                         control.Font = owner.GetConfigValueFont(2.1f);
                         if (control is ComboBox alignedChoice) alignedChoice.ItemHeight = control.Font.Height + 4;
@@ -1874,6 +2010,8 @@ internal sealed partial class MainForm : Form
         }
         if (control is EditorSection section) section.ApplySectionPalette();
         if (control is WarehouseCard card) card.ApplyWarehousePalette();
+        if (control is AiFlightEditor flights) flights.ApplyFlightPalette();
+        if (control is AiFlightRoleView flightRoles) flightRoles.ApplyFlightPalette();
         if (control is Panel { Name: "MissionDownloadsPanel" } && control.FindForm() is MainForm downloadOwner)
             downloadOwner.LayoutMissionDownloads();
     }
@@ -1885,13 +2023,15 @@ internal sealed partial class MainForm : Form
             _themeButton.BackColor = MainBackground;
             _themeButton.ForeColor = PrimaryTextColor;
             _themeButton.SetDarkMode(_darkMode);
-            _toolTip.SetToolTip(_themeButton, _darkMode ? "Switch to light mode." : "Switch to dark mode.");
+            _toolTip.SetToolTip(_themeButton, _darkMode
+                ? ManagerLocalization.Translate("Switch to light mode.") : ManagerLocalization.Translate("Switch to dark mode."));
         }
 
         if (_themeModeButton is not null)
         {
             _themeModeButton.Invalidate();
-            _toolTip.SetToolTip(_themeModeButton, _darkMode ? "Switch to light mode." : "Switch to dark mode.");
+            _toolTip.SetToolTip(_themeModeButton, _darkMode
+                ? ManagerLocalization.Translate("Switch to light mode.") : ManagerLocalization.Translate("Switch to dark mode."));
         }
     }
 
@@ -2071,31 +2211,46 @@ internal sealed partial class MainForm : Form
         };
         _topToolbarButtons.Clear();
         _fileMenu = new ContextMenuStrip { ShowImageMargin = false, ShowCheckMargin = false };
-        _fileMenu.Items.Add("Open Config…", null, (_, _) => OpenConfig());
-        _fileMenu.Items.Add("Reload", null, (_, _) => ReloadConfig());
-        _fileMenu.Items.Add("Restore Defaults", null, (_, _) => RestoreConfigDefaults());
+        void AddFileItem(string key, EventHandler click) =>
+            _fileMenu.Items.Add(new ToolStripMenuItem(_localization.Text(key), null, click) { Name = key });
+        AddFileItem("OpenConfig", (_, _) => OpenConfig());
+        AddFileItem("Reload", (_, _) => ReloadConfig());
+        AddFileItem("RestoreDefaults", (_, _) => RestoreConfigDefaults());
+        if (ManagerDataLocation.IsManaged)
+        {
+            _fileMenu.Items.Add(new ToolStripSeparator());
+            AddFileItem("ChangeManagerDataFolder", async (_, _) => await ChangeManagerDataFolderAsync());
+        }
         ToolbarIconButton fileButton = null!;
-        fileButton = MakeToolbarButton("File ▼",
+        fileButton = MakeToolbarButton(_localization.Text("File") + " ▼",
             () => _fileMenu.Show(fileButton, new Point(0, fileButton.Height)),
-            "Open, reload, or restore a config.", ToolbarIconKind.Open);
+            "Open, reload, or restore a config, or change the Manager data folder.", ToolbarIconKind.Open);
         fileButton.ContextMenuStrip = _fileMenu;
+        BindShellToolbarHelp(fileButton, "Open, reload, or restore a config, or change the Manager data folder.");
         _fileMenuButton = fileButton;
         actions.Controls.Add(fileButton);
-        _updatesButton = MakeLeftToolButton("Updates", ShowUpdatesPanel, "Check Manager updates and Foothold mission releases.");
-        _updatesButton.Name = "UpdatesButton";
-        _updatesButton.Dock = DockStyle.None;
-        SizeTopToolbarButton(_updatesButton, 60);
+        var updates = (PreviewButton)MakeLeftToolButton(ManagerLocalization.Translate(DownloadsAndUpdatesCaption), ShowUpdatesPanel,
+            "Download Foothold missions and check for Manager and mission updates.");
+        BindShellToolbarHelp(updates, "Download Foothold missions and check for Manager and mission updates.");
+        updates.Name = "UpdatesButton";
+        updates.Dock = DockStyle.None;
+        updates.UseMnemonic = false;
+        updates.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        _updatesButton = updates;
         _topToolbarButtons.Add(_updatesButton);
         statusActions.Controls.Add(_updatesButton);
-        actions.Controls.Add(MakeToolbarButton("Mission settings", ShowWeatherWindow, "Choose mission settings, then drop a MIZ. Click again to return to Config.", ToolbarIconKind.Weather));
+        var missionSettingsButton = MakeToolbarButton("Mission settings", ShowWeatherWindow, "Choose mission settings, then drop a MIZ. Click again to return to Config.", ToolbarIconKind.Weather);
+        _shellLanguage.Bind(text => missionSettingsButton.Text = text, "Mission settings");
+        BindShellToolbarHelp(missionSettingsButton, "Choose mission settings, then drop a MIZ. Click again to return to Config.");
+        actions.Controls.Add(missionSettingsButton);
         _updateConfigMenu?.Dispose();
         _updateConfigMenu = new ContextMenuStrip
         {
             ShowImageMargin = false,
             ShowCheckMargin = false
         };
-        _updateConfigMenu.Items.Add("Update from MIZ…", null, (_, _) => InstallConfigFromMiz());
-        _updateConfigMenu.Items.Add("Update from Config File…", null, (_, _) => ImportValuesFromOldConfig());
+        AddLocalizedShellMenuItem(_updateConfigMenu, "Update from MIZ…", (_, _) => InstallConfigFromMiz());
+        AddLocalizedShellMenuItem(_updateConfigMenu, "Update from Config File…", (_, _) => ImportValuesFromOldConfig());
         StyleToolbarMenus();
         ToolbarIconButton updateConfigButton = null!;
         updateConfigButton = MakeToolbarButton(
@@ -2104,12 +2259,17 @@ internal sealed partial class MainForm : Form
             "Update the current config from a Foothold MIZ or another config file.",
             ToolbarIconKind.Import);
         updateConfigButton.ContextMenuStrip = _updateConfigMenu;
+        _shellLanguage.Bind(text => updateConfigButton.Text = text + " ▼", "Update Config");
+        BindShellToolbarHelp(updateConfigButton, "Update the current config from a Foothold MIZ or another config file.");
         actions.Controls.Add(updateConfigButton);
         statusActions.Controls.Add(MakeToolbarSeparator());
-        _undoButton = MakeToolbarButton("Undo", UndoLastChange, "Revert the last unsaved edit, add, or remove action.", ToolbarIconKind.Undo);
+        _undoButton = MakeToolbarButton(_localization.Text("Undo"), UndoLastChange, "Revert the last unsaved edit, add, or remove action.", ToolbarIconKind.Undo);
+        BindShellToolbarHelp(_undoButton, "Revert the last unsaved edit, add, or remove action.");
         statusActions.Controls.Add(_undoButton);
-        _saveButton = MakeToolbarButton("Save", SaveConfig, "Write pending changes to the current config.", ToolbarIconKind.Save);
+        _saveButton = MakeToolbarButton(_localization.Text("Save"), SaveConfig, "Write pending changes to the current config.", ToolbarIconKind.Save);
+        BindShellToolbarHelp(_saveButton, "Write pending changes to the current config.");
         statusActions.Controls.Add(_saveButton);
+        SizeTopToolbarButtons();
         UpdateEditActionButtonStates();
         panel.Controls.Add(actions, 0, 0);
         panel.Controls.Add(statusActions, 2, 0);
@@ -2117,7 +2277,7 @@ internal sealed partial class MainForm : Form
         _pathBox.Dock = DockStyle.Fill;
         _pathBox.ReadOnly = true;
         StyleInput(_pathBox);
-        SetToolbarHelp(_pathBox, "Current Foothold config file.");
+        BindShellToolbarHelp(_pathBox, "Current Foothold config file.");
         _pathBox.Visible = false;
         return panel;
     }
@@ -2127,7 +2287,6 @@ internal sealed partial class MainForm : Form
         if (_topAreaLayout is null || _instanceLayout is null || _toolbarLayout is null || _rootLayout is null)
             return;
 
-        if (_updatesButton is not null) SizeTopToolbarButton(_updatesButton, 60);
         _topAreaLayout.SuspendLayout();
         _toolbarLayout.Padding = new Padding(Zoomed(6), Zoomed(4), Zoomed(6), 0);
         _toolbarLayout.Margin = new Padding(0, 0, 0, 1);
@@ -2136,15 +2295,22 @@ internal sealed partial class MainForm : Form
         if (_fileMenuButton is { } file && _instanceMenuButton is { } instance)
         {
             instance.Margin = new Padding(file.Margin.Left, 0, file.Margin.Right, 0);
-            instance.Height = _instanceBox.PreferredHeight;
-            file.Width = ToolbarIconButtonWidth(instance.Text, 105, instance.Font);
+            file.Width = Math.Max(ToolbarIconButtonWidth(file.Text, GetTopToolbarButtonMinimum(file.Text), file.Font),
+                ToolbarIconButtonWidth(instance.Text, 105, instance.Font));
             SetColumnWidth(_instanceLayout, 0, file.Width + instance.Margin.Horizontal);
         }
-        if (_presetsButton is { } presets)
-            presets.Height = _instanceBox.PreferredHeight;
-        var toolbarSize = _toolbarLayout.GetPreferredSize(Size.Empty);
+
+        var actions = _toolbarLayout.GetControlFromPosition(0, 0)!;
+        var statusActions = _updatesButton!.Parent!;
+        var actionsSize = actions.GetPreferredSize(Size.Empty);
+        var statusSize = statusActions.GetPreferredSize(Size.Empty);
+        var wrapStatus = actionsSize.Width + statusSize.Width + _toolbarLayout.Padding.Horizontal > _toolbarLayout.ClientSize.Width;
+        var statusRow = wrapStatus ? 1 : 0;
+        if (_toolbarLayout.GetRow(statusActions) != statusRow)
+            _toolbarLayout.SetRow(statusActions, statusRow);
+        var actionsHeight = wrapStatus ? actionsSize.Height + statusSize.Height : Math.Max(actionsSize.Height, statusSize.Height);
         var presetLabelWidth = string.IsNullOrWhiteSpace(_contextPresetName?.Text)
-            ? 0 : LabelColumnWidth("Preset", 55);
+            ? 0 : HeaderLabelWidth(_contextPresetLabel!, 55);
         var fixedWidth = _instanceLayout.ColumnStyles[0].Width + _instanceLayout.ColumnStyles[2].Width
             + _instanceLayout.ColumnStyles[3].Width + _instanceLayout.ColumnStyles[4].Width
             + _instanceLayout.ColumnStyles[7].Width + presetLabelWidth;
@@ -2152,8 +2318,9 @@ internal sealed partial class MainForm : Form
             - _instanceLayout.Padding.Horizontal - (int)fixedWidth;
         var instanceWidth = Math.Clamp(remainingWidth - (presetLabelWidth > 0 ? Zoomed(140) : 0),
             Zoomed(60), Zoomed(340));
-        var instanceHeight = _instanceLayout.GetPreferredSize(Size.Empty).Height + _instanceLayout.Margin.Vertical;
-        var toolbarHeight = toolbarSize.Height + _toolbarLayout.Margin.Vertical;
+        var instanceHeight = Math.Max(_fileMenuButton!.Height + _instanceLayout.Padding.Vertical,
+            _instanceLayout.GetPreferredSize(Size.Empty).Height) + _instanceLayout.Margin.Vertical;
+        var toolbarHeight = actionsHeight + _toolbarLayout.Padding.Vertical + _toolbarLayout.Margin.Vertical;
         var firstRowHeight = Math.Max(Zoomed(50), toolbarHeight + Zoomed(4));
         var secondRowHeight = Math.Max(Zoomed(49), instanceHeight + Zoomed(4));
         SetRowHeight(_topAreaLayout, 0, firstRowHeight);
@@ -2194,21 +2361,70 @@ internal sealed partial class MainForm : Form
         return button;
     }
 
-    private void SizeTopToolbarButton(Control button, int minimumWidth)
+    private void SizeTopToolbarButtons()
     {
-        ApplyTopToolbarFont(button);
-        button.Width = button is PreviewButton { HasUpdateNotice: true }
+        var font = GetConfigValueFont(2.1f);
+        _updatesButton!.Font = font;
+        // GrowOnly would include the button's previous height when zoom decreases.
+        var height = Math.Max(Zoomed(40), _updatesButton.GetPreferredSize(Size.Empty).Height - Zoomed(2));
+        foreach (var button in _topToolbarButtons)
+        {
+            button.Font = font;
+            SizeTopToolbarButton(button, GetTopToolbarButtonMinimum(button.Text), height);
+        }
+    }
+
+    private void SizeTopToolbarButton(Control button, int minimumWidth, int? actionHeight = null)
+    {
+        if (actionHeight is null) ApplyTopToolbarFont(button);
+        button.Height = actionHeight ?? Math.Max(Zoomed(40), button.Font.Height + Zoomed(14));
+        button.Width = button is PreviewButton { HasUpdateNotice: true } notice
             ? TextRenderer.MeasureText(button.Text, button.Font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width
-              + TextRenderer.MeasureText("NEW", button.Font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width
+              + TextRenderer.MeasureText(notice.UpdateBadgeCaption, button.Font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width
               + Math.Max(68, Zoomed(68))
-            : button is ToolbarIconButton
-                ? ToolbarIconButtonWidth(button.Text, minimumWidth, button.Font)
+            : button is ToolbarIconButton icon
+                ? ToolbarIconButtonWidth(button.Text, minimumWidth, button.Font,
+                    icon.IconKind == ToolbarIconKind.Undo ? button.Height : 0)
                 : TopToolbarButtonWidth(button.Text, minimumWidth, button.Font);
-        button.Height = Math.Max(Zoomed(40), button.Font.Height + Zoomed(14));
         button.Margin = new Padding(Zoomed(3), Zoomed(2), Zoomed(3), 0);
         if (button is Button b)
             b.TextAlign = ContentAlignment.MiddleCenter;
     }
+
+    private void SizeInstanceToolbar()
+    {
+        var toolbarButton = _fileMenuButton!;
+        var font = toolbarButton.Font;
+        var height = toolbarButton.Height;
+        _instanceMenuButton!.Font = font;
+        _instanceMenuButton.Height = height;
+
+        foreach (var choice in new[] { _instanceBox, _configVariantBox })
+        {
+            choice.Font = font;
+            choice.Margin = new Padding(3, 0, 3, 0);
+            // The native dropdown owns its closed height, including the window border.
+            var frameHeight = choice.Height - choice.ItemHeight;
+            choice.ItemHeight = Math.Max(font.Height, height - frameHeight);
+        }
+
+        var presets = _presetsButton!;
+        presets.Font = font;
+        presets.Height = height;
+        presets.Margin = new Padding(3, 0, 3, 0);
+        SetColumnWidth(_instanceLayout!, 7, Math.Max(Zoomed(110), presets.PreferredSize.Width) + presets.Margin.Horizontal);
+        foreach (var label in _instanceLayout!.Controls.OfType<Label>())
+        {
+            label.Dock = DockStyle.Top;
+            label.Font = font;
+            label.Height = height;
+        }
+        _showAdvanced.Font = font;
+        SetColumnWidth(_instanceLayout, 4, ShouldShowAdvancedToggle() ? _showAdvanced.PreferredSize.Width + _showAdvanced.Margin.Horizontal : 0);
+    }
+
+    private int HeaderLabelWidth(Label label, int minimum) =>
+        Math.Max(Zoomed(minimum), label.PreferredWidth + label.Margin.Horizontal + Zoomed(8));
 
     private void ApplyTopToolbarFont(Control control)
     {
@@ -2221,6 +2437,7 @@ internal sealed partial class MainForm : Form
 
     private int GetTopToolbarButtonMinimum(string text)
     {
+        if (text == _localization.Text("Undo")) return 78;
         return text switch
         {
             "Open Config" => 60,
@@ -2228,7 +2445,6 @@ internal sealed partial class MainForm : Form
             "Validate" => 60,
             "Update Config ▼" => 60,
             "Restore Defaults" => 60,
-            "Undo" => 78,
             "Save" => 60,
             _ => 60
         };
@@ -2259,11 +2475,26 @@ internal sealed partial class MainForm : Form
             Margin = new Padding(2, Zoomed(2), 2, 0)
         };
         StyleToolbarIconButton(button);
-        SizeTopToolbarButton(button, GetTopToolbarButtonMinimum(text));
-        _topToolbarButtons.Add(button);
+        if (iconKind == ToolbarIconKind.Instance)
+            SizeTopToolbarButton(button, GetTopToolbarButtonMinimum(text));
+        else
+            _topToolbarButtons.Add(button);
         button.Click += (_, _) => action();
         SetToolbarHelp(button, helpText);
         return button;
+    }
+
+    private sealed class PresetNameLabel : Label
+    {
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var bounds = ClientRectangle;
+            if (bounds.Width > 1 && bounds.Height > 1)
+            {
+                InputChrome.DrawFrame(e.Graphics, bounds, InputBackground, ControlBorderColor, DeviceDpi / 96f);
+            }
+            base.OnPaint(e);
+        }
     }
 
     private Control BuildInstanceBar()
@@ -2280,23 +2511,26 @@ internal sealed partial class MainForm : Form
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, ToolbarButtonWidth("Presets...", 110)));
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
-        _instanceBox.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-        _instanceBox.AccessibleName = "Selected instance";
+        _instanceBox.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        _shellLanguage.Bind(text => _instanceBox.AccessibleName = text, "Selected instance");
         _instanceBox.DropDownStyle = ComboBoxStyle.DropDownList;
         StyleInput(_instanceBox);
         _instanceBox.SelectedIndexChanged += (_, _) => SwitchInstance();
-        SetToolbarHelp(_instanceBox, "Select a saved server/config instance.");
+        BindShellToolbarHelp(_instanceBox, "Select a saved server/config instance.");
         _instanceBox.DropDown += (_, _) => _instanceBox.DropDownWidth = GetComboBoxDropDownWidth(_instanceBox);
         panel.Controls.Add(_instanceBox, 1, 0);
-        panel.Controls.Add(MakeLabel("Config"), 2, 0);
-        _configVariantBox.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-        _configVariantBox.AccessibleName = "Config";
+        var configLabel = MakeLabel("Config");
+        _shellLanguage.Bind(text => configLabel.Text = text, "Config");
+        configLabel.Dock = DockStyle.Top;
+        panel.Controls.Add(configLabel, 2, 0);
+        _configVariantBox.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        _shellLanguage.Bind(text => _configVariantBox.AccessibleName = text, "Config");
         _configVariantBox.DropDownStyle = ComboBoxStyle.DropDownList;
         StyleInput(_configVariantBox);
         _configVariantBox.SelectedIndexChanged += (_, _) => SwitchConfigVariant();
-        SetToolbarHelp(_configVariantBox, "Switch between normal and WW2 configs in the same instance folder.");
+        BindShellToolbarHelp(_configVariantBox, "Switch between normal and WW2 configs in the same instance folder.");
         panel.Controls.Add(_configVariantBox, 3, 0);
-        _showAdvanced.Text = "Advanced";
+        _shellLanguage.Bind(text => _showAdvanced.Text = text, "Advanced");
         _showAdvanced.Dock = DockStyle.Fill;
         BindAdvancedToggle();
         panel.Controls.Add(_showAdvanced, 4, 0);
@@ -2304,15 +2538,24 @@ internal sealed partial class MainForm : Form
             "Presets...",
             OpenPresetsDialog,
             "Store, switch, rename, update, or delete presets for the selected instance and config type.");
-        _presetsButton.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+        _shellLanguage.Bind(text => _presetsButton.Text = text, "Presets...");
+        BindShellToolbarHelp(_presetsButton, "Store, switch, rename, update, or delete presets for the selected instance and config type.");
+        _presetsButton.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        _presetsButton.AutoSizeMode = AutoSizeMode.GrowAndShrink;
         panel.Controls.Add(_presetsButton, 7, 0);
         _contextPresetLabel = MakeLabel("Preset");
-        _contextPresetName = MakeLabel("");
-        _contextPresetName.AutoEllipsis = true;
-        _contextPresetName.Padding = new Padding(8, 0, 8, 0);
-        _contextPresetName.Margin = new Padding(3, 5, 5, 5);
-        _contextPresetName.BorderStyle = BorderStyle.FixedSingle;
-        _contextPresetName.AccessibleName = "Applied preset";
+        _shellLanguage.Bind(text => _contextPresetLabel.Text = text, "Preset");
+        _contextPresetName = new PresetNameLabel
+        {
+            TextAlign = ContentAlignment.MiddleLeft,
+            Dock = DockStyle.Top,
+            ForeColor = PrimaryTextColor,
+            BackColor = MainBackground,
+            AutoEllipsis = true,
+            Padding = new Padding(8, 0, 8, 0),
+            Margin = new Padding(3, 0, 3, 0)
+        };
+        _shellLanguage.Bind(text => _contextPresetName.AccessibleName = text, "Applied preset");
         panel.Controls.Add(_contextPresetLabel, 5, 0);
         panel.Controls.Add(_contextPresetName, 6, 0);
 
@@ -2322,12 +2565,12 @@ internal sealed partial class MainForm : Form
             ShowImageMargin = false,
             ShowCheckMargin = false
         };
-        _manageInstanceMenu.Items.Add("Add instance…", null, (_, _) => AddInstance());
-        var renameInstanceItem = _manageInstanceMenu.Items.Add("Rename selected instance…", null, (_, _) => RenameInstance());
-        var removeInstanceItem = _manageInstanceMenu.Items.Add("Remove selected instance", null, (_, _) => RemoveInstance());
+        AddLocalizedShellMenuItem(_manageInstanceMenu, "Add instance…", (_, _) => AddInstance());
+        var renameInstanceItem = AddLocalizedShellMenuItem(_manageInstanceMenu, "Rename selected instance…", (_, _) => RenameInstance());
+        var removeInstanceItem = AddLocalizedShellMenuItem(_manageInstanceMenu, "Remove selected instance", (_, _) => RemoveInstance());
         _manageInstanceMenu.Items.Add(new ToolStripSeparator());
-        var openLocationItem = _manageInstanceMenu.Items.Add("Open file location", null, (_, _) => OpenCurrentConfigLocation());
-        _manageInstanceMenu.Items.Add("Copy To…", null, async (_, _) => await CopyCurrentConfigToInstances());
+        var openLocationItem = AddLocalizedShellMenuItem(_manageInstanceMenu, "Open file location", (_, _) => OpenCurrentConfigLocation());
+        AddLocalizedShellMenuItem(_manageInstanceMenu, "Copy To…", async (_, _) => await CopyCurrentConfigToInstances());
         _manageInstanceMenu.Opening += (_, _) =>
         {
             var hasSelectedInstance = _instanceBox.SelectedItem is InstanceItem;
@@ -2343,7 +2586,9 @@ internal sealed partial class MainForm : Form
             () => _manageInstanceMenu.Show(manageInstanceButton, new Point(0, manageInstanceButton.Height)),
             "Add, rename, remove, open, or copy Foothold config instances.", ToolbarIconKind.Instance);
         manageInstanceButton.ContextMenuStrip = _manageInstanceMenu;
-        manageInstanceButton.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+        _shellLanguage.Bind(text => manageInstanceButton.Text = text + " ▼", "Instance");
+        BindShellToolbarHelp(manageInstanceButton, "Add, rename, remove, open, or copy Foothold config instances.");
+        manageInstanceButton.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
         _instanceMenuButton = manageInstanceButton;
         panel.Controls.Add(manageInstanceButton, 0, 0);
         RefreshInstanceList();
@@ -2356,17 +2601,6 @@ internal sealed partial class MainForm : Form
     {
         var button = MakeToolbarButton(text, action, helpText);
         button.Cursor = Cursors.Hand;
-        button.MouseEnter += (_, _) =>
-        {
-            if (button.Enabled && IsDarkPalette())
-            {
-                button.FlatAppearance.BorderColor = BrandColor;
-            }
-        };
-        button.MouseLeave += (_, _) =>
-        {
-            button.FlatAppearance.BorderColor = BorderColor;
-        };
         return button;
     }
 
@@ -2375,7 +2609,8 @@ internal sealed partial class MainForm : Form
         var path = GetCurrentConfigLocationPath();
         if (string.IsNullOrWhiteSpace(path))
         {
-            MessageBox.Show(this, "Open or select a config first.", "Open File Location", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, ManagerLocalization.Translate("Open or select a config first."),
+                ManagerLocalization.Translate("Open File Location"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
 
@@ -2409,11 +2644,12 @@ internal sealed partial class MainForm : Form
                 return;
             }
 
-            MessageBox.Show(this, "Config path does not exist:\n" + path, "Open File Location", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, ManagerLocalization.Translate("Config path does not exist:\n{0}", path),
+                ManagerLocalization.Translate("Open File Location"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "Open File Location failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(this, ex.Message, ManagerLocalization.Translate("Open File Location failed"), MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -2448,7 +2684,7 @@ internal sealed partial class MainForm : Form
         MarkAllCategoryPanelsDirty();
         var selectedCategory = GetSelectedCategoryName();
         var refreshCurrentCategory = DoesAdvancedToggleAffectCategory(selectedCategory);
-        ReloadCategoriesPreservingSelection(refreshCurrentCategory, selectedCategory);
+        ReloadCategoriesPreservingSelection(refreshCurrentCategory, selectedCategory, searchContentChanged: true);
         if (IsRawCategorySelected())
         {
             RefreshGrid();
@@ -2478,23 +2714,7 @@ internal sealed partial class MainForm : Form
         {
             token.ThrowIfCancellationRequested();
             SetUiZoom(zoomPercent, persist: true);
-            var hiddenWorkspace = _configWorkspace is { Visible: false } ? _configWorkspace : null;
-            try
-            {
-                // Prepare native controls under the radar, including when Mission settings covers Config.
-                hiddenWorkspace?.Show();
-                if (_configZoomRefreshPending || IsRawCategorySelected())
-                {
-                    RenderSelectedCategory();
-                    _configZoomRefreshPending = false;
-                }
-                await PrepareConfigViewsAsync(progress, token);
-            }
-            finally
-            {
-                if (hiddenWorkspace is { IsDisposed: false }) hiddenWorkspace.Hide();
-            }
-            await PrepareMissionSettingsAsync(progress, token);
+            await PrepareConfigAppearanceAsync(progress, token);
         }, CancellationToken.None, "Changing zoom…");
     }
 
@@ -2502,8 +2722,10 @@ internal sealed partial class MainForm : Form
     private void SetUiZoom(int percent, bool persist)
     {
         var zoomPercent = Math.Clamp(percent, 80, 130);
-        var zoomChanged = zoomPercent != _uiZoomPercent;
+        var previousZoom = _uiZoomPercent;
+        var zoomChanged = zoomPercent != previousZoom;
         if (zoomChanged && _weatherWindow is { IsDisposed: false, IsBusy: true }) return;
+        if (zoomChanged) SaveRenderedCategoryScroll();
         var layouts = new Control?[] { this, _rootLayout, _topAreaLayout, _toolbarLayout, _instanceLayout, _mainSplit, _statusPanel, _weatherWindow };
         var deferPainting = zoomChanged && IsHandleCreated && Visible && !_startupPresentationHeld;
         if (deferPainting) SendZoomRedrawMessage(Handle, 0x000B, IntPtr.Zero, IntPtr.Zero);
@@ -2524,9 +2746,12 @@ internal sealed partial class MainForm : Form
                 _settings.Save();
             }
             if (!zoomChanged) return;
-            ClearCategoryPanelCache();
+            var scale = (double)zoomPercent / previousZoom;
+            foreach (var (category, position) in _categoryScrollPositions.ToArray())
+                _categoryScrollPositions[category] = new Point((int)Math.Round(position.X * scale), (int)Math.Round(position.Y * scale));
+            InvalidateCategoryAppearance();
             _configZoomRefreshPending = _weatherWindow is { Visible: true };
-            if (!_configZoomRefreshPending) RefreshCurrentView();
+            if (!_configZoomRefreshPending) RefreshCurrentView(invalidateCachedPanels: false);
             RefreshWeatherZoom();
         }
         finally
@@ -2567,14 +2792,17 @@ internal sealed partial class MainForm : Form
 
     private int TopToolbarButtonWidth(string text, int minimum, Font font)
     {
-        return Math.Max(Zoomed(minimum), TextRenderer.MeasureText(text, font).Width + Zoomed(26));
+        return Math.Max(Zoomed(minimum), TextRenderer.MeasureText(text, font, Size.Empty,
+            TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width + Zoomed(26));
     }
 
-    private int ToolbarIconButtonWidth(string text, int minimum, Font font)
+    private int ToolbarIconButtonWidth(string text, int minimum, Font font, int undoHeight = 0)
     {
         var textWidth = TextRenderer.MeasureText(text, font, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width;
-        // Match ToolbarIconButton.OnPaint: 6 left + 17 icon + 5 gap + 14 right.
-        return Math.Max(Zoomed(minimum), textWidth + 46);
+        // Reserve the icon, gap and padding used by ToolbarIconButton.OnPaint.
+        var chrome = undoHeight == 0 ? 46 :
+            Math.Min(22, Math.Max(18, undoHeight - 10)) + 3 * Math.Max(7, undoHeight / 5);
+        return Math.Max(Zoomed(minimum), textWidth + chrome);
     }
 
     private int LabelColumnWidth(string text, int minimum)
@@ -2622,7 +2850,7 @@ internal sealed partial class MainForm : Form
         var width = comboBox.Width;
         foreach (var item in comboBox.Items)
         {
-            width = Math.Max(width, TextRenderer.MeasureText(comboBox.GetItemText(item), comboBox.Font).Width + SystemInformation.VerticalScrollBarWidth + 24);
+            width = Math.Max(width, TextRenderer.MeasureText(GetConfigChoiceCaption(comboBox, item), comboBox.Font).Width + SystemInformation.VerticalScrollBarWidth + 24);
         }
 
         return width;
@@ -2655,10 +2883,7 @@ internal sealed partial class MainForm : Form
 
         if (_toolbarLayout is not null)
         {
-            foreach (var button in _topToolbarButtons)
-            {
-                SizeTopToolbarButton(button, GetTopToolbarButtonMinimum(button.Text));
-            }
+            SizeTopToolbarButtons();
 
             foreach (Control control in _toolbarLayout.Controls)
             {
@@ -2672,12 +2897,7 @@ internal sealed partial class MainForm : Form
 
         if (_instanceLayout is not null)
         {
-            ApplyTopToolbarFont(_instanceBox);
-            ApplyTopToolbarFont(_configVariantBox);
-            foreach (Button button in _instanceLayout.Controls.OfType<Button>())
-                ApplyTopToolbarFont(button);
-            SetColumnWidth(_instanceLayout, 4, ShouldShowAdvancedToggle() ? ToolbarButtonWidth("Advanced", 105) : 0);
-            SetColumnWidth(_instanceLayout, 7, ToolbarButtonWidth("Presets...", 110));
+            SizeInstanceToolbar();
             ApplyConfigVariantSelectorVisibility(_configVariantBox.Items.Count > 1);
         }
 
@@ -2685,10 +2905,6 @@ internal sealed partial class MainForm : Form
 
         ApplyCategoryNavigationWidth();
 
-        if (_zoomLayout is not null)
-        {
-            _zoomLayout.Height = Zoomed(32);
-        }
 
         if (_multiplierPanel.ColumnStyles.Count >= 3 &&
             _multiplierPanel.RowStyles.Count >= 2)
@@ -2709,18 +2925,7 @@ internal sealed partial class MainForm : Form
             SetRowHeight(toolsPanel, 4, Zoomed(34));
         }
 
-        if (_statusPanel is TableLayoutPanel footer)
-        {
-            SetRowHeight(footer, 0, Zoomed(34));
-            var widths = new[] { 190, 0, 180, 42, 130, 60, 116, 0 };
-            for (var column = 0; column < widths.Length; column++)
-                if (column != 1) SetColumnWidth(footer, column, Zoomed(widths[column]));
-            foreach (var row in footer.Controls.OfType<TableLayoutPanel>())
-            {
-                if (row.RowStyles.Count == 0) row.RowStyles.Add(new RowStyle(SizeType.Absolute, Zoomed(34)));
-                else SetRowHeight(row, 0, Zoomed(34));
-            }
-        }
+
         LayoutPreviewHeader();
         LayoutPreviewFooter();
         LayoutFooterLinks();
@@ -2867,24 +3072,27 @@ internal sealed partial class MainForm : Form
         panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 0));
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Zoomed(190)));
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        foreach (var width in new[] { 180, 42, 130, 60, 0, 0 })
+        foreach (var width in new[] { 180, 42, 130, 105, 60, 0 })
             panel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Zoomed(width)));
         var fileLabel = new Label { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
         void UpdateFileLabel()
         {
-            fileLabel.Text = "Config: " + System.IO.Path.GetFileName(_pathBox.Text);
+            fileLabel.Text = ManagerLocalization.Translate("Config: {0}", System.IO.Path.GetFileName(_pathBox.Text));
             _toolTip.SetToolTip(fileLabel, _pathBox.Text);
         }
         _pathBox.TextChanged += (_, _) => UpdateFileLabel();
-        UpdateFileLabel();
+        _shellLanguage.Bind(_ => UpdateFileLabel(), "Config: {0}");
         panel.Controls.Add(fileLabel, 0, 0);
         _status.Dock = DockStyle.Fill;
         _status.TextAlign = ContentAlignment.MiddleLeft;
         _status.ForeColor = PrimaryTextColor;
         panel.Controls.Add(_status, 1, 0);
         var tools = (TableLayoutPanel)_leftToolsPanel!;
-        for (var row = 1; row <= 4; row++)
+        for (var row = 1; row <= 3; row++)
             panel.Controls.Add(tools.GetControlFromPosition(0, row)!, row + 1, 0);
+        _languageButton = BuildLanguageButton();
+        panel.Controls.Add(_languageButton, 5, 0);
+        panel.Controls.Add(tools.GetControlFromPosition(0, 4)!, 6, 0);
         tools.Visible = false;
         _previewCommentsButton = MakeLeftToolButton("Comments", ShowPreviewComments, "Read the comments for the selected table or category.");
         _previewCommentsButton.Visible = false;
@@ -2896,9 +3104,18 @@ internal sealed partial class MainForm : Form
     private void UpdateFooterLabels()
     {
         var version = ManagerBuildInfo.VersionText;
-        Text = "Foothold Config Manager" + (string.IsNullOrWhiteSpace(version) ? "" : " — " + version);
+        Text = ManagerWindowTitle(version);
         _footerVersionLabel.Text = version;
         _footerVersionLabel.Visible = !string.IsNullOrWhiteSpace(version);
+    }
+
+    private static string ManagerWindowTitle(string version)
+    {
+        var title = "Foothold Config Manager";
+#if FOOTHOLD_LOCALIZATION_PREVIEW
+        title += " · " + ManagerLocalization.Translate("Localization Preview");
+#endif
+        return string.IsNullOrWhiteSpace(version) ? title : title + " — " + version;
     }
 
     private void LayoutFooterLinks()
@@ -2937,7 +3154,7 @@ internal sealed partial class MainForm : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "Open Discord failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(this, ex.Message, ManagerLocalization.Translate("Open Discord failed"), MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -2954,7 +3171,7 @@ internal sealed partial class MainForm : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "Open GitHub failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(this, ex.Message, ManagerLocalization.Translate("Open GitHub failed"), MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -2964,7 +3181,7 @@ internal sealed partial class MainForm : Form
         UpdateDcsDesanitizeButtonState();
         if (updateStatusLine)
         {
-            SetStatus("MissionScripting: " + GetDcsDesanitizeStatusText(_dcsDesanitizeStatus) + ".");
+            SetStatus(ManagerLocalization.Translate("MissionScripting: {0}.", GetDcsDesanitizeStatusText(_dcsDesanitizeStatus)));
         }
     }
 
@@ -2975,28 +3192,33 @@ internal sealed partial class MainForm : Form
             return;
         }
 
-        _dcsDesanitizeButton.Text = _dcsDesanitizeStatus switch
+        var caption = _dcsDesanitizeStatus switch
         {
-            DcsDesanitizeStatus.Desanitized => "MissionScripting OK",
-            DcsDesanitizeStatus.NotDesanitized => "MissionScripting not desanitized",
-            DcsDesanitizeStatus.PartiallyDesanitized => "MissionScripting partial",
-            DcsDesanitizeStatus.FileMissing => "MissionScripting missing",
-            DcsDesanitizeStatus.UnknownFormat => "MissionScripting check file",
+            DcsDesanitizeStatus.Desanitized => ManagerLocalization.Translate("MissionScripting OK"),
+            DcsDesanitizeStatus.NotDesanitized => ManagerLocalization.Translate("MissionScripting not desanitized"),
+            DcsDesanitizeStatus.PartiallyDesanitized => ManagerLocalization.Translate("MissionScripting partial"),
+            DcsDesanitizeStatus.FileMissing => ManagerLocalization.Translate("MissionScripting missing"),
+            DcsDesanitizeStatus.UnknownFormat => ManagerLocalization.Translate("MissionScripting check file"),
             _ => "MissionScripting"
         };
-        SetToolbarHelp(_dcsDesanitizeButton, "Required for mission persistence/save files. Status: " + GetDcsDesanitizeStatusText(_dcsDesanitizeStatus) + ".");
+        if (_dcsDesanitizeButton.Text != caption)
+        {
+            _dcsDesanitizeButton.Text = caption;
+            LayoutPreviewFooter();
+        }
+        SetToolbarHelp(_dcsDesanitizeButton, ManagerLocalization.Translate("Required for mission persistence/save files. Status: {0}.", GetDcsDesanitizeStatusText(_dcsDesanitizeStatus)));
     }
 
     private static string GetDcsDesanitizeStatusText(DcsDesanitizeStatus status)
     {
         return status switch
         {
-            DcsDesanitizeStatus.Desanitized => "Desanitized",
-            DcsDesanitizeStatus.NotDesanitized => "Not desanitized",
-            DcsDesanitizeStatus.PartiallyDesanitized => "Partially desanitized",
-            DcsDesanitizeStatus.FileMissing => "File missing",
-            DcsDesanitizeStatus.UnknownFormat => "Unknown format",
-            _ => "File not selected"
+            DcsDesanitizeStatus.Desanitized => ManagerLocalization.Translate("Desanitized"),
+            DcsDesanitizeStatus.NotDesanitized => ManagerLocalization.Translate("Not desanitized"),
+            DcsDesanitizeStatus.PartiallyDesanitized => ManagerLocalization.Translate("Partially desanitized"),
+            DcsDesanitizeStatus.FileMissing => ManagerLocalization.Translate("File missing"),
+            DcsDesanitizeStatus.UnknownFormat => ManagerLocalization.Translate("Unknown format"),
+            _ => ManagerLocalization.Translate("File not selected")
         };
     }
 
@@ -3086,8 +3308,9 @@ internal sealed partial class MainForm : Form
     {
         using var dialog = new OpenFileDialog
         {
-            Title = "Select MissionScripting.lua",
-            Filter = "MissionScripting.lua|MissionScripting.lua|Lua files (*.lua)|*.lua|All files (*.*)|*.*",
+            Title = ManagerLocalization.Translate("Select MissionScripting.lua"),
+            Filter = "MissionScripting.lua|MissionScripting.lua|" + ManagerLocalization.Translate("Lua files (*.lua)") +
+                "|*.lua|" + ManagerLocalization.Translate("All files (*.*)") + "|*.*",
             InitialDirectory = GetMissionScriptingInitialDirectory(),
             FileName = "MissionScripting.lua",
             CheckFileExists = true
@@ -3101,7 +3324,7 @@ internal sealed partial class MainForm : Form
         var fullPath = Path.GetFullPath(dialog.FileName);
         if (!Path.GetFileName(fullPath).Equals("MissionScripting.lua", StringComparison.OrdinalIgnoreCase))
         {
-            MessageBox.Show(this, "Select the MissionScripting.lua file.", "MissionScripting.lua", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, ManagerLocalization.Translate("Select the MissionScripting.lua file."), "MissionScripting.lua", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return false;
         }
 
@@ -3133,25 +3356,25 @@ internal sealed partial class MainForm : Form
         var status = CheckDcsDesanitizeStatus(path);
         if (status is DcsDesanitizeStatus.FileNotSelected)
         {
-            MessageBox.Show(this, "Select MissionScripting.lua first.", "MissionScripting.lua", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, ManagerLocalization.Translate("Select MissionScripting.lua first."), "MissionScripting.lua", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return false;
         }
 
         if (status is DcsDesanitizeStatus.FileMissing)
         {
-            MessageBox.Show(this, "MissionScripting.lua was not found at the selected path.", "MissionScripting.lua", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, ManagerLocalization.Translate("MissionScripting.lua was not found at the selected path."), "MissionScripting.lua", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return false;
         }
 
         if (status is DcsDesanitizeStatus.UnknownFormat)
         {
-            MessageBox.Show(this, "MissionScripting.lua has an unexpected format. No file was changed.", "MissionScripting.lua", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, ManagerLocalization.Translate("MissionScripting.lua has an unexpected format. No file was changed."), "MissionScripting.lua", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return false;
         }
 
         if (status is DcsDesanitizeStatus.Desanitized)
         {
-            MessageBox.Show(this, "MissionScripting.lua is already desanitized.", "MissionScripting.lua", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, ManagerLocalization.Translate("MissionScripting.lua is already desanitized."), "MissionScripting.lua", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return true;
         }
 
@@ -3161,7 +3384,7 @@ internal sealed partial class MainForm : Form
             var updated = ApplyDcsDesanitizeText(text);
             if (string.Equals(text, updated, StringComparison.Ordinal))
             {
-                MessageBox.Show(this, "No matching sanitized lines were changed.", "MissionScripting.lua", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(this, ManagerLocalization.Translate("No matching sanitized lines were changed."), "MissionScripting.lua", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return false;
             }
 
@@ -3171,7 +3394,7 @@ internal sealed partial class MainForm : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "MissionScripting.lua failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(this, ex.Message, ManagerLocalization.Translate("MissionScripting.lua failed"), MessageBoxButtons.OK, MessageBoxIcon.Error);
             RefreshDcsDesanitizeStatus(updateStatusLine: false);
             return false;
         }
@@ -3182,7 +3405,7 @@ internal sealed partial class MainForm : Form
         var path = _settings.MissionScriptingPath;
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
         {
-            MessageBox.Show(this, "MissionScripting.lua was not found at the selected path.", "MissionScripting.lua", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, ManagerLocalization.Translate("MissionScripting.lua was not found at the selected path."), "MissionScripting.lua", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
 
@@ -3197,7 +3420,7 @@ internal sealed partial class MainForm : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "Open file location failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(this, ex.Message, ManagerLocalization.Translate("Open file location failed"), MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -3267,7 +3490,7 @@ internal sealed partial class MainForm : Form
 
         panel.Controls.Add(new Label
         {
-            Text = "Required for mission persistence/save files. Apply desanitize enables file access by commenting out io, lfs, require, loadlib, and package. os remains sanitized.",
+            Text = ManagerLocalization.Translate("Required for mission persistence/save files. Apply desanitize enables file access by commenting out io, lfs, require, loadlib, and package. os remains sanitized."),
             Dock = DockStyle.Fill,
             ForeColor = HelpTextColor,
             BackColor = MainBackground
@@ -3291,11 +3514,11 @@ internal sealed partial class MainForm : Form
         buttons.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
         panel.Controls.Add(buttons, 0, 4);
 
-        var closeButton = new Button { Text = "Close", DialogResult = DialogResult.OK };
-        var applyButton = new Button { Text = "Apply desanitize" };
-        var checkButton = new Button { Text = "Check again" };
-        var selectButton = new Button { Text = "Select file" };
-        var openButton = new Button { Text = "Open location" };
+        var closeButton = new Button { Text = ManagerLocalization.Translate("Close"), DialogResult = DialogResult.OK };
+        var applyButton = new Button { Text = ManagerLocalization.Translate("Apply desanitize") };
+        var checkButton = new Button { Text = ManagerLocalization.Translate("Check again") };
+        var selectButton = new Button { Text = ManagerLocalization.Translate("Select file") };
+        var openButton = new Button { Text = ManagerLocalization.Translate("Open location") };
         foreach (var button in new[] { closeButton, applyButton, checkButton, selectButton, openButton })
         {
             SizeDialogButton(button, button == applyButton ? 132 : 112);
@@ -3308,8 +3531,8 @@ internal sealed partial class MainForm : Form
         void RefreshDialog()
         {
             RefreshDcsDesanitizeStatus(updateStatusLine: false);
-            statusLabel.Text = "Status: " + GetDcsDesanitizeStatusText(_dcsDesanitizeStatus);
-            pathBox.Text = string.IsNullOrWhiteSpace(_settings.MissionScriptingPath) ? "(not selected)" : _settings.MissionScriptingPath;
+            statusLabel.Text = ManagerLocalization.Translate("Status: {0}", GetDcsDesanitizeStatusText(_dcsDesanitizeStatus));
+            pathBox.Text = string.IsNullOrWhiteSpace(_settings.MissionScriptingPath) ? ManagerLocalization.Translate("(not selected)") : _settings.MissionScriptingPath;
             applyButton.Enabled = _dcsDesanitizeStatus is DcsDesanitizeStatus.NotDesanitized or DcsDesanitizeStatus.PartiallyDesanitized;
             openButton.Enabled = _dcsDesanitizeStatus is not DcsDesanitizeStatus.FileNotSelected;
         }
@@ -3344,7 +3567,7 @@ internal sealed partial class MainForm : Form
     {
         using var dialog = new Form
         {
-            Text = "About",
+            Text = ManagerLocalization.Translate("About"),
             StartPosition = FormStartPosition.CenterParent,
             FormBorderStyle = FormBorderStyle.FixedDialog,
             MinimizeBox = false,
@@ -3382,7 +3605,7 @@ internal sealed partial class MainForm : Form
         var version = ManagerBuildInfo.VersionText;
         panel.Controls.Add(new Label
         {
-            Text = string.IsNullOrWhiteSpace(version) ? "Version unavailable" : version,
+            Text = string.IsNullOrWhiteSpace(version) ? ManagerLocalization.Translate("Version unavailable") : version,
             Dock = DockStyle.Fill,
             ForeColor = HelpTextColor,
             BackColor = MainBackground
@@ -3390,14 +3613,14 @@ internal sealed partial class MainForm : Form
 
         var byLabel = new Label
         {
-            Text = "By Leka",
+            Text = ManagerLocalization.Translate("By {0}", "Leka"),
             Dock = DockStyle.Fill,
             ForeColor = BrandColor,
             BackColor = MainBackground,
             Cursor = Cursors.Hand
         };
         byLabel.Click += (_, _) => HandleBrandClick();
-        _toolTip.SetToolTip(byLabel, "Triple-click to open the admin password prompt.");
+        _toolTip.SetToolTip(byLabel, ManagerLocalization.Translate("Triple-click to open the admin password prompt."));
         panel.Controls.Add(byLabel, 0, 2);
 
         var linkPanel = new FlowLayoutPanel
@@ -3409,9 +3632,9 @@ internal sealed partial class MainForm : Form
             Margin = new Padding(0),
             BackColor = MainBackground
         };
-        var discordLink = MakeAboutLink("Discord", OpenDiscordInvite, "Open Foothold Discord.");
-        var gitHubLink = MakeAboutLink("GitHub", OpenGitHubRepository, "Open the Foothold GitHub repository.");
-        var licencesLink = MakeAboutLink("Licences", ShowThirdPartyNoticesDialog, "Show third-party licences.");
+        var discordLink = MakeAboutLink("Discord", OpenDiscordInvite, ManagerLocalization.Translate("Open Foothold Discord."));
+        var gitHubLink = MakeAboutLink("GitHub", OpenGitHubRepository, ManagerLocalization.Translate("Open the Foothold GitHub repository."));
+        var licencesLink = MakeAboutLink(ManagerLocalization.Translate("Licences"), ShowThirdPartyNoticesDialog, ManagerLocalization.Translate("Show third-party licences."));
         discordLink.Margin = new Padding(0, 0, Zoomed(12), 0);
         gitHubLink.Margin = new Padding(0, 0, Zoomed(12), 0);
         licencesLink.Margin = new Padding(0);
@@ -3434,7 +3657,7 @@ internal sealed partial class MainForm : Form
 
         var closeButton = new Button
         {
-            Text = "Close",
+            Text = ManagerLocalization.Translate("Close"),
             DialogResult = DialogResult.OK
         };
         SizeDialogButton(closeButton, 110);
@@ -3456,7 +3679,7 @@ internal sealed partial class MainForm : Form
             "FootholdConfigManager.ThirdPartyNotices.txt");
         if (stream is null)
         {
-            MessageBox.Show(this, "Third-party notices are unavailable.", "Licences",
+            MessageBox.Show(this, ManagerLocalization.Translate("Third-party notices are unavailable."), ManagerLocalization.Translate("Licences"),
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }
@@ -3465,7 +3688,7 @@ internal sealed partial class MainForm : Form
         var notices = reader.ReadToEnd();
         using var dialog = new Form
         {
-            Text = "Third-Party Licences",
+            Text = ManagerLocalization.Translate("Third-Party Licences"),
             StartPosition = FormStartPosition.CenterParent,
             FormBorderStyle = FormBorderStyle.Sizable,
             MinimizeBox = false,
@@ -3516,7 +3739,7 @@ internal sealed partial class MainForm : Form
 
         var closeButton = new Button
         {
-            Text = "Close",
+            Text = ManagerLocalization.Translate("Close"),
             DialogResult = DialogResult.OK
         };
         SizeDialogButton(closeButton, 110);
@@ -3561,7 +3784,7 @@ internal sealed partial class MainForm : Form
             Padding = new Padding(0),
             BackColor = MainBackground
         };
-        _zoomLayout = panel;
+
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, ToolbarButtonWidth("A-", 42)));
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Math.Max(Zoomed(62), TextRenderer.MeasureText("130%", Font).Width + Zoomed(16))));
@@ -3570,22 +3793,22 @@ internal sealed partial class MainForm : Form
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Zoomed(36)));
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
 
-        panel.Controls.Add(MakeStatusZoomButton("A-", ZoomOut, "Make manager text smaller."), 1, 0);
+        panel.Controls.Add(MakeStatusZoomButton("A-", ZoomOut, ManagerLocalization.Lookup("Ui.Zoom.ZoomOutHelp")), 1, 0);
         _zoomLabel.TextAlign = ContentAlignment.MiddleCenter;
         _zoomLabel.Dock = DockStyle.Fill;
         _zoomLabel.Margin = new Padding(0);
         _zoomLabel.ForeColor = PrimaryTextColor;
-        SetToolbarHelp(_zoomLabel, "Current manager text zoom.");
+        SetToolbarHelp(_zoomLabel, ManagerLocalization.Translate("Current manager text zoom."));
         UpdateZoomLabel();
         panel.Controls.Add(_zoomLabel, 2, 0);
-        panel.Controls.Add(MakeStatusZoomButton("A+", ZoomIn, "Make manager text larger."), 3, 0);
+        panel.Controls.Add(MakeStatusZoomButton("A+", ZoomIn, ManagerLocalization.Lookup("Ui.Zoom.ZoomInHelp")), 3, 0);
         _themeButton = new ThemeIconButton
         {
             Dock = DockStyle.Fill,
             Margin = new Padding(2, 1, 2, 0)
         };
         _themeButton.Click += (_, _) => ToggleTheme();
-        SetToolbarHelp(_themeButton, "Toggle light/dark mode.");
+        SetToolbarHelp(_themeButton, ManagerLocalization.Translate("Toggle light/dark mode."));
         UpdateThemeButtonState();
         panel.Controls.Add(_themeButton, 5, 0);
         return panel;
@@ -3610,21 +3833,9 @@ internal sealed partial class MainForm : Form
     private static void EnableButtonInteractiveChrome(Button button)
     {
         button.Cursor = button.Enabled ? Cursors.Hand : Cursors.Default;
-        button.MouseEnter += (_, _) =>
-        {
-            if (button.Enabled)
-            {
-                button.FlatAppearance.BorderColor = BrandColor;
-            }
-        };
-        button.MouseLeave += (_, _) =>
-        {
-            button.FlatAppearance.BorderColor = BorderColor;
-        };
         button.EnabledChanged += (_, _) =>
         {
             button.Cursor = button.Enabled ? Cursors.Hand : Cursors.Default;
-            button.FlatAppearance.BorderColor = BorderColor;
         };
     }
 
@@ -3637,7 +3848,25 @@ internal sealed partial class MainForm : Form
         button.FlatAppearance.BorderColor = ControlBorderColor;
         button.FlatAppearance.MouseOverBackColor = HeaderBackground;
         button.FlatAppearance.MouseDownBackColor = SelectionBackground;
+        if (button is not PreviewButton)
+        {
+            button.MouseEnter -= SetNativeButtonHover;
+            button.MouseEnter += SetNativeButtonHover;
+            button.MouseLeave -= ClearNativeButtonHover;
+            button.MouseLeave += ClearNativeButtonHover;
+            button.EnabledChanged -= ClearNativeButtonHover;
+            button.EnabledChanged += ClearNativeButtonHover;
+        }
     }
+
+    private static void SetNativeButtonHover(object? sender, EventArgs e)
+    {
+        if (sender is Button { Enabled: true } button)
+            button.FlatAppearance.BorderColor = InteractionHoverColor;
+    }
+
+    private static void ClearNativeButtonHover(object? sender, EventArgs e) =>
+        ((Button)sender!).FlatAppearance.BorderColor = ControlBorderColor;
 
     private static void StyleToolbarIconButton(ToolbarIconButton button)
     {
@@ -3923,9 +4152,10 @@ internal sealed partial class MainForm : Form
             {
                 wheelSafeCombo.OutlineColor = Color.Empty;
             }
-            if (IsDarkPalette())
+            var dark = IsDarkPalette();
+            if (dark || comboBox is InstanceToolbarComboBox)
             {
-                comboBox.FlatStyle = FlatStyle.Flat;
+                comboBox.FlatStyle = dark ? FlatStyle.Flat : FlatStyle.Standard;
                 comboBox.DrawMode = DrawMode.OwnerDrawFixed;
                 comboBox.DrawItem += DrawComboBoxItem;
             }
@@ -3958,7 +4188,7 @@ internal sealed partial class MainForm : Form
         args.Graphics.FillRectangle(backBrush, args.Bounds);
 
         var text = args.Index >= 0 && args.Index < comboBox.Items.Count
-            ? comboBox.GetItemText(comboBox.Items[args.Index])
+            ? GetConfigChoiceCaption(comboBox, comboBox.Items[args.Index])
             : comboBox.Text;
         TextRenderer.DrawText(
             args.Graphics,
@@ -4007,10 +4237,6 @@ internal sealed partial class MainForm : Form
         grid.RowHeadersDefaultCellStyle.ForeColor = PrimaryTextColor;
         grid.RowHeadersDefaultCellStyle.SelectionBackColor = HeaderBackground;
         grid.RowHeadersDefaultCellStyle.SelectionForeColor = PrimaryTextColor;
-        grid.CellMouseEnter -= InputChrome.EnterGridChoice;
-        grid.CellMouseEnter += InputChrome.EnterGridChoice;
-        grid.CellMouseLeave -= InputChrome.LeaveGridChoice;
-        grid.CellMouseLeave += InputChrome.LeaveGridChoice;
         grid.CellPainting -= InputChrome.PaintGridChoice;
         grid.CellPainting += InputChrome.PaintGridChoice;
         grid.EditingControlShowing -= ApplyGridEditingControlTheme;
@@ -4027,6 +4253,8 @@ internal sealed partial class MainForm : Form
         grid.Leave += HideGridSelectionHighlight;
 
         var dropdownOwner = configOwner ?? (grid.FindForm() as MainForm);
+        if (grid is SmoothDataGridView hoverGrid && dropdownOwner is not null)
+            hoverGrid.HoverOutlineRadius = dropdownOwner.Zoomed(4);
         var valueFont = dropdownOwner is null ? null : sectionGrid ? dropdownOwner.GetConfigValueFont(1.35f) : dropdownOwner.ConfigCellValueFont;
         var valueRowHeight = valueFont?.Height + 6 ?? 0;
         if (dropdownOwner is not null)
@@ -4064,6 +4292,9 @@ internal sealed partial class MainForm : Form
         {
             row.Resizable = DataGridViewTriState.False;
             row.MinimumHeight = Math.Max(row.MinimumHeight, hasDropdownColumn ? dropdownRowHeight : valueRowHeight);
+            // Locked rows keep their normal fill when selected, including after theming.
+            if (row.HasDefaultCellStyle && !row.DefaultCellStyle.SelectionBackColor.IsEmpty)
+                row.DefaultCellStyle.SelectionBackColor = row.InheritedStyle.BackColor;
             if (dropdownOwner is not null && grid.Columns.Contains("value") && row.Cells["value"] is DataGridViewComboBoxCell choiceCell)
             {
                 StyleConfigChoiceCell(choiceCell, dropdownOwner, sectionGrid ? valueFont : dropdownFont);
@@ -4216,17 +4447,17 @@ internal sealed partial class MainForm : Form
 
     private static void SetGridSelectionHighlight(DataGridView grid, bool focused)
     {
-        var selectionBackColor = focused ? SelectionBackground : EditorBackground;
         var selectionForeColor = focused ? SelectionText : PrimaryTextColor;
-        grid.DefaultCellStyle.SelectionBackColor = selectionBackColor;
+        grid.DefaultCellStyle.SelectionBackColor = focused ? SelectionBackground : grid.DefaultCellStyle.BackColor;
         grid.DefaultCellStyle.SelectionForeColor = selectionForeColor;
-        grid.AlternatingRowsDefaultCellStyle.SelectionBackColor = selectionBackColor;
+        grid.AlternatingRowsDefaultCellStyle.SelectionBackColor = focused ? SelectionBackground : grid.AlternatingRowsDefaultCellStyle.BackColor;
         grid.AlternatingRowsDefaultCellStyle.SelectionForeColor = selectionForeColor;
 
         foreach (DataGridViewColumn column in grid.Columns)
         {
-            column.DefaultCellStyle.SelectionBackColor = selectionBackColor;
-            column.DefaultCellStyle.SelectionForeColor = selectionForeColor;
+            var style = column.DefaultCellStyle;
+            style.SelectionBackColor = focused ? SelectionBackground : style.BackColor;
+            style.SelectionForeColor = selectionForeColor;
         }
 
         grid.Invalidate();
@@ -4403,14 +4634,13 @@ internal sealed partial class MainForm : Form
 
         if (AppMode.IsExportedUserBuild)
         {
-            MessageBox.Show(this, "Admin Designer is not included in this exported user build.", "Admin Designer", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, ManagerLocalization.Translate("Admin Designer is not included in this exported user build."), ManagerLocalization.Translate("Admin Designer"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
 
-        var adminPassword = Environment.GetEnvironmentVariable("FOOTHOLD_CONFIG_MANAGER_ADMIN_PASSWORD");
-        if (string.IsNullOrEmpty(adminPassword) || !password.Equals(adminPassword, StringComparison.Ordinal))
+        if (!AppMode.MatchesAdminPassword(password))
         {
-            MessageBox.Show(this, "Wrong admin password.", "Admin Designer", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, ManagerLocalization.Translate("Wrong admin password."), ManagerLocalization.Translate("Admin Designer"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
 
@@ -4424,7 +4654,7 @@ internal sealed partial class MainForm : Form
     {
         using var dialog = new Form
         {
-            Text = "Admin Designer",
+            Text = ManagerLocalization.Translate("Admin Designer"),
             StartPosition = FormStartPosition.CenterParent,
             FormBorderStyle = FormBorderStyle.FixedDialog,
             MinimizeBox = false,
@@ -4435,7 +4665,7 @@ internal sealed partial class MainForm : Form
 
         var label = new Label
         {
-            Text = "Password",
+            Text = ManagerLocalization.Translate("Password"),
             AutoSize = true,
             Location = new Point(Zoomed(12), Zoomed(14))
         };
@@ -4451,7 +4681,7 @@ internal sealed partial class MainForm : Form
 
         var okButton = new Button
         {
-            Text = "OK",
+            Text = ManagerLocalization.Translate("OK"),
             DialogResult = DialogResult.OK,
             Location = new Point(Zoomed(166), Zoomed(76))
         };
@@ -4459,7 +4689,7 @@ internal sealed partial class MainForm : Form
 
         var cancelButton = new Button
         {
-            Text = "Cancel",
+            Text = ManagerLocalization.Translate("Cancel"),
             DialogResult = DialogResult.Cancel,
             Location = new Point(Zoomed(252), Zoomed(76))
         };
@@ -4489,35 +4719,35 @@ internal sealed partial class MainForm : Form
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 95));
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 95));
 
-        panel.Controls.Add(MakeLabel("Search"), 0, 0);
+        panel.Controls.Add(MakeLabel(ManagerLocalization.Translate("Search")), 0, 0);
         _searchBox.Dock = DockStyle.Fill;
         StyleInput(_searchBox);
         _searchBox.TextChanged += (_, _) => RefreshGrid();
         panel.Controls.Add(_searchBox, 1, 0);
 
-        panel.Controls.Add(MakeLabel("Section"), 2, 0);
+        panel.Controls.Add(MakeLabel(ManagerLocalization.Translate("Section")), 2, 0);
         _sectionFilter.Dock = DockStyle.Fill;
         _sectionFilter.DropDownStyle = ComboBoxStyle.DropDownList;
         StyleInput(_sectionFilter);
         _sectionFilter.SelectedIndexChanged += (_, _) => RefreshGrid();
         panel.Controls.Add(_sectionFilter, 3, 0);
 
-        _changedOnly.Text = "Changed only";
+        _changedOnly.Text = ManagerLocalization.Translate("Changed only");
         _changedOnly.Dock = DockStyle.Fill;
         _changedOnly.CheckedChanged += (_, _) => RefreshGrid();
         panel.Controls.Add(_changedOnly, 4, 0);
 
-        _showAdvanced.Text = "Advanced";
+        _showAdvanced.Text = ManagerLocalization.Translate("Advanced");
         _showAdvanced.Dock = DockStyle.Fill;
         BindAdvancedToggle();
         panel.Controls.Add(_showAdvanced, 5, 0);
 
-        panel.Controls.Add(MakeLabel("Preset"), 6, 0);
+        panel.Controls.Add(MakeLabel(ManagerLocalization.Translate("Preset")), 6, 0);
         _presetBox.Dock = DockStyle.Fill;
         StyleInput(_presetBox);
         panel.Controls.Add(_presetBox, 7, 0);
-        panel.Controls.Add(MakeButton("Apply", ApplyPreset), 8, 0);
-        panel.Controls.Add(MakeButton("Save Preset", SavePreset), 9, 0);
+        panel.Controls.Add(MakeButton(ManagerLocalization.Translate("Apply"), ApplyPreset), 8, 0);
+        panel.Controls.Add(MakeButton(ManagerLocalization.Translate("Save Preset"), SavePreset), 9, 0);
         return panel;
     }
 
@@ -4541,6 +4771,7 @@ internal sealed partial class MainForm : Form
             Padding = new Padding(0)
         };
         _leftRailLayout = leftRail;
+        leftRail.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         leftRail.RowStyles.Add(new RowStyle(SizeType.Absolute, Zoomed(28)));
         leftRail.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         leftRail.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -4575,7 +4806,7 @@ internal sealed partial class MainForm : Form
                 if (_categoryList.ContainsFocus) _updatesPanel?.Hide();
                 var optionsPreviousCategory = _optionsViewedCategory;
                 PrepareImportedNewMarkersForCategory(GetSelectedCategoryName());
-                RenderSelectedCategory();
+                EditorSection.RunLayoutPass(() => RenderSelectedCategory());
                 if (string.Equals(_renderedCategoryName, GetSelectedCategoryName(), StringComparison.Ordinal))
                     OptionsCategoryDisplayed(GetSelectedCategoryName(), optionsPreviousCategory);
             }
@@ -4619,7 +4850,7 @@ internal sealed partial class MainForm : Form
 
     private Control BuildConfigSearchBar()
     {
-        _searchBox.PlaceholderText = "Search settings and comments";
+        _searchBox.PlaceholderText = _localization.Text("SearchSettings");
         _searchBox.Margin = new Padding(0);
         _configSearchSurface = new ConfigSearchSurface(_searchBox)
         {
@@ -4627,8 +4858,8 @@ internal sealed partial class MainForm : Form
             Margin = new Padding(0, 0, 0, Zoomed(6))
         };
         _configSearchSurface.ApplyPalette(InputBackground, ControlBorderColor, BrandColor, HelpTextColor, HeaderBackground);
-        SetToolbarHelp(_configSearchSurface, "Search visible config names, keys, and help comments.");
-        SetToolbarHelp(_searchBox, "Search visible config names, keys, and help comments.");
+        BindShellToolbarHelp(_configSearchSurface, "Search visible config names, keys, and help comments.");
+        BindShellToolbarHelp(_searchBox, "Search visible config names, keys, and help comments.");
 
         if (!_configSearchBound)
         {
@@ -4687,6 +4918,8 @@ internal sealed partial class MainForm : Form
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
         _themeModeButton = MakeLeftToolButton("Theme", ToggleTheme, _darkMode ? "Switch to light mode." : "Switch to dark mode.");
+        _themeModeButton.Name = "ManagerTheme";
+        _shellLanguage.Bind(text => _themeModeButton.Text = text, "Theme");
         row.Controls.Add(_themeModeButton, 0, 0);
         return row;
     }
@@ -4704,17 +4937,17 @@ internal sealed partial class MainForm : Form
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.34F));
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33F));
 
-        row.Controls.Add(MakeStatusZoomButton("A-", ZoomOut, "Make manager text smaller."), 0, 0);
+        row.Controls.Add(MakeStatusZoomButton("A-", ZoomOut, ManagerLocalization.Lookup("Ui.Zoom.ZoomOutHelp")), 0, 0);
         _zoomLabel.TextAlign = ContentAlignment.MiddleCenter;
         _zoomLabel.Dock = DockStyle.Fill;
         _zoomLabel.Margin = new Padding(0);
         _zoomLabel.AutoEllipsis = true;
         _zoomLabel.ForeColor = PrimaryTextColor;
         _zoomLabel.BackColor = EditorBackground;
-        SetToolbarHelp(_zoomLabel, "Current manager text zoom.");
+        BindShellToolbarHelp(_zoomLabel, "Current manager text zoom.");
         UpdateZoomLabel();
         row.Controls.Add(_zoomLabel, 1, 0);
-        row.Controls.Add(MakeStatusZoomButton("A+", ZoomIn, "Make manager text larger."), 2, 0);
+        row.Controls.Add(MakeStatusZoomButton("A+", ZoomIn, ManagerLocalization.Lookup("Ui.Zoom.ZoomInHelp")), 2, 0);
         row.Controls[0].Visible = false;
         row.GetControlFromPosition(2, 0)!.Visible = false;
         row.ColumnStyles[0].Width = 0;
@@ -4731,7 +4964,7 @@ internal sealed partial class MainForm : Form
         _zoomLabel.Cursor = Cursors.Hand;
         _zoomLabel.Click += (_, _) => zoomMenu.Show(_zoomLabel, Point.Empty, ToolStripDropDownDirection.AboveRight);
         _zoomLabel.Disposed += (_, _) => zoomMenu.Dispose();
-        _zoomLayout = row;
+
         return row;
     }
 
@@ -4745,7 +4978,10 @@ internal sealed partial class MainForm : Form
             Margin = new Padding(0)
         };
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        row.Controls.Add(MakeLeftToolButton("About", ShowAboutDialog, "Show app version, author, Discord, GitHub, and licences."), 0, 0);
+        var about = MakeLeftToolButton("About", ShowAboutDialog, "Show app version, author, Discord, GitHub, and licences.");
+        _shellLanguage.Bind(text => about.Text = text, "About");
+        BindShellToolbarHelp(about, "Show app version, author, Discord, GitHub, and licences.");
+        row.Controls.Add(about, 0, 0);
         return row;
     }
 
@@ -4784,7 +5020,8 @@ internal sealed partial class MainForm : Form
 
     private int ConfigSearchRowHeight()
     {
-        return _searchBox.PreferredHeight + Zoomed(10) + Zoomed(6);
+        var searchHeight = Math.Max(Zoomed(40), _searchBox.PreferredHeight + Zoomed(6));
+        return searchHeight + _configSearchSurface!.Margin.Vertical;
     }
 
     private void ApplyConfigSearchBarSizing()
@@ -4794,7 +5031,8 @@ internal sealed partial class MainForm : Form
             return;
         }
 
-        _configSearchSurface.Margin = new Padding(Zoomed(3), Zoomed(3), Zoomed(3), Zoomed(3));
+        _searchBox.Font = GetConfigValueFont(2.1f);
+        _configSearchSurface.Margin = new Padding(Zoomed(3));
         ApplyConfigInputMetrics(_configSearchSurface);
 
         if (_leftRailLayout is not null)
@@ -4849,7 +5087,9 @@ internal sealed partial class MainForm : Form
         var optionsBadgeWidth = 0;
         if (optionsCount > 0 || attentionCount > 0)
         {
-            var countText = attentionCount > 0 ? "ATTENTION" : "CHANGED";
+            var countText = attentionCount > 0
+                ? ManagerLocalization.Lookup("Ui.Common.ATTENTION")
+                : ManagerLocalization.Lookup("Ui.Common.Changed").ToUpper(CultureInfo.GetCultureInfo(ManagerLocalization.ActiveLocale));
             optionsBadgeWidth = TextRenderer.MeasureText(args.Graphics, countText, args.Font).Width + Zoomed(12);
             var countBounds = new Rectangle(args.Bounds.Right - optionsBadgeWidth - Zoomed(8), args.Bounds.Y + Zoomed(4),
                 optionsBadgeWidth, Math.Max(1, args.Bounds.Height - Zoomed(8)));
@@ -4865,7 +5105,7 @@ internal sealed partial class MainForm : Form
         }
         if (hasNewMarker)
         {
-            var badgeText = "NEW";
+            var badgeText = ManagerLocalization.Translate("NEW");
             var badgeSize = TextRenderer.MeasureText(args.Graphics, badgeText, args.Font);
             var badgeWidth = badgeSize.Width + Zoomed(12);
             var badgeHeight = Math.Min(args.Bounds.Height - Zoomed(8), badgeSize.Height + Zoomed(4));
@@ -5247,18 +5487,22 @@ internal sealed partial class MainForm : Form
                 continue;
             }
 
-            var categoryLabel = GetCategoryDisplayName(categoryName);
+            var categoryLabel = GetLocalizedCategoryDisplayName(categoryName);
             foreach (var item in resolvedCategories[categoryName])
             {
                 var description = GetConfigSearchItemDescription(item);
+                var label = _localization.ConfigText(item.Key, "Label", item.Label);
+                var help = _localization.ConfigText(item.Key, "Help", description);
                 items.Add(new ConfigSearchIndexItem(
                         item.Key,
                         null,
-                        item.Label,
+                        label,
                         categoryName,
                         categoryLabel,
-                        description,
-                        order++));
+                        help,
+                        order++,
+                        OriginalDisplayName: label == item.Label ? null : item.Label,
+                        OriginalDescription: help == description ? null : description));
 
                 if (!item.IsGroup || item.Entries.Count == 0)
                 {
@@ -5267,14 +5511,31 @@ internal sealed partial class MainForm : Form
 
                 foreach (var entry in item.Entries.Where(IsTableRowVisible))
                 {
+                    string rowName;
+                    string displayRowName;
+                    if (item.Linked is null)
+                    {
+                        rowName = entry.DisplayName;
+                        displayRowName = _localization.ConfigText(entry.DisplayKey, "Label", rowName);
+                        if (!ManagerLocalization.IsEnglish && displayRowName == rowName &&
+                            entry.LabelOverride is null && entry.GuiLabel is null)
+                            displayRowName = label + ": " + GetTableRowDisplayName(entry);
+                    }
+                    else
+                    {
+                        displayRowName = GetTableRowDisplayName(entry, out rowName);
+                    }
+                    var (rowDescription, originalRowDescription) = GetRowSearchDescription(item, entry, displayRowName);
                     items.Add(new ConfigSearchIndexItem(
                             item.Key,
                             entry.DisplayKey,
-                            item.Linked is null ? entry.DisplayName : GetTableRowDisplayName(entry),
+                            displayRowName,
                             categoryName,
                             categoryLabel,
-                            GetLinkedSearchDescription(item, entry),
-                            order++));
+                            rowDescription,
+                            order++,
+                            OriginalDisplayName: displayRowName == rowName ? null : rowName,
+                            OriginalDescription: rowDescription == originalRowDescription ? null : originalRowDescription));
                 }
             }
         }
@@ -5347,7 +5608,7 @@ internal sealed partial class MainForm : Form
         HideConfigSearchResults();
         if (!SelectCategory(result.CategoryName))
         {
-            SetStatus("Could not open search result category: " + result.CategoryLabel);
+            SetStatus(ManagerLocalization.Translate("Could not open search result category: {0}", result.CategoryLabel));
             return;
         }
 
@@ -5384,7 +5645,7 @@ internal sealed partial class MainForm : Form
 
         if (target is null)
         {
-            SetStatus("Opened " + result.CategoryLabel + ", but could not locate " + result.DisplayName + ".");
+            SetStatus(ManagerLocalization.Translate("Opened {0}, but could not locate {1}.", result.CategoryLabel, result.DisplayName));
             return;
         }
 
@@ -5393,6 +5654,9 @@ internal sealed partial class MainForm : Form
             return;
         }
 
+        RevealEquipmentTab(target);
+        RevealAiFlightRole(target);
+        RevealDifficultyAdvancedTab(target);
         var scrollTarget = RevealEditorSection(target);
         _formHost.PerformLayout();
         SelectConfigSearchTableRow(target, result.RowKey);
@@ -5402,7 +5666,7 @@ internal sealed partial class MainForm : Form
         _formHost.AutoScrollPosition = new Point(currentScroll.X, targetScrollY);
         WeatherScrollHost.SynchronizeParent(_formHost);
         HighlightConfigSearchTarget(scrollTarget);
-        SetStatus("Located " + result.DisplayName + " in " + result.CategoryLabel + ".");
+        SetStatus(ManagerLocalization.Translate("Located {0} in {1}.", result.DisplayName, result.CategoryLabel));
     }
 
     private bool SelectConfigSearchStageTable(string tableKey)
@@ -5428,6 +5692,18 @@ internal sealed partial class MainForm : Form
     {
         if (string.IsNullOrWhiteSpace(rowKey))
         {
+            return;
+        }
+
+        if (target is AiFlightEditor flights)
+        {
+            flights.RevealRow(rowKey);
+            return;
+        }
+        if (target.Name == ConfigSearchTargetNamePrefix + StartupFundsKey)
+        {
+            var field = target.Controls.Find(ConfigSearchTargetNamePrefix + rowKey, searchAllChildren: true).FirstOrDefault();
+            if (field is TableLayoutPanel number) number.GetControlFromPosition(0, 0)?.Focus();
             return;
         }
 
@@ -5536,11 +5812,16 @@ internal sealed partial class MainForm : Form
         _grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
         _grid.RowHeadersVisible = false;
         _grid.Columns.Clear();
-        _grid.Columns.Add("section", "Section");
-        _grid.Columns.Add("key", "Key");
-        _grid.Columns.Add("value", "Value");
-        _grid.Columns.Add("type", "Type");
-        _grid.Columns.Add("comment", "Comment");
+        void AddRawColumn(string name, string english)
+        {
+            var index = _grid.Columns.Add(name, "");
+            _shellLanguage.Bind(text => _grid.Columns[index].HeaderText = text, english);
+        }
+        AddRawColumn("section", "Section");
+        AddRawColumn("key", "Key");
+        AddRawColumn("value", "Value");
+        AddRawColumn("type", "Type");
+        AddRawColumn("comment", "Comment");
         _grid.Columns["section"].FillWeight = 22;
         _grid.Columns["key"].FillWeight = 35;
         _grid.Columns["value"].FillWeight = 18;
@@ -5572,19 +5853,19 @@ internal sealed partial class MainForm : Form
         panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
         panel.RowStyles.Add(new RowStyle(SizeType.Percent, 20));
 
-        panel.Controls.Add(MakeLabel("Key"), 0, 0);
+        panel.Controls.Add(BindShellText(MakeLabel(""), "Key"), 0, 0);
         _keyBox.Dock = DockStyle.Fill;
         _keyBox.ReadOnly = true;
         StyleInput(_keyBox);
         panel.Controls.Add(_keyBox, 0, 1);
 
-        panel.Controls.Add(MakeLabel("Section"), 0, 2);
+        panel.Controls.Add(BindShellText(MakeLabel(""), "Section"), 0, 2);
         _sectionBox.Dock = DockStyle.Fill;
         _sectionBox.ReadOnly = true;
         StyleInput(_sectionBox);
         panel.Controls.Add(_sectionBox, 0, 3);
 
-        panel.Controls.Add(MakeLabel("Comments"), 0, 4);
+        panel.Controls.Add(BindShellText(MakeLabel(""), "Comments"), 0, 4);
         _descriptionBox.Dock = DockStyle.Fill;
         _descriptionBox.Multiline = true;
         _descriptionBox.ScrollBars = ScrollBars.Vertical;
@@ -5593,7 +5874,7 @@ internal sealed partial class MainForm : Form
         _descriptionBox.ForeColor = HelpTextColor;
         panel.Controls.Add(_descriptionBox, 0, 5);
 
-        panel.Controls.Add(MakeLabel("Value"), 0, 6);
+        panel.Controls.Add(BindShellText(MakeLabel(""), "Value"), 0, 6);
         var valuePanel = new Panel { Dock = DockStyle.Fill, BackColor = MainBackground };
         _valueBox.Dock = DockStyle.Fill;
         _valueBox.Multiline = true;
@@ -5614,8 +5895,8 @@ internal sealed partial class MainForm : Form
         panel.Controls.Add(valuePanel, 0, 7);
 
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, BackColor = MainBackground };
-        buttons.Controls.Add(MakeButton("Apply Value", ApplyEntryValue));
-        buttons.Controls.Add(MakeButton("Reset Value", ResetEntryValue));
+        buttons.Controls.Add(BindShellText(MakeButton("", ApplyEntryValue), "Apply Value"));
+        buttons.Controls.Add(BindShellText(MakeButton("", ResetEntryValue), "Reset Value"));
         panel.Controls.Add(buttons, 0, 8);
         return panel;
     }
@@ -5638,10 +5919,10 @@ internal sealed partial class MainForm : Form
         _redMultiplier.ValueChanged += (_, _) => UpdateMultiplierText();
         _blueMultiplier.ValueChanged += (_, _) => UpdateMultiplierText();
 
-        _multiplierPanel.Controls.Add(MakeLabel("RED"), 0, 0);
+        _multiplierPanel.Controls.Add(BindShellText(MakeLabel(""), "RED"), 0, 0);
         _multiplierPanel.Controls.Add(_redMultiplier, 1, 0);
         _multiplierPanel.Controls.Add(_redMultiplierText, 2, 0);
-        _multiplierPanel.Controls.Add(MakeLabel("BLUE"), 0, 1);
+        _multiplierPanel.Controls.Add(BindShellText(MakeLabel(""), "BLUE"), 0, 1);
         _multiplierPanel.Controls.Add(_blueMultiplier, 1, 1);
         _multiplierPanel.Controls.Add(_blueMultiplierText, 2, 1);
     }
@@ -5733,7 +6014,7 @@ internal sealed partial class MainForm : Form
                 {
                     if (LoadConfig(selectedPath))
                     {
-                        SetStatus("Added " + added.ToString(CultureInfo.InvariantCulture) + " detected instance(s).");
+                        SetStatus(ManagerLocalization.Translate("Added {0} detected instance(s).", added.ToString(CultureInfo.InvariantCulture)));
                         ShowRejectedConfigCandidates(rejectedCandidates);
                     }
 
@@ -5801,14 +6082,15 @@ internal sealed partial class MainForm : Form
             .ToList();
         if (failures.Count > details.Count)
         {
-            details.Add("...and " + (failures.Count - details.Count).ToString(CultureInfo.InvariantCulture) + " more.");
+            details.Add(ManagerLocalization.Translate("...and {0} more.",
+                (failures.Count - details.Count).ToString(CultureInfo.InvariantCulture)));
         }
 
         MessageBox.Show(
             this,
-            "The Config Manager skipped config file(s) that could not be loaded:" +
+            ManagerLocalization.Translate("The Config Manager skipped config file(s) that could not be loaded:") +
             Environment.NewLine + Environment.NewLine + string.Join(Environment.NewLine + Environment.NewLine, details),
-            "Skipped invalid config",
+            ManagerLocalization.Translate("Skipped invalid config"),
             MessageBoxButtons.OK,
             MessageBoxIcon.Warning);
     }
@@ -5823,7 +6105,7 @@ internal sealed partial class MainForm : Form
 
         using var dialog = new Form
         {
-            Text = "Set up Foothold Config",
+            Text = ManagerLocalization.Translate("Set up Foothold Config"),
             StartPosition = FormStartPosition.CenterParent,
             FormBorderStyle = FormBorderStyle.Sizable,
             MinimizeBox = false,
@@ -5839,7 +6121,6 @@ internal sealed partial class MainForm : Form
         var setupButtonHeight = Math.Max(Zoomed(40), dialog.Font.Height + Zoomed(16));
         void SizeSetupButton(Button button, int minimumWidth = 108)
         {
-            if (button.Text == "Back") { SizeNavigationButton(button, dialog.Font, _uiZoomPercent / 100f); return; }
             button.Font = dialog.Font;
             button.Width = Math.Max(Zoomed(minimumWidth), TextRenderer.MeasureText(button.Text, dialog.Font).Width + Zoomed(44));
             button.Height = setupButtonHeight;
@@ -5872,7 +6153,7 @@ internal sealed partial class MainForm : Form
         header.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         header.Controls.Add(new Label
         {
-            Text = "Welcome to Foothold Manager",
+            Text = ManagerLocalization.Translate("Welcome to Foothold Manager"),
             Dock = DockStyle.Fill,
             Font = new Font(dialog.Font.FontFamily, dialog.Font.Size + 1.5F, FontStyle.Bold),
             ForeColor = PrimaryTextColor
@@ -5899,7 +6180,7 @@ internal sealed partial class MainForm : Form
         mizPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         mizPanel.Controls.Add(new Label
         {
-            Text = "Foothold mission file (.miz)",
+            Text = ManagerLocalization.Translate("Foothold mission file (.miz)"),
             Dock = DockStyle.Fill,
             ForeColor = PrimaryTextColor
         }, 0, 0);
@@ -5911,19 +6192,19 @@ internal sealed partial class MainForm : Form
             Margin = new Padding(0),
             BackColor = MainBackground
         };
-        var browseMizButton = new Button { Text = "Choose MIZ..." };
+        var browseMizButton = new Button { Text = ManagerLocalization.Translate("Choose MIZ...") };
         SizeSetupButton(browseMizButton, 160);
         chooseMizRow.Controls.Add(browseMizButton);
         mizPanel.Controls.Add(chooseMizRow, 0, 1);
         mizPanel.Controls.Add(new Label
         {
-            Text = "Selected mission",
+            Text = ManagerLocalization.Translate("Selected mission"),
             Dock = DockStyle.Fill,
             ForeColor = PrimaryTextColor
         }, 0, 2);
         var selectedMizBox = new TextBox
         {
-            Text = "No MIZ selected.",
+            Text = ManagerLocalization.Translate("No MIZ selected."),
             Dock = DockStyle.Fill,
             ReadOnly = true,
             Multiline = true,
@@ -5966,29 +6247,29 @@ internal sealed partial class MainForm : Form
         };
         var installButton = new Button
         {
-            Text = "Install and open",
+            Text = ManagerLocalization.Translate("Install and open"),
             DialogResult = DialogResult.OK,
             Enabled = false,
             Visible = false
         };
         var nextButton = new Button
         {
-            Text = "Next",
+            Text = ManagerLocalization.Translate("Next"),
             Enabled = false
         };
         var backButton = new PreviewButton
         {
-            Text = "Back",
+            Text = ManagerLocalization.Translate("Back"),
             Visible = false
         };
         var exitButton = new Button
         {
-            Text = "Open Manager",
+            Text = ManagerLocalization.Translate("Open Manager"),
             DialogResult = DialogResult.Cancel
         };
         SizeSetupButton(installButton, 150);
         SizeSetupButton(nextButton);
-        SizeSetupButton(backButton);
+        SizeNavigationButton(backButton, dialog.Font, _uiZoomPercent / 100f);
         SizeSetupButton(exitButton, 140);
         buttons.Controls.Add(installButton);
         buttons.Controls.Add(nextButton);
@@ -6002,18 +6283,18 @@ internal sealed partial class MainForm : Form
             nextButton.Enabled = !string.IsNullOrWhiteSpace(selectedSourcePath);
             if (selectedInstance is null || string.IsNullOrWhiteSpace(selectedConfigFileName))
             {
-                targetLabel.Text = "Choose a DCS Saved Games profile.";
+                targetLabel.Text = ManagerLocalization.Translate("Choose a DCS Saved Games profile.");
                 installButton.Enabled = false;
                 return;
             }
 
             var targetPath = selectedInstance.ConfigPathFor(selectedConfigFileName);
-            targetLabel.Text = "Config will be installed at:" + Environment.NewLine + targetPath + Environment.NewLine +
-                               (File.Exists(targetPath)
-                                   ? "The existing config will be opened and will not be overwritten."
-                                   : Directory.Exists(selectedInstance.SavesPath)
-                                       ? "The Missions\\Saves folder already exists."
-                                       : "The Missions\\Saves folder will be created.");
+            var details = File.Exists(targetPath)
+                ? ManagerLocalization.Translate("The existing config will be opened and will not be overwritten.")
+                : Directory.Exists(selectedInstance.SavesPath)
+                    ? ManagerLocalization.Translate("The Missions\\Saves folder already exists.")
+                    : ManagerLocalization.Translate("The Missions\\Saves folder will be created.");
+            targetLabel.Text = ManagerLocalization.Translate("Config will be installed at:\n{0}\n{1}", targetPath, details);
             installButton.Enabled = true;
         }
 
@@ -6033,8 +6314,8 @@ internal sealed partial class MainForm : Form
             backButton.Visible = !showMizStep;
             installButton.Visible = !showMizStep;
             stepLabel.Text = showMizStep
-                ? "Step 1 of 2 — Choose the Foothold mission file whose config you want to install."
-                : "Step 2 of 2 — Choose the DCS Saved Games profile used by this mission. Foothold Manager will use or create its Missions\\Saves folder.";
+                ? ManagerLocalization.Translate("Step 1 of 2 — Choose the Foothold mission file whose config you want to install.")
+                : ManagerLocalization.Translate("Step 2 of 2 — Choose the DCS Saved Games profile used by this mission. Foothold Manager will use or create its Missions\\Saves folder.");
             dialog.AcceptButton = showMizStep ? nextButton : installButton;
             UpdateSelection();
         }
@@ -6059,7 +6340,7 @@ internal sealed partial class MainForm : Form
             }
             catch (Exception ex)
             {
-                MessageBox.Show(dialog, ex.Message, "Foothold mission could not be used", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(dialog, ex.Message, ManagerLocalization.Translate("Foothold mission could not be used"), MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         };
         backButton.Click += (_, _) => ShowStep(1);
@@ -6067,8 +6348,9 @@ internal sealed partial class MainForm : Form
         {
             using var fileDialog = new OpenFileDialog
             {
-                Title = "Select Foothold mission MIZ",
-                Filter = "DCS mission (*.miz)|*.miz|All files (*.*)|*.*",
+                Title = ManagerLocalization.Translate("Select Foothold mission MIZ"),
+                Filter = ManagerLocalization.Translate("DCS mission (*.miz)") + "|*.miz|" +
+                    ManagerLocalization.Translate("All files (*.*)") + "|*.*",
                 FileName = "*.miz",
                 InitialDirectory = GetExistingInitialDirectory(selectedSourcePath) ??
                                    GetExistingInitialDirectory((mizCandidates ??= FindFirstRunMizCandidates()).FirstOrDefault(candidate => !candidate.IsConfigFile)?.Path) ??
@@ -6083,15 +6365,15 @@ internal sealed partial class MainForm : Form
             var fullPath = Path.GetFullPath(fileDialog.FileName);
             if (!fullPath.EndsWith(".miz", StringComparison.OrdinalIgnoreCase))
             {
-                MessageBox.Show(dialog, "Choose a DCS mission .miz file.", "Set up Foothold Config", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(dialog, ManagerLocalization.Translate("Choose a DCS mission .miz file."), ManagerLocalization.Translate("Set up Foothold Config"), MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
 
             selectedSourcePath = fullPath;
             selectedConfigFileName = null;
-            selectedMizBox.Text = "File: " + Path.GetFileName(fullPath) + Environment.NewLine +
-                                  "Location: " + (Path.GetDirectoryName(fullPath) ?? fullPath);
-            browseMizButton.Text = "Choose another MIZ...";
+            selectedMizBox.Text = ManagerLocalization.Translate("File: {0}\nLocation: {1}", Path.GetFileName(fullPath),
+                Path.GetDirectoryName(fullPath) ?? fullPath);
+            browseMizButton.Text = ManagerLocalization.Translate("Choose another MIZ...");
             SizeSetupButton(browseMizButton, 190);
             UpdateSelection();
         };
@@ -6099,7 +6381,7 @@ internal sealed partial class MainForm : Form
         {
             using var folderDialog = new FolderBrowserDialog
             {
-                Description = "Select the DCS Saved Games profile folder",
+                Description = ManagerLocalization.Lookup("Ui.Setup.SelectDcsProfile"),
                 SelectedPath = RuntimeSettings.GetBestInitialDirectory()
             };
             if (folderDialog.ShowDialog(dialog) != DialogResult.OK)
@@ -6109,7 +6391,7 @@ internal sealed partial class MainForm : Form
 
             if (IsLikelySavedGamesRoot(folderDialog.SelectedPath))
             {
-                MessageBox.Show(dialog, "Select a DCS profile folder inside Saved Games, such as DCS or DCS.dcs_serverrelease.", "Set up Foothold Config", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(dialog, ManagerLocalization.Translate("Select a DCS profile folder inside Saved Games, such as DCS or DCS.dcs_serverrelease."), ManagerLocalization.Translate("Set up Foothold Config"), MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
 
@@ -6143,7 +6425,7 @@ internal sealed partial class MainForm : Form
             var configFileName = Path.GetFileName(sourcePath);
             if (!IsSupportedConfigFileName(configFileName))
             {
-                throw new InvalidOperationException("Choose a Foothold mission MIZ, Foothold Config.lua, or Foothold Config WW2.lua file.");
+                throw new InvalidOperationException(ManagerLocalization.Lookup("Ui.ConfigFile.ChooseConfigSource"));
             }
 
             return configFileName;
@@ -6177,7 +6459,7 @@ internal sealed partial class MainForm : Form
 
         browseButton = new Button
         {
-            Text = "Browse...",
+            Text = ManagerLocalization.Translate("Browse..."),
             Dock = DockStyle.Fill
         };
         SizeDialogButton(browseButton, 104);
@@ -6226,7 +6508,8 @@ internal sealed partial class MainForm : Form
     {
         using var dialog = new OpenFileDialog
         {
-            Filter = "Lua config (*.lua)|*.lua|All files (*.*)|*.*",
+            Filter = ManagerLocalization.Translate("Lua config (*.lua)") + "|*.lua|" +
+                ManagerLocalization.Translate("All files (*.*)") + "|*.*",
             FileName = GetCurrentConfigFileName(_document),
             InitialDirectory = _document is null
                 ? GetInitialOpenDirectory()
@@ -6312,7 +6595,7 @@ internal sealed partial class MainForm : Form
         var directory = Path.GetDirectoryName(configPath);
         if (string.IsNullOrWhiteSpace(directory))
         {
-            throw new InvalidOperationException("The current config path is invalid.");
+            throw new InvalidOperationException(ManagerLocalization.Lookup("Ui.ConfigFile.InvalidCurrentPath"));
         }
 
         return Path.GetFullPath(Path.Combine(directory, configFileName));
@@ -6330,7 +6613,7 @@ internal sealed partial class MainForm : Form
     {
         using var dialog = new Form
         {
-            Text = "Select Foothold Config",
+            Text = ManagerLocalization.Translate("Select Foothold Config"),
             StartPosition = FormStartPosition.CenterParent,
             FormBorderStyle = FormBorderStyle.FixedDialog,
             MinimizeBox = false,
@@ -6344,7 +6627,7 @@ internal sealed partial class MainForm : Form
 
         var label = new Label
         {
-            Text = "Multiple Foothold Config.lua files were found. Select the one to edit.",
+            Text = ManagerLocalization.Translate("Multiple Foothold Config.lua files were found. Select the one to edit."),
             Dock = DockStyle.Top,
             Height = Zoomed(34),
             TextAlign = ContentAlignment.MiddleLeft,
@@ -6379,12 +6662,12 @@ internal sealed partial class MainForm : Form
         };
         var okButton = new Button
         {
-            Text = "Open",
+            Text = ManagerLocalization.Translate("Open"),
             DialogResult = DialogResult.OK
         };
         var cancelButton = new Button
         {
-            Text = "Cancel",
+            Text = ManagerLocalization.Translate("Cancel"),
             DialogResult = DialogResult.Cancel
         };
         SizeDialogButton(okButton);
@@ -6392,7 +6675,7 @@ internal sealed partial class MainForm : Form
         buttons.Controls.Add(okButton);
         var addAllButton = new Button
         {
-            Text = "Add All (" + paths.Count.ToString(CultureInfo.InvariantCulture) + ")"
+            Text = ManagerLocalization.Translate("Add All ({0})", paths.Count.ToString(CultureInfo.InvariantCulture))
         };
         SizeDialogButton(addAllButton, 110);
         addAllButton.Click += (_, _) =>
@@ -6428,9 +6711,9 @@ internal sealed partial class MainForm : Form
         {
             if (showLoadError)
             {
-                var error = selection.Failures.FirstOrDefault()?.Error ?? "The config could not be loaded.";
+                var error = selection.Failures.FirstOrDefault()?.Error ?? ManagerLocalization.Translate("The config could not be loaded.");
                 using var modal = _loadingScreen?.SuspendForModal();
-                MessageBox.Show(this, error, "Load failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(this, error, ManagerLocalization.Translate("Load failed"), MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
 
             return false;
@@ -6447,6 +6730,9 @@ internal sealed partial class MainForm : Form
             CancelPendingConfigSearchRefresh();
             ClearImportedNewMarkers();
             ClearCategoryPanelCache();
+            _aiFlightSearchTexts.Clear();
+            _userSectionExpansions.Clear();
+            _restrictionFilters.Clear();
             _viewedStageDifficulties.Clear();
             _document = candidate;
             var pendingNewItemWarning = ActivatePendingNewItemSession(path, candidate);
@@ -6484,27 +6770,29 @@ internal sealed partial class MainForm : Form
                 SetStatus(escortRepairsSaved ? "Repaired and saved config while loading." : "Repaired config while loading. Use Save to write the repair.");
                 MessageBox.Show(
                     this,
-                    "The config was repaired while loading:" + Environment.NewLine +
-                    string.Join(Environment.NewLine, loadWarnings) + Environment.NewLine + Environment.NewLine +
-                    (escortRepairsSaved ? "The repairs have been saved to the config file." : "Use Save to write the repair to the config file."),
-                    "Config repaired",
+                    ManagerLocalization.Translate("The config was repaired while loading:") + Environment.NewLine +
+                    string.Join(Environment.NewLine, loadWarnings.Select(LocalizeTableValidationIssue)) + Environment.NewLine + Environment.NewLine +
+                    (escortRepairsSaved
+                        ? ManagerLocalization.Translate("The repairs have been saved to the config file.")
+                        : ManagerLocalization.Translate("Use Save to write the repair to the config file.")),
+                    ManagerLocalization.Translate("Config repaired"),
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Warning);
             }
             else
             {
-                SetStatus($"Loaded {_document.Entries.Count.ToString(CultureInfo.InvariantCulture)} editable values.");
+                SetStatus(ManagerLocalization.Translate("Loaded {0} editable values.", _document.Entries.Count.ToString(CultureInfo.InvariantCulture)));
             }
 
             if (settingsSaveError is not null)
             {
                 using var modal = _loadingScreen?.SuspendForModal();
-                SetStatus("Config loaded, but recent-config settings could not be saved.");
+                SetStatus(ManagerLocalization.Translate("Config loaded, but recent-config settings could not be saved."));
                 MessageBox.Show(
                     this,
-                    "The config loaded successfully, but the recent-config settings could not be saved:" +
+                    ManagerLocalization.Translate("The config loaded successfully, but the recent-config settings could not be saved:") +
                     Environment.NewLine + settingsSaveError.Message,
-                    "Settings save failed",
+                    ManagerLocalization.Translate("Settings save failed"),
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Warning);
             }
@@ -6512,11 +6800,11 @@ internal sealed partial class MainForm : Form
             if (pendingNewItemWarning is not null && showLoadError)
             {
                 using var modal = _loadingScreen?.SuspendForModal();
-                SetStatus("Config loaded, but NEW review markers need attention.");
+                SetStatus(ManagerLocalization.Translate("Config loaded, but NEW review markers need attention."));
                 MessageBox.Show(
                     this,
                     pendingNewItemWarning,
-                    "NEW marker storage warning",
+                    ManagerLocalization.Translate("NEW marker storage warning"),
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Warning);
             }
@@ -6528,7 +6816,7 @@ internal sealed partial class MainForm : Form
             if (showLoadError)
             {
                 using var modal = _loadingScreen?.SuspendForModal();
-                MessageBox.Show(this, ex.Message, "Config display failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(this, ex.Message, ManagerLocalization.Translate("Config display failed"), MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
 
             return false;
@@ -6569,7 +6857,7 @@ internal sealed partial class MainForm : Form
             if (selectedIndex < 0)
                 selectedIndex = familyIndex;
             if (selectedIndex < 0)
-                selectedIndex = _instanceBox.Items.Add("No saved instance selected");
+                selectedIndex = _instanceBox.Items.Add(ManagerLocalization.Translate("No saved instance selected"));
             _instanceBox.SelectedIndex = selectedIndex;
         }
         finally
@@ -6602,7 +6890,7 @@ internal sealed partial class MainForm : Form
             var selectedIndex = -1;
             foreach (var path in variants)
             {
-                var item = new ConfigVariantItem(GetConfigVariantLabel(path), path);
+                var item = new ConfigVariantItem(GetLocalizedConfigVariantLabel(path), path);
                 var index = _configVariantBox.Items.Add(item);
                 if (path.Equals(currentPath, StringComparison.OrdinalIgnoreCase))
                 {
@@ -6626,8 +6914,12 @@ internal sealed partial class MainForm : Form
         _configVariantBox.Visible = visible;
         if (_instanceLayout is not null && _instanceLayout.ColumnStyles.Count > 3)
         {
-            _instanceLayout.ColumnStyles[2].Width = visible ? LabelColumnWidth("Config", 55) : 0;
-            _instanceLayout.ColumnStyles[3].Width = visible ? ToolbarButtonWidth("Normal", 95) : 0;
+            var label = (Label)_instanceLayout.GetControlFromPosition(2, 0)!;
+            label.Visible = visible;
+            SetColumnWidth(_instanceLayout, 2, visible ? HeaderLabelWidth(label, 55) : 0);
+            SetColumnWidth(_instanceLayout, 3, visible
+                ? Math.Max(Zoomed(95), InputChrome.GetMinimumChoiceWidth(_configVariantBox, DeviceDpi) + _configVariantBox.Margin.Horizontal)
+                : 0);
         }
     }
 
@@ -6646,7 +6938,7 @@ internal sealed partial class MainForm : Form
 
         if (HasChanges())
         {
-            MessageBox.Show(this, "Save or reload pending changes before switching config type.", "Switch Config", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, ManagerLocalization.Translate("Save or reload pending changes before switching config type."), ManagerLocalization.Translate("Switch Config"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             RefreshConfigVariantList();
             return;
         }
@@ -6705,7 +6997,7 @@ internal sealed partial class MainForm : Form
 
         if (HasChanges())
         {
-            MessageBox.Show(this, "Save or reload pending changes before switching instance.", "Switch Instance", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, ManagerLocalization.Translate("Save or reload pending changes before switching instance."), ManagerLocalization.Translate("Switch Instance"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             RefreshInstanceList();
             return;
         }
@@ -6775,7 +7067,7 @@ internal sealed partial class MainForm : Form
                 _settings.ServerProfiles.Remove(item.Profile);
                 _settings.Save();
                 RefreshInstanceList();
-                SetStatus("Instance removed: " + item.Profile.Name);
+                SetStatus(ManagerLocalization.Translate("Instance removed: {0}", item.Profile.Name));
                 return;
             }
 
@@ -6812,7 +7104,7 @@ internal sealed partial class MainForm : Form
 
         using var dialog = new Form
         {
-            Text = "Switch Instance",
+            Text = ManagerLocalization.Translate("Switch Instance"),
             StartPosition = FormStartPosition.CenterParent,
             FormBorderStyle = FormBorderStyle.FixedDialog,
             MinimizeBox = false,
@@ -6844,9 +7136,7 @@ internal sealed partial class MainForm : Form
             Dock = DockStyle.Top,
             AutoSize = true,
             MaximumSize = new Size(Zoomed(660), 0),
-            Text = "That instance config was not found:" + Environment.NewLine +
-                   missingPath + Environment.NewLine + Environment.NewLine +
-                   "Select a replacement config, install one from a MIZ, remove the instance, or cancel.",
+            Text = ManagerLocalization.Translate("That instance config was not found:\n{0}\n\nSelect a replacement config, install one from a MIZ, remove the instance, or cancel.", missingPath),
             BackColor = MainBackground,
             ForeColor = PrimaryTextColor
         };
@@ -6862,7 +7152,7 @@ internal sealed partial class MainForm : Form
             };
             foreach (var path in alternatives)
             {
-                list.Items.Add(GetConfigVariantLabel(path) + "  " + path);
+                list.Items.Add(GetLocalizedConfigVariantLabel(path) + "  " + path);
             }
             list.SelectedIndex = 0;
             panel.Controls.Add(list, 0, 1);
@@ -6876,12 +7166,12 @@ internal sealed partial class MainForm : Form
             Padding = new Padding(0, Zoomed(10), 0, 0),
             BackColor = MainBackground
         };
-        var cancelButton = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel };
+        var cancelButton = new Button { Text = ManagerLocalization.Translate("Cancel"), DialogResult = DialogResult.Cancel };
         SizeDialogButton(cancelButton);
         cancelButton.Margin = new Padding(Zoomed(3));
         buttons.Controls.Add(cancelButton);
 
-        var removeButton = new Button { Text = "Remove instance" };
+        var removeButton = new Button { Text = ManagerLocalization.Translate("Remove instance") };
         SizeDialogButton(removeButton, 130);
         removeButton.Margin = new Padding(Zoomed(3));
         StyleButton(removeButton);
@@ -6893,7 +7183,7 @@ internal sealed partial class MainForm : Form
         };
         buttons.Controls.Add(removeButton);
 
-        var selectButton = new Button { Text = "Select new file" };
+        var selectButton = new Button { Text = ManagerLocalization.Translate("Select new file") };
         SizeDialogButton(selectButton, 125);
         selectButton.Margin = new Padding(Zoomed(3));
         StyleButton(selectButton);
@@ -6901,8 +7191,9 @@ internal sealed partial class MainForm : Form
         {
             using var fileDialog = new OpenFileDialog
             {
-                Title = "Select replacement config for " + profile.Name,
-                Filter = "Foothold config (*.lua)|*.lua|All files (*.*)|*.*",
+                Title = ManagerLocalization.Translate("Select replacement config for {0}", profile.Name),
+                Filter = ManagerLocalization.Translate("Foothold config (*.lua)") + "|*.lua|" +
+                    ManagerLocalization.Translate("All files (*.*)") + "|*.*",
                 FileName = RuntimeSettings.DefaultConfigFileName,
                 InitialDirectory = Path.GetDirectoryName(missingPath) ?? RuntimeSettings.GetBestInitialDirectory()
             };
@@ -6915,7 +7206,7 @@ internal sealed partial class MainForm : Form
         };
         buttons.Controls.Add(selectButton);
 
-        var installMizButton = new Button { Text = "Install from MIZ..." };
+        var installMizButton = new Button { Text = ManagerLocalization.Translate("Install from MIZ...") };
         SizeDialogButton(installMizButton, 135);
         installMizButton.Margin = new Padding(Zoomed(3));
         StyleButton(installMizButton);
@@ -6923,8 +7214,9 @@ internal sealed partial class MainForm : Form
         {
             using var fileDialog = new OpenFileDialog
             {
-                Title = "Select Foothold mission MIZ for " + profile.Name,
-                Filter = "DCS mission (*.miz)|*.miz|All files (*.*)|*.*",
+                Title = ManagerLocalization.Translate("Select Foothold mission MIZ for {0}", profile.Name),
+                Filter = ManagerLocalization.Translate("DCS mission (*.miz)") + "|*.miz|" +
+                    ManagerLocalization.Translate("All files (*.*)") + "|*.*",
                 FileName = "*.miz",
                 InitialDirectory = GetExistingInitialDirectory(Path.GetDirectoryName(missingPath)) ?? RuntimeSettings.GetBestInitialDirectory()
             };
@@ -6939,7 +7231,7 @@ internal sealed partial class MainForm : Form
 
         if (alternatives.Count > 0)
         {
-            var switchButton = new Button { Text = "Switch to selected" };
+            var switchButton = new Button { Text = ManagerLocalization.Translate("Switch to selected") };
             SizeDialogButton(switchButton, 135);
             switchButton.Margin = new Padding(Zoomed(3));
             StyleButton(switchButton);
@@ -6977,7 +7269,7 @@ internal sealed partial class MainForm : Form
             var targetDirectory = Path.GetDirectoryName(missingPath);
             if (string.IsNullOrWhiteSpace(targetDirectory))
             {
-                throw new InvalidOperationException("The missing instance config path is invalid.");
+                throw new InvalidOperationException(ManagerLocalization.Lookup("Ui.ConfigFile.InvalidMissingInstancePath"));
             }
 
             var targetPath = Path.GetFullPath(Path.Combine(targetDirectory, extractedConfig.ConfigFileName));
@@ -6993,8 +7285,8 @@ internal sealed partial class MainForm : Form
                     using var modal = _loadingScreen?.SuspendForModal();
                     MessageBox.Show(
                         this,
-                        "A " + extractedConfig.ConfigFileName + " already exists for this instance. It was opened and no file was overwritten.",
-                        "Install Missing Config",
+                        ManagerLocalization.Translate("A {0} already exists for this instance. It was opened and no file was overwritten.", extractedConfig.ConfigFileName),
+                        ManagerLocalization.Translate("Install Missing Config"),
                         MessageBoxButtons.OK,
                         MessageBoxIcon.Information);
                     return true;
@@ -7011,7 +7303,8 @@ internal sealed partial class MainForm : Form
             }
             var newDocument = ConfigDocument.Load(extractedConfig.Path);
             newDocument.RepairStringListSeparators();
-            if (!ValidateMergeDocument(newDocument, "Install Missing Config validation failed", "The " + extractedConfig.ConfigFileName + " inside this MIZ"))
+            if (!ValidateMergeDocument(newDocument, "Install Missing Config validation failed",
+                    ManagerLocalization.Translate("The {0} inside this MIZ", extractedConfig.ConfigFileName)))
             {
                 return false;
             }
@@ -7025,16 +7318,17 @@ internal sealed partial class MainForm : Form
             _settings.Save();
             if (!LoadConfig(targetPath))
             {
-                SetStatus("Installed " + extractedConfig.ConfigFileName + " for " + profile.Name + ", but opening it failed. The saved config was kept.");
+                SetStatus(ManagerLocalization.Translate("Installed {0} for {1}, but opening it failed. The saved config was kept.",
+                    extractedConfig.ConfigFileName, profile.Name));
                 return false;
             }
-            SetStatus("Installed " + extractedConfig.ConfigFileName + " from " + storedDefaults.MizName + " for " + profile.Name + ".");
+            SetStatus(ManagerLocalization.Translate("Installed {0} from {1} for {2}.", extractedConfig.ConfigFileName, storedDefaults.MizName, profile.Name));
             return true;
         }
         catch (Exception ex)
         {
             using var modal = _loadingScreen?.SuspendForModal();
-            MessageBox.Show(this, ex.Message, "Install Missing Config failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(this, ex.Message, ManagerLocalization.Translate("Install Missing Config failed"), MessageBoxButtons.OK, MessageBoxIcon.Error);
             return false;
         }
         finally
@@ -7067,7 +7361,7 @@ internal sealed partial class MainForm : Form
         {
             if (_document is null)
             {
-                MessageBox.Show(this, "Open the config you want to copy first.", "Add Instance", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(this, ManagerLocalization.Translate("Open the config you want to copy first."), ManagerLocalization.Translate("Add Instance"), MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
 
@@ -7075,8 +7369,8 @@ internal sealed partial class MainForm : Form
             {
                 if (MessageBox.Show(
                         this,
-                        "The current config has unsaved changes. Save it before creating the new instance?",
-                        "Add Instance",
+                        ManagerLocalization.Translate("The current config has unsaved changes. Save it before creating the new instance?"),
+                        ManagerLocalization.Translate("Add Instance"),
                         MessageBoxButtons.YesNo,
                         MessageBoxIcon.Question) != DialogResult.Yes)
                 {
@@ -7086,7 +7380,7 @@ internal sealed partial class MainForm : Form
                 SaveConfig();
                 if (HasChanges())
                 {
-                    MessageBox.Show(this, "The current config could not be saved. No instance was created.", "Add Instance", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    MessageBox.Show(this, ManagerLocalization.Translate("The current config could not be saved. No instance was created."), ManagerLocalization.Translate("Add Instance"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
             }
@@ -7099,8 +7393,8 @@ internal sealed partial class MainForm : Form
         {
             if (MessageBox.Show(
                     this,
-                    "The current config has unsaved changes. Save it before switching to the new instance?",
-                    "Add Instance",
+                    ManagerLocalization.Translate("The current config has unsaved changes. Save it before switching to the new instance?"),
+                    ManagerLocalization.Translate("Add Instance"),
                     MessageBoxButtons.YesNo,
                     MessageBoxIcon.Question) != DialogResult.Yes)
             {
@@ -7110,7 +7404,7 @@ internal sealed partial class MainForm : Form
             SaveConfig();
             if (HasChanges())
             {
-                MessageBox.Show(this, "The current config could not be saved. The instance was not added.", "Add Instance", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(this, ManagerLocalization.Translate("The current config could not be saved. The instance was not added."), ManagerLocalization.Translate("Add Instance"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
         }
@@ -7129,7 +7423,7 @@ internal sealed partial class MainForm : Form
                 !GetConfigFamilyKey(profile.ConfigPath).Equals(familyKey, StringComparison.OrdinalIgnoreCase) &&
                 profile.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
         {
-            MessageBox.Show(this, "An instance with that name already exists.", "Add Instance", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, ManagerLocalization.Translate("An instance with that name already exists."), ManagerLocalization.Translate("Add Instance"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
 
@@ -7137,10 +7431,9 @@ internal sealed partial class MainForm : Form
         {
             if (File.Exists(path) && MessageBox.Show(
                     this,
-                    Path.GetFileName(path) + " already exists at:" + Environment.NewLine +
-                    path + Environment.NewLine + Environment.NewLine +
-                    "Replace it with the currently open config? No backup will be created.",
-                    "Replace Existing Config?",
+                    ManagerLocalization.Translate("{0} already exists at:\n{1}\n\nReplace it with the currently open config? No backup will be created.",
+                        Path.GetFileName(path), path).ReplaceLineEndings(Environment.NewLine),
+                    ManagerLocalization.Translate("Replace Existing Config?"),
                     MessageBoxButtons.YesNo,
                     MessageBoxIcon.Warning) != DialogResult.Yes)
             {
@@ -7153,7 +7446,7 @@ internal sealed partial class MainForm : Form
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, ex.Message, "Add Instance Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(this, ex.Message, ManagerLocalization.Translate("Add Instance Failed"), MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
         }
@@ -7182,7 +7475,7 @@ internal sealed partial class MainForm : Form
         (string Path, bool CopyCurrentConfig)? result = null;
         using var dialog = new Form
         {
-            Text = "Add Foothold Instance",
+            Text = ManagerLocalization.Translate("Add Foothold Instance"),
             StartPosition = FormStartPosition.CenterParent,
             FormBorderStyle = FormBorderStyle.FixedDialog,
             MinimizeBox = false,
@@ -7209,14 +7502,14 @@ internal sealed partial class MainForm : Form
 
         root.Controls.Add(new Label
         {
-            Text = "Choose an existing Foothold config, or create a new instance by copying the config that is currently open.",
+            Text = ManagerLocalization.Translate("Choose an existing Foothold config, or create a new instance by copying the config that is currently open."),
             Dock = DockStyle.Fill,
             TextAlign = ContentAlignment.MiddleLeft,
             AutoEllipsis = true,
             ForeColor = PrimaryTextColor
         }, 0, 0);
 
-        var configButton = new Button { Text = "Choose config file…" };
+        var configButton = new Button { Text = ManagerLocalization.Translate("Choose config file…") };
         SizeDialogButton(configButton, 180);
         var configChoice = BuildInstanceSourceChoice(
             "Existing config file",
@@ -7226,7 +7519,7 @@ internal sealed partial class MainForm : Form
 
         var folderButton = new Button
         {
-            Text = "Choose folder…",
+            Text = ManagerLocalization.Translate("Choose folder…"),
             Enabled = _document is not null
         };
         SizeDialogButton(folderButton, 180);
@@ -7244,7 +7537,7 @@ internal sealed partial class MainForm : Form
             Padding = new Padding(0, Zoomed(8), 0, 0),
             BackColor = MainBackground
         };
-        var cancelButton = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel };
+        var cancelButton = new Button { Text = ManagerLocalization.Translate("Cancel"), DialogResult = DialogResult.Cancel };
         SizeDialogButton(cancelButton);
         buttons.Controls.Add(cancelButton);
         root.Controls.Add(buttons, 0, 3);
@@ -7253,8 +7546,10 @@ internal sealed partial class MainForm : Form
         {
             using var fileDialog = new OpenFileDialog
             {
-                Title = "Select an existing Foothold config",
-                Filter = "Foothold config (*.lua)|Foothold Config.lua;Foothold Config WW2.lua|Lua config (*.lua)|*.lua|All files (*.*)|*.*",
+                Title = ManagerLocalization.Translate("Select an existing Foothold config"),
+                Filter = ManagerLocalization.Translate("Foothold config (*.lua)") + "|Foothold Config.lua;Foothold Config WW2.lua|" +
+                    ManagerLocalization.Translate("Lua config (*.lua)") + "|*.lua|" +
+                    ManagerLocalization.Translate("All files (*.*)") + "|*.*",
                 FileName = GetCurrentConfigFileName(_document),
                 InitialDirectory = _document is null
                     ? RuntimeSettings.GetBestInitialDirectory()
@@ -7272,7 +7567,7 @@ internal sealed partial class MainForm : Form
         {
             using var folderDialog = new FolderBrowserDialog
             {
-                Description = "Choose a DCS Saved Games profile, Missions folder, or Missions\\Saves folder",
+                Description = ManagerLocalization.Lookup("Ui.Instance.SelectDcsFolder"),
                 SelectedPath = _document is null
                     ? RuntimeSettings.GetBestInitialDirectory()
                     : Path.GetDirectoryName(_document.Path) ?? RuntimeSettings.GetBestInitialDirectory(),
@@ -7325,7 +7620,7 @@ internal sealed partial class MainForm : Form
     {
         using var dialog = new Form
         {
-            Text = "Add Foothold Instance",
+            Text = ManagerLocalization.Translate("Add Foothold Instance"),
             StartPosition = FormStartPosition.CenterParent,
             FormBorderStyle = FormBorderStyle.FixedDialog,
             MinimizeBox = false,
@@ -7353,7 +7648,7 @@ internal sealed partial class MainForm : Form
 
         root.Controls.Add(new Label
         {
-            Text = "Instance name",
+            Text = ManagerLocalization.Translate("Instance name"),
             Dock = DockStyle.Fill,
             TextAlign = ContentAlignment.MiddleLeft,
             ForeColor = PrimaryTextColor
@@ -7368,7 +7663,7 @@ internal sealed partial class MainForm : Form
 
         root.Controls.Add(new Label
         {
-            Text = "Config file",
+            Text = ManagerLocalization.Translate("Config file"),
             Dock = DockStyle.Fill,
             TextAlign = ContentAlignment.MiddleLeft,
             ForeColor = PrimaryTextColor
@@ -7390,8 +7685,8 @@ internal sealed partial class MainForm : Form
             Padding = new Padding(0, Zoomed(8), 0, 0),
             BackColor = MainBackground
         };
-        var cancelButton = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel };
-        var addButton = new Button { Text = "Add instance", DialogResult = DialogResult.OK };
+        var cancelButton = new Button { Text = ManagerLocalization.Translate("Cancel"), DialogResult = DialogResult.Cancel };
+        var addButton = new Button { Text = ManagerLocalization.Translate("Add instance"), DialogResult = DialogResult.OK };
         SizeDialogButton(cancelButton);
         SizeDialogButton(addButton, 120);
         buttons.Controls.Add(cancelButton);
@@ -7508,7 +7803,7 @@ internal sealed partial class MainForm : Form
     {
         if (_instanceBox.SelectedItem is not InstanceItem item)
         {
-            MessageBox.Show(this, "Select an instance to rename.", "Rename Instance", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, ManagerLocalization.Translate("Select an instance to rename."), ManagerLocalization.Translate("Rename Instance"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
 
@@ -7523,25 +7818,26 @@ internal sealed partial class MainForm : Form
                 !ReferenceEquals(profile, item.Profile) &&
                 profile.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
         {
-            MessageBox.Show(this, "An instance with that name already exists.", "Rename Instance", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, ManagerLocalization.Translate("An instance with that name already exists."), ManagerLocalization.Translate("Rename Instance"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
 
         item.Profile.Name = name;
         _settings.Save();
         RefreshInstanceList();
-        SetStatus("Instance renamed: " + currentName + " → " + name);
+        SetStatus(ManagerLocalization.Translate("Instance renamed: {0} → {1}", currentName, name));
     }
 
     private void RemoveInstance()
     {
         if (_instanceBox.SelectedItem is not InstanceItem item)
         {
-            MessageBox.Show(this, "Select an instance to remove.", "Remove Instance", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, ManagerLocalization.Translate("Select an instance to remove."), ManagerLocalization.Translate("Remove Instance"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
 
-        if (MessageBox.Show(this, "Remove " + item.Profile.Name + " from the instance list? The config file will not be deleted.", "Remove Instance", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+        if (MessageBox.Show(this, ManagerLocalization.Translate("Remove {0} from the instance list? The config file will not be deleted.", item.Profile.Name),
+                ManagerLocalization.Translate("Remove Instance"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
         {
             return;
         }
@@ -7549,7 +7845,7 @@ internal sealed partial class MainForm : Form
         _settings.ServerProfiles.RemoveAll(profile => Path.GetFullPath(profile.ConfigPath).Equals(Path.GetFullPath(item.Profile.ConfigPath), StringComparison.OrdinalIgnoreCase));
         _settings.Save();
         RefreshInstanceList();
-        SetStatus("Instance removed: " + item.Profile.Name);
+        SetStatus(ManagerLocalization.Translate("Instance removed: {0}", item.Profile.Name));
     }
 
     private ServerProfileSettings? FindCurrentInstanceProfile()
@@ -7631,6 +7927,26 @@ internal sealed partial class MainForm : Form
         RefreshPresetButtonState();
     }
 
+    private Func<string>? _presetToolbarHelpText;
+
+    private void SetPresetToolbarHelp(Func<string> text)
+    {
+        _presetToolbarHelpText = text;
+        RefreshPresetToolbarLanguage();
+    }
+
+    private void RefreshPresetToolbarLanguage()
+    {
+        if (_presetsButton is { } button && _presetToolbarHelpText is { } text)
+            SetToolbarHelp(button, text());
+    }
+
+    private static string GetLocalizedConfigVariantLabel(string configFileName)
+    {
+        var label = GetConfigVariantLabel(configFileName);
+        return label == "Normal" ? ManagerLocalization.Translate("Normal") : label;
+    }
+
     private void RefreshPresetButtonState()
     {
         if (_presetsButton is null)
@@ -7641,9 +7957,10 @@ internal sealed partial class MainForm : Form
         var profile = FindCurrentInstanceProfile();
         if (profile is null || _document is null)
         {
-            SetToolbarHelp(_presetsButton, _document is null
-                ? "Open a config first."
-                : "Add or select an instance before storing presets.");
+            var needsConfig = _document is null;
+            SetPresetToolbarHelp(() => needsConfig
+                ? ManagerLocalization.Translate("Open a config first.")
+                : ManagerLocalization.Translate("Add or select an instance before storing presets."));
             ShowContextPreset(null);
             return;
         }
@@ -7657,11 +7974,9 @@ internal sealed partial class MainForm : Form
     private void RefreshPresetButtonState(string configFileName, StoredConfigPreset? active)
     {
         ShowContextPreset(active?.Name);
-        SetToolbarHelp(
-            _presetsButton!,
-            active is null
-                ? "Store the current " + GetConfigVariantLabel(configFileName) + " config as a preset."
-                : "Active " + GetConfigVariantLabel(configFileName) + " preset: " + active.Name);
+        SetPresetToolbarHelp(() => active is null
+            ? ManagerLocalization.Translate("Store the current {0} config as a preset.", GetLocalizedConfigVariantLabel(configFileName))
+            : ManagerLocalization.Translate("Active {0} preset: {1}", GetLocalizedConfigVariantLabel(configFileName), active.Name));
     }
 
     private void ShowContextPreset(string? name)
@@ -7687,8 +8002,8 @@ internal sealed partial class MainForm : Form
         {
             MessageBox.Show(
                 this,
-                "Save or reload pending changes before switching presets.",
-                "Switch Preset",
+                ManagerLocalization.Translate("Save or reload pending changes before switching presets."),
+                ManagerLocalization.Translate("Switch Preset"),
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Information);
             return false;
@@ -7698,8 +8013,8 @@ internal sealed partial class MainForm : Form
         {
             MessageBox.Show(
                 this,
-                "This preset belongs to the " + GetConfigVariantLabel(preset.ConfigFileName) + " config.",
-                "Switch Preset",
+                ManagerLocalization.Translate("This preset belongs to the {0} config.", GetLocalizedConfigVariantLabel(preset.ConfigFileName)),
+                ManagerLocalization.Translate("Switch Preset"),
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Warning);
             return false;
@@ -7708,7 +8023,7 @@ internal sealed partial class MainForm : Form
         try
         {
             var presetDocument = ConfigDocument.Load(preset.ConfigPath);
-            if (!ValidateMergeDocument(presetDocument, "Switch Preset validation failed", "The selected preset"))
+            if (!ValidateMergeDocument(presetDocument, ManagerLocalization.Translate("Switch Preset validation failed"), ManagerLocalization.Translate("The selected preset")))
             {
                 return false;
             }
@@ -7724,12 +8039,12 @@ internal sealed partial class MainForm : Form
             ReplaceFileFromSource(preset.ConfigPath, livePath);
             SetActivePreset(profile, preset.ConfigFileName, preset);
             LoadConfig(livePath);
-            SetStatus("Switched to preset: " + preset.Name + ".");
+            SetStatus(ManagerLocalization.Translate("Switched to preset: {0}.", preset.Name));
             return true;
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "Switch Preset failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(this, ex.Message, ManagerLocalization.Translate("Switch Preset failed"), MessageBoxButtons.OK, MessageBoxIcon.Error);
             return false;
         }
     }
@@ -7756,7 +8071,7 @@ internal sealed partial class MainForm : Form
     {
         if (_document is null)
         {
-            throw new InvalidOperationException("Open a config first.");
+            throw new InvalidOperationException(ManagerLocalization.Translate("Open a config first."));
         }
 
         var hasEdits = _document.HasUnsavedChanges;
@@ -7826,14 +8141,14 @@ internal sealed partial class MainForm : Form
         using var modal = _loadingScreen?.SuspendForModal();
         MessageBox.Show(
             this,
-            "The live config completed its " +
-            operation +
-            ", but the active preset update for " +
-            presetName +
-            " was incomplete:" +
-            Environment.NewLine +
-            error,
-            "Active preset update failed",
+            ManagerLocalization.Translate("The live config completed its {0}, but the active preset update for {1} was incomplete:{2}{3}",
+                operation switch
+                {
+                    "MIZ update" => ManagerLocalization.Translate("MIZ update"),
+                    "config-file update" => ManagerLocalization.Translate("config-file update"),
+                    _ => operation
+                }, presetName, Environment.NewLine, error),
+            ManagerLocalization.Translate("Active preset update failed"),
             MessageBoxButtons.OK,
             MessageBoxIcon.Warning);
     }
@@ -7875,7 +8190,7 @@ internal sealed partial class MainForm : Form
         return active is null
             ? message
             : message + Environment.NewLine +
-              "The active preset " + active.Name + " will be updated automatically.";
+              ManagerLocalization.Translate("The active preset {0} will be updated automatically.", active.Name);
     }
 
     private PresetBatchUpdateResult UpdateOtherPresetsFromSource(
@@ -7950,16 +8265,16 @@ internal sealed partial class MainForm : Form
                     profile.Name);
                 PresetStore.ReplaceConfig(target.Preset, path => outputDocument.SaveImportedTo(path, preview.ImportWarnings));
                 result.UpdatedNames.Add(target.Preset.Name);
-                result.Warnings.AddRange(preview.ImportWarnings.Select(warning => target.Preset.Name + ": " + warning));
+                result.Warnings.AddRange(preview.ImportWarnings.Select(warning => ManagerLocalization.Translate("{0}: {1}", target.Preset.Name, warning)));
                 var markerWarning = PersistImportedBucketNewItems(target.Preset.ConfigPath, preview);
                 if (markerWarning is not null)
                 {
-                    result.Warnings.Add(target.Preset.Name + ": " + markerWarning);
+                    result.Warnings.Add(ManagerLocalization.Translate("{0}: {1}", target.Preset.Name, markerWarning));
                 }
             }
             catch (Exception ex)
             {
-                result.Errors.Add(target.Preset.Name + ": " + ex.Message);
+                result.Errors.Add(ManagerLocalization.Translate("{0}: {1}", target.Preset.Name, ex.Message));
             }
         }
 
@@ -7976,21 +8291,19 @@ internal sealed partial class MainForm : Form
         using var modal = _loadingScreen?.SuspendForModal();
         var message =
             (result.UpdatedNames.Count > 0
-                ? "Updated presets: " + string.Join(", ", result.UpdatedNames) + Environment.NewLine + Environment.NewLine
+                ? ManagerLocalization.Translate("Updated presets: {0}", string.Join(", ", result.UpdatedNames)) + Environment.NewLine + Environment.NewLine
                 : "") +
             (result.Errors.Count > 0
-                ? "The following presets were not changed:" + Environment.NewLine +
-                  string.Join(Environment.NewLine, result.Errors)
+                ? ManagerLocalization.Translate("The following presets were not changed:{0}{1}", Environment.NewLine, string.Join(Environment.NewLine, result.Errors))
                 : "") +
             (result.Warnings.Count > 0
                 ? (result.Errors.Count > 0 ? Environment.NewLine + Environment.NewLine : "") +
-                  "Warnings:" + Environment.NewLine +
-                  string.Join(Environment.NewLine, result.Warnings)
+                  ManagerLocalization.Translate("Warnings:{0}{1}", Environment.NewLine, string.Join(Environment.NewLine, result.Warnings))
                 : "");
         MessageBox.Show(
             this,
             message,
-            result.Errors.Count > 0 ? "Preset update incomplete" : "Presets updated — review warnings",
+            result.Errors.Count > 0 ? ManagerLocalization.Translate("Preset update incomplete") : ManagerLocalization.Translate("Presets updated — review warnings"),
             MessageBoxButtons.OK,
             MessageBoxIcon.Warning);
     }
@@ -7999,7 +8312,7 @@ internal sealed partial class MainForm : Form
     {
         if (_document is null)
         {
-            MessageBox.Show(this, "Open a config first.", "Presets", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, ManagerLocalization.Translate("Open a config first."), ManagerLocalization.Translate("Presets"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
 
@@ -8008,8 +8321,8 @@ internal sealed partial class MainForm : Form
         {
             MessageBox.Show(
                 this,
-                "Add or select an instance before storing presets.",
-                "Presets",
+                ManagerLocalization.Translate("Add or select an instance before storing presets."),
+                ManagerLocalization.Translate("Presets"),
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Information);
             return;
@@ -8019,7 +8332,7 @@ internal sealed partial class MainForm : Form
         var configFileName = GetCurrentConfigFileName(_document);
         using var dialog = new Form
         {
-            Text = "Presets — " + profile.Name,
+            Text = ManagerLocalization.Translate("Presets — {0}", profile.Name),
             StartPosition = FormStartPosition.CenterParent,
             FormBorderStyle = FormBorderStyle.Sizable,
             MinimizeBox = false,
@@ -8111,7 +8424,7 @@ internal sealed partial class MainForm : Form
         Button deleteButton = null!;
         Button importLegacyButton = null!;
 
-        switchButton = AddActionButton("Switch to preset", (_, _) =>
+        switchButton = AddActionButton(ManagerLocalization.Translate("Switch to preset"), (_, _) =>
         {
             if (presetList.SelectedItem is PresetListItem item &&
                 SwitchToPreset(profile, item.Preset))
@@ -8119,9 +8432,9 @@ internal sealed partial class MainForm : Form
                 RefreshList(item.Preset.Id);
             }
         });
-        storeButton = AddActionButton("Store current as preset...", (_, _) =>
+        storeButton = AddActionButton(ManagerLocalization.Translate("Store current as preset..."), (_, _) =>
         {
-            var name = PromptForText("Store Preset", "Preset name", "", "Store")?.Trim();
+            var name = PromptForText(ManagerLocalization.Translate("Store Preset"), ManagerLocalization.Translate("Preset name"), "", ManagerLocalization.Translate("Store"))?.Trim();
             if (string.IsNullOrWhiteSpace(name))
             {
                 return;
@@ -8141,14 +8454,14 @@ internal sealed partial class MainForm : Form
                     WriteCurrentConfigSnapshot);
                 SetActivePreset(profile, configFileName, preset);
                 RefreshList(preset.Id);
-                SetStatus("Stored and selected preset: " + preset.Name + ".");
+                SetStatus(ManagerLocalization.Translate("Stored and selected preset: {0}.", preset.Name));
             }
             catch (Exception ex)
             {
-                MessageBox.Show(dialog, ex.Message, "Store Preset failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(dialog, ex.Message, ManagerLocalization.Translate("Store Preset failed"), MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         });
-        updateButton = AddActionButton("Update selected preset...", (_, _) =>
+        updateButton = AddActionButton(ManagerLocalization.Translate("Update selected preset..."), (_, _) =>
         {
             if (presetList.SelectedItem is not PresetListItem item)
             {
@@ -8157,8 +8470,8 @@ internal sealed partial class MainForm : Form
 
             if (MessageBox.Show(
                     dialog,
-                    "Replace the stored " + item.Preset.Name + " preset with the current editor configuration?",
-                    "Update Preset",
+                    ManagerLocalization.Translate("Replace the stored {0} preset with the current editor configuration?", item.Preset.Name),
+                    ManagerLocalization.Translate("Update Preset"),
                     MessageBoxButtons.YesNo,
                     MessageBoxIcon.Question) != DialogResult.Yes)
             {
@@ -8174,21 +8487,21 @@ internal sealed partial class MainForm : Form
 
                 PresetStore.ReplaceConfig(item.Preset, WriteCurrentConfigSnapshot);
                 RefreshList(item.Preset.Id);
-                SetStatus("Updated preset: " + item.Preset.Name + ".");
+                SetStatus(ManagerLocalization.Translate("Updated preset: {0}.", item.Preset.Name));
             }
             catch (Exception ex)
             {
-                MessageBox.Show(dialog, ex.Message, "Update Preset failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(dialog, ex.Message, ManagerLocalization.Translate("Update Preset failed"), MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         });
-        renameButton = AddActionButton("Rename selected preset...", (_, _) =>
+        renameButton = AddActionButton(ManagerLocalization.Translate("Rename selected preset..."), (_, _) =>
         {
             if (presetList.SelectedItem is not PresetListItem item)
             {
                 return;
             }
 
-            var name = PromptForText("Rename Preset", "Preset name", item.Preset.Name, "Rename")?.Trim();
+            var name = PromptForText(ManagerLocalization.Translate("Rename Preset"), ManagerLocalization.Translate("Preset name"), item.Preset.Name, ManagerLocalization.Translate("Rename"))?.Trim();
             if (string.IsNullOrWhiteSpace(name) ||
                 name.Equals(item.Preset.Name, StringComparison.Ordinal))
             {
@@ -8199,14 +8512,14 @@ internal sealed partial class MainForm : Form
             {
                 PresetStore.Rename(instanceId, item.Preset, name);
                 RefreshList(item.Preset.Id);
-                SetStatus("Preset renamed: " + name + ".");
+                SetStatus(ManagerLocalization.Translate("Preset renamed: {0}.", name));
             }
             catch (Exception ex)
             {
-                MessageBox.Show(dialog, ex.Message, "Rename Preset failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(dialog, ex.Message, ManagerLocalization.Translate("Rename Preset failed"), MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         });
-        deleteButton = AddActionButton("Delete selected preset", (_, _) =>
+        deleteButton = AddActionButton(ManagerLocalization.Translate("Delete selected preset"), (_, _) =>
         {
             if (presetList.SelectedItem is not PresetListItem item)
             {
@@ -8218,8 +8531,8 @@ internal sealed partial class MainForm : Form
             {
                 MessageBox.Show(
                     dialog,
-                    "Switch to another preset before deleting the active preset.",
-                    "Delete Preset",
+                    ManagerLocalization.Translate("Switch to another preset before deleting the active preset."),
+                    ManagerLocalization.Translate("Delete Preset"),
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Information);
                 return;
@@ -8227,8 +8540,8 @@ internal sealed partial class MainForm : Form
 
             if (MessageBox.Show(
                     dialog,
-                    "Delete the stored " + item.Preset.Name + " preset? The live config will not be changed.",
-                    "Delete Preset",
+                    ManagerLocalization.Translate("Delete the stored {0} preset? The live config will not be changed.", item.Preset.Name),
+                    ManagerLocalization.Translate("Delete Preset"),
                     MessageBoxButtons.YesNo,
                     MessageBoxIcon.Warning) != DialogResult.Yes)
             {
@@ -8244,14 +8557,14 @@ internal sealed partial class MainForm : Form
                 }
 
                 RefreshList();
-                SetStatus("Preset deleted: " + item.Preset.Name + ".");
+                SetStatus(ManagerLocalization.Translate("Preset deleted: {0}.", item.Preset.Name));
             }
             catch (Exception ex)
             {
-                MessageBox.Show(dialog, ex.Message, "Delete Preset failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(dialog, ex.Message, ManagerLocalization.Translate("Delete Preset failed"), MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         });
-        importLegacyButton = AddActionButton("Import legacy preset...", (_, _) =>
+        importLegacyButton = AddActionButton(ManagerLocalization.Translate("Import legacy preset..."), (_, _) =>
         {
             var imported = ImportLegacyPreset(profile, configFileName);
             if (imported is not null)
@@ -8270,7 +8583,7 @@ internal sealed partial class MainForm : Form
         };
         var closeButton = new Button
         {
-            Text = "Close",
+            Text = ManagerLocalization.Translate("Close"),
             DialogResult = DialogResult.Cancel
         };
         SizeDialogButton(closeButton);
@@ -8301,13 +8614,12 @@ internal sealed partial class MainForm : Form
             presetList.SelectedIndex = selectedIndex >= 0
                 ? selectedIndex
                 : presetList.Items.Count > 0 ? 0 : -1;
-            var variantLabel = GetConfigVariantLabel(configFileName);
-            summaryLabel.Text =
-                variantLabel + " presets for " + profile.Name + Environment.NewLine +
-                presets.Count.ToString(CultureInfo.InvariantCulture) + " of " +
-                PresetStore.MaximumPresetsPerConfig.ToString(CultureInfo.InvariantCulture) +
-                " stored" +
-                (active is null ? "." : ". Active: " + active.Name + ".");
+            var variantLabel = GetLocalizedConfigVariantLabel(configFileName);
+            var count = presets.Count.ToString(CultureInfo.InvariantCulture);
+            var limit = PresetStore.MaximumPresetsPerConfig.ToString(CultureInfo.InvariantCulture);
+            summaryLabel.Text = active is null
+                ? ManagerLocalization.Translate("{0} presets for {1}{2}{3} of {4} stored.", variantLabel, profile.Name, Environment.NewLine, count, limit)
+                : ManagerLocalization.Translate("{0} presets for {1}{2}{3} of {4} stored. Active: {5}.", variantLabel, profile.Name, Environment.NewLine, count, limit, active.Name);
             storeButton.Enabled = presets.Count < PresetStore.MaximumPresetsPerConfig;
             importLegacyButton.Visible = PresetStore.HasLegacyPresetFiles();
             importLegacyButton.Enabled =
@@ -8351,13 +8663,13 @@ internal sealed partial class MainForm : Form
         var legacyNames = PresetStore.ListPresetNames();
         if (legacyNames.Count == 0)
         {
-            MessageBox.Show(this, "No legacy presets were found.", "Import Legacy Preset", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, ManagerLocalization.Translate("No legacy presets were found."), ManagerLocalization.Translate("Import Legacy Preset"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             return null;
         }
 
         using var dialog = new Form
         {
-            Text = "Import Legacy Preset",
+            Text = ManagerLocalization.Translate("Import Legacy Preset"),
             StartPosition = FormStartPosition.CenterParent,
             FormBorderStyle = FormBorderStyle.FixedDialog,
             MinimizeBox = false,
@@ -8382,9 +8694,7 @@ internal sealed partial class MainForm : Form
         dialog.Controls.Add(root);
         root.Controls.Add(new Label
         {
-            Text = "Select one legacy value preset to convert into a full " +
-                   GetConfigVariantLabel(configFileName) +
-                   " config preset. The legacy JSON file will remain unchanged.",
+            Text = ManagerLocalization.Translate("Select one legacy value preset to convert into a full {0} config preset. The legacy JSON file will remain unchanged.", GetLocalizedConfigVariantLabel(configFileName)),
             Dock = DockStyle.Fill,
             TextAlign = ContentAlignment.MiddleLeft,
             BackColor = MainBackground,
@@ -8418,12 +8728,12 @@ internal sealed partial class MainForm : Form
         };
         var importButton = new Button
         {
-            Text = "Import",
+            Text = ManagerLocalization.Translate("Import"),
             DialogResult = DialogResult.OK
         };
         var cancelButton = new Button
         {
-            Text = "Cancel",
+            Text = ManagerLocalization.Translate("Cancel"),
             DialogResult = DialogResult.Cancel
         };
         SizeDialogButton(importButton);
@@ -8446,7 +8756,7 @@ internal sealed partial class MainForm : Form
         var suggestedName = existingNames.Contains(legacyPresetName)
             ? legacyPresetName + " imported"
             : legacyPresetName;
-        var name = PromptForText("Import Legacy Preset", "Preset name", suggestedName, "Import")?.Trim();
+        var name = PromptForText(ManagerLocalization.Translate("Import Legacy Preset"), ManagerLocalization.Translate("Preset name"), suggestedName, ManagerLocalization.Translate("Import"))?.Trim();
         if (string.IsNullOrWhiteSpace(name))
         {
             return null;
@@ -8485,7 +8795,7 @@ internal sealed partial class MainForm : Form
             ReplaceFileFromSource(createdPreset.ConfigPath, livePath);
             SetActivePreset(profile, configFileName, createdPreset);
             LoadConfig(livePath);
-            SetStatus("Imported and selected legacy preset: " + createdPreset.Name + ".");
+            SetStatus(ManagerLocalization.Translate("Imported and selected legacy preset: {0}.", createdPreset.Name));
             return createdPreset;
         }
         catch (Exception ex)
@@ -8495,7 +8805,7 @@ internal sealed partial class MainForm : Form
                 PresetStore.Delete(instanceId, createdPreset);
             }
 
-            MessageBox.Show(this, ex.Message, "Import Legacy Preset failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(this, ex.Message, ManagerLocalization.Translate("Import Legacy Preset failed"), MessageBoxButtons.OK, MessageBoxIcon.Error);
             return null;
         }
         finally
@@ -8519,13 +8829,13 @@ internal sealed partial class MainForm : Form
         if (_configLoadingOperation) return;
         if (_document is null)
         {
-            MessageBox.Show(this, "Open the source config first.", "Copy To Instances", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, ManagerLocalization.Translate("Open the source config first."), ManagerLocalization.Translate("Copy To Instances"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
 
         if (HasChanges())
         {
-            MessageBox.Show(this, "Save or reload pending changes before copying to other instances.", "Copy To Instances", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, ManagerLocalization.Translate("Save or reload pending changes before copying to other instances."), ManagerLocalization.Translate("Copy To Instances"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
 
@@ -8538,7 +8848,7 @@ internal sealed partial class MainForm : Form
             .ToList();
         if (targets.Count == 0)
         {
-            MessageBox.Show(this, "Add at least one other instance first.", "Copy To Instances", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, ManagerLocalization.Translate("Add at least one other instance first."), ManagerLocalization.Translate("Copy To Instances"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
 
@@ -8548,7 +8858,7 @@ internal sealed partial class MainForm : Form
             var prepared = new List<CopyTargetPlan>();
             foreach (var target in targets)
             {
-                progress.Report(new LoadingProgress("Comparing " + target.Name + "…"));
+                progress.Report(new LoadingProgress(ManagerLocalization.Translate("Comparing {0}…", target.Name)));
                 await Task.Yield();
                 token.ThrowIfCancellationRequested();
                 prepared.Add(BuildCopyTargetPlan(sourceDocument, target, sourceConfigFileName));
@@ -8557,7 +8867,7 @@ internal sealed partial class MainForm : Form
             plans = prepared;
         }, CancellationToken.None, "Preparing Copy To…", errorTitle: "Copy To Instances");
         if (plans is null || IsDisposed || Disposing) return;
-        var selectedPlans = PromptForCopyTargets(plans, sourcePath, GetConfigVariantLabel(sourceConfigFileName));
+        var selectedPlans = PromptForCopyTargets(plans, sourcePath, GetLocalizedConfigVariantLabel(sourceConfigFileName));
         if (selectedPlans is null || selectedPlans.Count == 0)
         {
             return;
@@ -8570,7 +8880,7 @@ internal sealed partial class MainForm : Form
         {
             foreach (var plan in selectedPlans.Where(CanApplyCopyPlan))
             {
-                progress.Report(new LoadingProgress("Copying configuration to " + plan.Profile.Name + "…"));
+                progress.Report(new LoadingProgress(ManagerLocalization.Translate("Copying configuration to {0}…", plan.Profile.Name)));
                 await Task.Yield();
                 token.ThrowIfCancellationRequested();
                 try
@@ -8592,17 +8902,18 @@ internal sealed partial class MainForm : Form
         {
             MessageBox.Show(
                 this,
-                "Copied to " + copied.Count.ToString(CultureInfo.InvariantCulture) + " instance(s)." + Environment.NewLine +
-                Environment.NewLine +
-                "Failed:" + Environment.NewLine +
-                string.Join(Environment.NewLine, failed.Take(8)),
-                "Copy To Instances",
+                ManagerLocalization.Translate("Copied to {0} instance(s).\n\nFailed:\n{1}",
+                    copied.Count.ToString(CultureInfo.InvariantCulture), string.Join(Environment.NewLine, failed.Take(8)))
+                    .ReplaceLineEndings(Environment.NewLine),
+                ManagerLocalization.Translate("Copy To Instances"),
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Warning);
         }
 
-        SetStatus((finishedCopying ? "" : "Copy cancelled. ") + "Copied selected config to " + copied.Count.ToString(CultureInfo.InvariantCulture) + " instance(s)." +
-            (failed.Count > 0 ? " Failed: " + failed.Count.ToString(CultureInfo.InvariantCulture) + "." : "") + " No backup created.");
+        var copyStatus = ManagerLocalization.Translate("Copied selected config to {0} instance(s).", copied.Count.ToString(CultureInfo.InvariantCulture));
+        if (!finishedCopying) copyStatus = ManagerLocalization.Translate("Copy cancelled.") + " " + copyStatus;
+        if (failed.Count > 0) copyStatus += " " + ManagerLocalization.Translate("Failed: {0}.", failed.Count.ToString(CultureInfo.InvariantCulture));
+        SetStatus(copyStatus + " " + ManagerLocalization.Translate("No backup created."));
     }
 
     private static string ResolveMatchingCopyTargetPath(string profileConfigPath, string sourceConfigFileName)
@@ -8682,7 +8993,7 @@ internal sealed partial class MainForm : Form
             }
 
             var summary = targetEntry is null
-                ? "will be added"
+                ? ManagerLocalization.Lookup("Ui.Preview.WillBeAdded")
                 : PreviewCopyValue(targetEntry.ValueText) + " -> " + PreviewCopyValue(sourceEntry.ValueText);
             changes.Add((
                 sourceEntry.LineIndex,
@@ -8691,7 +9002,7 @@ internal sealed partial class MainForm : Form
                     sourceEntry.DisplayKey,
                     sourceEntry.DisplayName,
                     summary,
-                    targetEntry?.ValueText ?? "(not present)",
+                    targetEntry?.ValueText ?? ManagerLocalization.Lookup("Ui.Preview.NotPresent"),
                     sourceEntry.ValueText)));
         }
 
@@ -8733,8 +9044,8 @@ internal sealed partial class MainForm : Form
                 CopyChangeKind.Table,
                 key,
                 label,
-                targetHasTable ? "table changed" : "table added",
-                targetHasTable ? targetText : "(table not present)",
+                ManagerLocalization.Lookup(targetHasTable ? "Ui.Preview.TableChanged" : "Ui.Preview.TableAdded"),
+                targetHasTable ? targetText : ManagerLocalization.Lookup("Ui.Preview.TableNotPresent"),
                 sourceText)));
     }
 
@@ -8753,7 +9064,7 @@ internal sealed partial class MainForm : Form
             .Trim();
         if (trimmed.Length == 0)
         {
-            return "(empty)";
+            return ManagerLocalization.Lookup("Ui.Preview.Empty");
         }
 
         return trimmed.Length <= 42 ? trimmed : trimmed[..39] + "...";
@@ -8776,7 +9087,7 @@ internal sealed partial class MainForm : Form
 
         return string.Join(Environment.NewLine, lines.Take(maxLines)) +
             Environment.NewLine +
-            "... " + (lines.Length - maxLines).ToString(CultureInfo.InvariantCulture) + " more line(s)";
+            ManagerLocalization.Lookup("Ui.Preview.MoreLines", lines.Length - maxLines);
     }
 
     private static string BuildCompactLineDiff(string currentText, string sourceText, int maxLines)
@@ -8794,7 +9105,7 @@ internal sealed partial class MainForm : Form
                 continue;
             }
 
-            output.Add("@@ line " + (i + 1).ToString(CultureInfo.InvariantCulture) + " @@");
+            output.Add(ManagerLocalization.Lookup("Ui.Preview.DiffLine", i + 1));
             if (current is not null)
             {
                 output.Add("- " + current);
@@ -8808,42 +9119,43 @@ internal sealed partial class MainForm : Form
 
         if (output.Count == 0)
         {
-            return "Only whitespace or line ending differences were detected.";
+            return ManagerLocalization.Lookup("Ui.Preview.WhitespaceOnly");
         }
 
         if (output.Count >= maxLines)
         {
-            output.Add("... more differences not shown");
+            output.Add(ManagerLocalization.Lookup("Ui.Preview.MoreDifferences"));
         }
 
         return string.Join(Environment.NewLine, output);
     }
 
-    private static string BuildCopyChangeDetailText(CopyChange change)
+    private static string BuildCopyChangeDetailText(CopyChange change, string displayLabel)
     {
         return string.Join(
             Environment.NewLine,
             new[]
             {
-                change.Label,
+                displayLabel,
                 change.Summary,
                 "",
-                "Current:",
+                ManagerLocalization.Lookup("Ui.Preview.Current"),
                 LimitInspectLines(change.CurrentText, change.Kind == CopyChangeKind.Table ? 40 : 12),
                 "",
-                "Copy from source:",
+                ManagerLocalization.Lookup("Ui.Preview.CopyFromSource"),
                 LimitInspectLines(change.SourceText, change.Kind == CopyChangeKind.Table ? 40 : 12),
                 "",
-                "First differences:",
+                ManagerLocalization.Lookup("Ui.Preview.FirstDifferences"),
                 BuildCompactLineDiff(change.CurrentText, change.SourceText, change.Kind == CopyChangeKind.Table ? 80 : 30)
             });
     }
 
     private void ShowCopyChangeDetails(CopyChange change)
     {
+        var displayLabel = _localization.ConfigText(change.Key, "Label", change.Label);
         using var dialog = new Form
         {
-            Text = change.Label + " Difference",
+            Text = ManagerLocalization.Translate("{0} Difference", displayLabel),
             StartPosition = FormStartPosition.CenterParent,
             FormBorderStyle = FormBorderStyle.Sizable,
             MinimizeBox = false,
@@ -8870,7 +9182,7 @@ internal sealed partial class MainForm : Form
 
         panel.Controls.Add(new Label
         {
-            Text = change.Label + " - " + change.Summary,
+            Text = displayLabel + " - " + change.Summary,
             Dock = DockStyle.Fill,
             TextAlign = ContentAlignment.MiddleLeft,
             AutoEllipsis = true,
@@ -8887,7 +9199,7 @@ internal sealed partial class MainForm : Form
             WordWrap = false,
             DetectUrls = false,
             Font = new Font(FontFamily.GenericMonospace, Font.Size),
-            Text = BuildCopyChangeDetailText(change),
+            Text = BuildCopyChangeDetailText(change, displayLabel),
             BackColor = EditorBackground,
             ForeColor = PrimaryTextColor
         };
@@ -8903,7 +9215,7 @@ internal sealed partial class MainForm : Form
         };
         var closeButton = new Button
         {
-            Text = "Close",
+            Text = ManagerLocalization.Translate("Close"),
             DialogResult = DialogResult.OK
         };
         SizeDialogButton(closeButton);
@@ -8936,7 +9248,7 @@ internal sealed partial class MainForm : Form
 
         if (!overwrite && File.Exists(targetPath))
         {
-            throw new InvalidOperationException("Target config already exists. No file was changed.");
+            throw new InvalidOperationException(ManagerLocalization.Lookup("Ui.ConfigFile.TargetAlreadyExists"));
         }
 
         File.Copy(sourcePath, targetPath, overwrite);
@@ -8986,12 +9298,12 @@ internal sealed partial class MainForm : Form
                 var outputEntry = output.Entries.FirstOrDefault(entry => entry.DisplayKey.Equals(change.Key, StringComparison.Ordinal));
                 if (sourceEntry is null)
                 {
-                    throw new InvalidOperationException(change.Label + " is no longer in the source config. No file was changed.");
+                    throw new InvalidOperationException(ManagerLocalization.Lookup("Ui.ConfigFile.CopySourceEntryMissing", _localization.ConfigText(change.Key, "Label", change.Label)));
                 }
 
                 if (outputEntry is null)
                 {
-                    throw new InvalidOperationException(change.Label + " is not in the target config. Full copy is required to add missing config entries.");
+                    throw new InvalidOperationException(ManagerLocalization.Lookup("Ui.ConfigFile.CopyTargetEntryMissing", _localization.ConfigText(change.Key, "Label", change.Label)));
                 }
 
                 outputEntry.ValueText = sourceEntry.ValueText;
@@ -9000,7 +9312,7 @@ internal sealed partial class MainForm : Form
 
             if (!output.ReplaceTableBlockFrom(sourceDocument, change.Key))
             {
-                throw new InvalidOperationException(change.Label + " could not be copied into the target config. Full copy is required to add missing config tables.");
+                throw new InvalidOperationException(ManagerLocalization.Lookup("Ui.ConfigFile.CopyTargetTableMissing", _localization.ConfigText(change.Key, "Label", change.Label)));
             }
         }
 
@@ -9012,7 +9324,7 @@ internal sealed partial class MainForm : Form
         using var categoryFont = new Font(Font, FontStyle.Bold);
         using var dialog = new Form
         {
-            Text = "Copy To Instances",
+            Text = ManagerLocalization.Translate("Copy To Instances"),
             StartPosition = FormStartPosition.CenterParent,
             FormBorderStyle = FormBorderStyle.Sizable,
             MinimizeBox = false,
@@ -9038,7 +9350,7 @@ internal sealed partial class MainForm : Form
 
         panel.Controls.Add(new Label
         {
-            Text = "Select instances to replace with the currently open " + sourceConfigLabel + " config. No backup will be created.",
+            Text = ManagerLocalization.Translate("Select instances to replace with the currently open {0} config. No backup will be created.", sourceConfigLabel),
             Dock = DockStyle.Fill,
             TextAlign = ContentAlignment.MiddleLeft,
             BackColor = MainBackground,
@@ -9072,12 +9384,12 @@ internal sealed partial class MainForm : Form
         };
         var copyButton = new Button
         {
-            Text = "Copy",
+            Text = ManagerLocalization.Translate("Copy"),
             DialogResult = DialogResult.OK
         };
         var cancelButton = new Button
         {
-            Text = "Cancel",
+            Text = ManagerLocalization.Translate("Cancel"),
             DialogResult = DialogResult.Cancel
         };
         SizeDialogButton(copyButton, 130);
@@ -9272,8 +9584,8 @@ internal sealed partial class MainForm : Form
             var selectedPlans = plans.Where(CanCopy).ToList();
             copyButton.Enabled = selectedPlans.Count > 0;
             copyButton.Text = selectedPlans.Count > 0 && selectedPlans.All(plan => plan.MissingTargetConfig)
-                ? "Create selected"
-                : "Copy";
+                ? ManagerLocalization.Translate("Create selected")
+                : ManagerLocalization.Translate("Copy");
         }
 
         void UpdateSelectionUi(CopyTargetPlan plan)
@@ -9348,7 +9660,7 @@ internal sealed partial class MainForm : Form
                         retainedCheck.Enabled = plan.LoadError is null || plan.CanCreateMissingConfig;
                         targetSummaryLabels[plan].Text = TargetSummary(plan);
                         var retainedButton = (Button)targetRow.GetControlFromPosition(3, 0)!;
-                        retainedButton.Text = plan.CanCreateMissingConfig ? "Create config" : plan.IsExpanded ? "Hide details" : "Details";
+                        retainedButton.Text = plan.CanCreateMissingConfig ? ManagerLocalization.Translate("Create config") : plan.IsExpanded ? ManagerLocalization.Translate("Hide details") : ManagerLocalization.Translate("Details");
                         retainedButton.Enabled = plan.CanCreateMissingConfig || plan.Changes.Count > 0 || plan.LoadError is not null;
                     }
                     else
@@ -9464,13 +9776,13 @@ internal sealed partial class MainForm : Form
                                 catch (OperationCanceledException) { }
                                 catch (Exception ex)
                                 {
-                                    MessageBox.Show(dialog, plan.Profile.Name + ": " + ex.Message, "Copy To Instances", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                                    MessageBox.Show(dialog, plan.Profile.Name + ": " + ex.Message, ManagerLocalization.Translate("Copy To Instances"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
                                 }
                                 if (created)
                                 {
                                     plan.MarkCreated();
                                     changeGroupsByPlan.Remove(plan);
-                                    SetStatus("Created " + sourceConfigLabel + " config for " + plan.Profile.Name + ".");
+                                    SetStatus(ManagerLocalization.Translate("Created {0} config for {1}.", sourceConfigLabel, plan.Profile.Name));
                                     RebuildRows();
                                 }
 
@@ -9561,7 +9873,7 @@ internal sealed partial class MainForm : Form
 
                             var categoryLabel = new Label
                             {
-                                Text = group.CategoryLabel,
+                                Text = ManagerLocalization.Translate(group.CategoryLabel),
                                 Dock = DockStyle.Fill,
                                 AutoEllipsis = true,
                                 TextAlign = ContentAlignment.MiddleLeft,
@@ -9596,7 +9908,9 @@ internal sealed partial class MainForm : Form
                                 categoryExpandedStates[(plan, group.CategoryName)] = !isCategoryExpanded;
                                 RebuildRows();
                             };
-                            _toolTip.SetToolTip(expandCategoryButton, isCategoryExpanded ? "Hide this category." : "Show this category.");
+                            _toolTip.SetToolTip(expandCategoryButton, isCategoryExpanded
+                                ? ManagerLocalization.Translate("Hide this category.")
+                                : ManagerLocalization.Translate("Show this category."));
                             detailPanel.Controls.Add(expandCategoryButton, 3, detailRow);
                             detailRow++;
 
@@ -9644,7 +9958,7 @@ internal sealed partial class MainForm : Form
                                 detailPanel.Controls.Add(changeCheck, 0, detailRow);
                                 var label = new Label
                                 {
-                                    Text = change.Label,
+                                    Text = _localization.ConfigText(change.Key, "Label", change.Label),
                                     Dock = DockStyle.Fill,
                                     AutoEllipsis = true,
                                     TextAlign = ContentAlignment.MiddleLeft,
@@ -9670,7 +9984,7 @@ internal sealed partial class MainForm : Form
                                     MinimumSize = new Size(Zoomed(28), DialogButtonHeight())
                                 };
                                 inspectButton.Click += (_, _) => ShowCopyChangeDetails(change);
-                                _toolTip.SetToolTip(inspectButton, "View this difference.");
+                                _toolTip.SetToolTip(inspectButton, ManagerLocalization.Translate("View this difference."));
                                 detailPanel.Controls.Add(inspectButton, 3, detailRow);
 
                                 var hoverControls = new Control[] { changeCheck, label, summaryLabel };
@@ -9788,7 +10102,7 @@ internal sealed partial class MainForm : Form
             AddFootholdConfigCandidates(paths, root);
         }
 
-        var savedGames = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Saved Games");
+        var savedGames = RuntimeSettings.SavedGamesDirectory;
         if (Directory.Exists(savedGames))
         {
             try
@@ -9870,7 +10184,7 @@ internal sealed partial class MainForm : Form
 
     private static List<FirstRunInstanceCandidate> FindFirstRunInstanceCandidates()
     {
-        var savedGames = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Saved Games");
+        var savedGames = RuntimeSettings.SavedGamesDirectory;
         if (!Directory.Exists(savedGames))
         {
             return new List<FirstRunInstanceCandidate>();
@@ -9936,7 +10250,8 @@ internal sealed partial class MainForm : Form
     private static bool IsLikelySavedGamesRoot(string directory)
     {
         var info = new DirectoryInfo(Path.GetFullPath(directory));
-        return info.Name.Equals("Saved Games", StringComparison.OrdinalIgnoreCase) &&
+        return (PathsEqual(info.FullName, RuntimeSettings.SavedGamesDirectory) ||
+                info.Name.Equals("Saved Games", StringComparison.OrdinalIgnoreCase)) &&
                !Directory.Exists(Path.Combine(info.FullName, "Missions"));
     }
 
@@ -9972,7 +10287,7 @@ internal sealed partial class MainForm : Form
             return;
         }
 
-        if (HasChanges() && MessageBox.Show(this, "Discard unsaved changes and reload?", "Reload", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+        if (HasChanges() && MessageBox.Show(this, ManagerLocalization.Translate("Discard unsaved changes and reload?"), ManagerLocalization.Translate("Reload"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
         {
             return;
         }
@@ -10020,6 +10335,7 @@ internal sealed partial class MainForm : Form
     {
         var restoredPreferredSelection = false;
         var replaceItems = !CategoryListMatches(names);
+        _categoryPanelRecency.EnsureCapacityAtLeast(Math.Max(1, names.Count));
         _loadingCategories = true;
         try
         {
@@ -10031,7 +10347,7 @@ internal sealed partial class MainForm : Form
                     _categoryList.Items.Clear();
                     foreach (var name in names)
                     {
-                        _categoryList.Items.Add(new CategoryListItem(name, GetCategoryDisplayName(name)));
+                        _categoryList.Items.Add(new CategoryListItem(name, GetLocalizedCategoryDisplayName(name)));
                     }
                 }
 
@@ -10041,7 +10357,8 @@ internal sealed partial class MainForm : Form
                     for (var i = 0; i < names.Count; i++)
                     {
                         if (!string.Equals(names[i], preferredSelection, StringComparison.OrdinalIgnoreCase) &&
-                            !string.Equals(GetCategoryDisplayName(names[i]), preferredSelection, StringComparison.OrdinalIgnoreCase))
+                            !string.Equals(GetCategoryDisplayName(names[i]), preferredSelection, StringComparison.OrdinalIgnoreCase) &&
+                            !string.Equals(GetLocalizedCategoryDisplayName(names[i]), preferredSelection, StringComparison.OrdinalIgnoreCase))
                         {
                             continue;
                         }
@@ -10084,7 +10401,7 @@ internal sealed partial class MainForm : Form
         for (var i = 0; i < names.Count; i++)
         {
             if (!string.Equals(GetCategoryItemName(_categoryList.Items[i]), names[i], StringComparison.Ordinal) ||
-                !string.Equals(_categoryList.Items[i]?.ToString(), GetCategoryDisplayName(names[i]), StringComparison.Ordinal))
+                !string.Equals(_categoryList.Items[i]?.ToString(), GetLocalizedCategoryDisplayName(names[i]), StringComparison.Ordinal))
             {
                 return false;
             }
@@ -10103,7 +10420,8 @@ internal sealed partial class MainForm : Form
         return OrderCategoryNames(names);
     }
 
-    private void ReloadCategoriesPreservingSelection(bool refreshSelectedCategory = false, string? knownSelectedCategory = null, bool invalidateCachedPanels = true)
+    private void ReloadCategoriesPreservingSelection(bool refreshSelectedCategory = false, string? knownSelectedCategory = null,
+        bool invalidateCachedPanels = true, bool searchContentChanged = false)
     {
         var selected = knownSelectedCategory ?? GetSelectedCategoryName();
         var names = GetCategoryListNames();
@@ -10116,7 +10434,7 @@ internal sealed partial class MainForm : Form
             }
 
             WriteAdminUiMapLog("reload-categories");
-            RefreshConfigSearchResultsIfOpen();
+            if (refreshSelectedCategory || searchContentChanged) RefreshConfigSearchResultsIfOpen();
             return;
         }
 
@@ -10173,11 +10491,11 @@ internal sealed partial class MainForm : Form
             var latestPath = Path.Combine(directory, "ui-map-latest.log");
             File.WriteAllLines(timestampedPath, lines);
             File.WriteAllLines(latestPath, lines);
-            SetStatus("Admin UI map log written: " + latestPath);
+            SetStatus(ManagerLocalization.Translate("Admin UI map log written: {0}", latestPath));
         }
         catch (Exception ex)
         {
-            SetStatus("Admin UI map log failed: " + ex.Message);
+            SetStatus(ManagerLocalization.Translate("Admin UI map log failed: {0}", ex.Message));
         }
     }
 
@@ -10459,6 +10777,9 @@ internal sealed partial class MainForm : Form
         return categoryName;
     }
 
+    private string GetLocalizedCategoryDisplayName(string categoryName) =>
+        ManagerLocalization.Translate(GetCategoryDisplayName(categoryName));
+
     private string GetSelectedCategoryName()
     {
         return GetCategoryItemName(_categoryList.SelectedItem);
@@ -10477,9 +10798,9 @@ internal sealed partial class MainForm : Form
     private string? ActivatePendingNewItemSession(string configPath, ConfigDocument document)
     {
         var warnings = new List<string>();
-        if (!_pendingNewItemLoadWarningShown && !string.IsNullOrWhiteSpace(_pendingNewItemStore.LoadWarning))
+        if (!_pendingNewItemLoadWarningShown && _pendingNewItemStore.LoadWarning is { } loadWarning)
         {
-            warnings.Add(_pendingNewItemStore.LoadWarning);
+            warnings.Add(ManagerLocalization.Lookup("Ui.NewReview.ReadFailed", loadWarning));
             _pendingNewItemLoadWarningShown = true;
         }
 
@@ -10492,7 +10813,7 @@ internal sealed partial class MainForm : Form
         }
         catch (Exception ex)
         {
-            warnings.Add("Stale NEW review markers could not be saved: " + ex.Message);
+            warnings.Add(ManagerLocalization.Lookup("Ui.NewReview.StaleSaveFailed", ex.Message));
         }
 
         _pendingNewItemSession = new PendingNewItemSession(_pendingNewItemStore, configPath);
@@ -10524,7 +10845,8 @@ internal sealed partial class MainForm : Form
         var changed = _pendingNewItemSession?.Resolve(table.Key, value) == true;
         if (changed)
         {
-            RefreshNewCategoryVisibility(table.Section, GetDesignerItems(table.Section, includeTableRows: false));
+            var category = GetConfigDisplayCategory(table.Key, table.Section);
+            RefreshNewCategoryVisibility(category, GetDesignerItems(category, includeTableRows: false));
             _categoryList.Invalidate();
         }
 
@@ -10536,7 +10858,8 @@ internal sealed partial class MainForm : Form
         var changed = _pendingNewItemSession?.Restore(table.Key, value) == true;
         if (changed)
         {
-            RefreshNewCategoryVisibility(table.Section, GetDesignerItems(table.Section, includeTableRows: false));
+            var category = GetConfigDisplayCategory(table.Key, table.Section);
+            RefreshNewCategoryVisibility(category, GetDesignerItems(category, includeTableRows: false));
             _categoryList.Invalidate();
         }
 
@@ -10665,7 +10988,7 @@ internal sealed partial class MainForm : Form
         {
             _pendingNewItemStore.Add(_document.Path, reviewed);
             MarkCategoryPanelDirty(categoryName);
-            SetStatus("NEW review markers could not be saved: " + ex.Message);
+            SetStatus(ManagerLocalization.Translate("NEW review markers could not be saved: {0}", ex.Message));
             return;
         }
 
@@ -10707,7 +11030,7 @@ internal sealed partial class MainForm : Form
         }
         catch (Exception ex)
         {
-            return "The config was updated, but NEW review markers could not be saved: " + ex.Message;
+            return ManagerLocalization.Lookup("Ui.NewReview.SaveAfterUpdateFailed", ex.Message);
         }
     }
 
@@ -10722,7 +11045,7 @@ internal sealed partial class MainForm : Form
         MessageBox.Show(
             this,
             warning,
-            "NEW marker storage warning",
+            ManagerLocalization.Translate("NEW marker storage warning"),
             MessageBoxButtons.OK,
             MessageBoxIcon.Warning);
     }
@@ -10870,7 +11193,27 @@ internal sealed partial class MainForm : Form
             try
             {
                 foreach (var layout in layouts.Reverse()) layout.ResumeLayout(false);
-                if (ReferenceEquals(panel.Parent, _formHost)) EditorSection.RunLayoutPass(panel.PerformLayout);
+                if (ReferenceEquals(panel.Parent, _formHost))
+                {
+                    EditorSection.RunLayoutPass(panel.PerformLayout);
+                    if (categoryName == "Ground Units" &&
+                        panel.Tag is Dictionary<string, OptionsMarkerTarget> groundTargets &&
+                        groundTargets.TryGetValue("RevealSamOnMfdAfterDetection", out var reveal) &&
+                        reveal.Editor is EditorLayoutPanel { NeedsLayoutOnAttach: true } revealEditor &&
+                        ContainingEditorSection(revealEditor) is { } section)
+                    {
+                        // The PvE row can be attached while its cached parent is offscreen.
+                        // Remeasure its nested help row now that the column widths are known.
+                        EditorSection.RunLayoutPass(() =>
+                        {
+                            revealEditor.PerformLayout();
+                            section.Body.PerformLayout();
+                            section.PerformLayout();
+                            panel.PerformLayout();
+                        });
+                        revealEditor.NeedsLayoutOnAttach = false;
+                    }
+                }
             }
             finally
             {
@@ -11019,6 +11362,13 @@ internal sealed partial class MainForm : Form
         ControlTreeDisposer.Dispose(panel, _toolTip);
     }
 
+    private void InvalidateCategoryAppearance()
+    {
+        _configPreparationVersion++;
+        _dirtyCategoryPanels.UnionWith(_categoryPanelCache.Keys);
+        _renderedCategoryName = null;
+    }
+
     private void ClearCategoryPanelCache()
     {
         _configPreparationVersion++;
@@ -11029,6 +11379,7 @@ internal sealed partial class MainForm : Form
         _categoryPanelRecency.Clear();
         _dirtyCategoryPanels.Clear();
         _categoryScrollPositions.Clear();
+        _pendingCategoryScrollRestore = null;
         _renderedCategoryName = null;
         _uiViewGeneration.Next();
         foreach (var panel in panels)
@@ -11046,19 +11397,34 @@ internal sealed partial class MainForm : Form
             return;
         }
 
+        // A newly attached panel starts at the top until its queued scroll restore runs.
+        if (string.Equals(_pendingCategoryScrollRestore?.Category, _renderedCategoryName, StringComparison.OrdinalIgnoreCase))
+            return;
+
         var position = _formHost.AutoScrollPosition;
         _categoryScrollPositions[_renderedCategoryName] = new Point(-position.X, -position.Y);
     }
 
-    private void RestoreCategoryScroll(string categoryName, long viewGeneration)
+    private void RestoreCategoryScroll(string categoryName, long viewGeneration, bool beforeRedraw = false)
     {
         if (!_categoryScrollPositions.TryGetValue(categoryName, out var position))
         {
             return;
         }
 
+        if (beforeRedraw)
+        {
+            _pendingCategoryScrollRestore = null;
+            ApplyScroll();
+            return;
+        }
+
+        var restore = (categoryName, viewGeneration, position);
+        _pendingCategoryScrollRestore = restore;
         BeginInvoke(() =>
         {
+            if (_pendingCategoryScrollRestore != restore) return;
+            _pendingCategoryScrollRestore = null;
             if (IsDisposed || Disposing ||
                 !_uiViewGeneration.IsCurrent(viewGeneration) ||
                 !string.Equals(_renderedCategoryName, categoryName, StringComparison.OrdinalIgnoreCase))
@@ -11066,9 +11432,14 @@ internal sealed partial class MainForm : Form
                 return;
             }
 
+            ApplyScroll();
+        });
+
+        void ApplyScroll()
+        {
             _formHost.AutoScrollPosition = position;
             WeatherScrollHost.SynchronizeParent(_formHost);
-        });
+        }
     }
 
     private void RenderSelectedCategory(bool force = false)
@@ -11098,6 +11469,27 @@ internal sealed partial class MainForm : Form
             return;
         }
 
+        // Hold the stable viewport while the scrollable editor is replaced and laid out.
+        var viewport = _formHost.Parent;
+        var redrawHandle = ShouldCacheCategoryPanel(categoryName) && !preparing && !_startupPresentationHeld &&
+            _formHost.Visible && viewport is { IsHandleCreated: true } ? viewport.Handle : IntPtr.Zero;
+        if (redrawHandle != IntPtr.Zero) SendZoomRedrawMessage(redrawHandle, 0x000B, IntPtr.Zero, IntPtr.Zero);
+        try
+        {
+            RenderUncachedCategory(categoryName, force, preparing, restoreScrollBeforeRedraw: redrawHandle != IntPtr.Zero);
+        }
+        finally
+        {
+            if (redrawHandle != IntPtr.Zero && viewport is { IsHandleCreated: true } && viewport.Handle == redrawHandle)
+            {
+                SendZoomRedrawMessage(redrawHandle, 0x000B, new IntPtr(1), IntPtr.Zero);
+                viewport.Invalidate(true);
+            }
+        }
+    }
+
+    private void RenderUncachedCategory(string categoryName, bool force, bool preparing, bool restoreScrollBeforeRedraw)
+    {
         var viewGeneration = _uiViewGeneration.Next();
         SaveRenderedCategoryScroll();
         if (ShouldCacheCategoryPanel(categoryName) && (force || _dirtyCategoryPanels.Contains(categoryName)))
@@ -11169,7 +11561,7 @@ internal sealed partial class MainForm : Form
         {
             var title = new Label
             {
-                Text = GetCategoryDisplayName(categoryName),
+                Text = GetLocalizedCategoryDisplayName(categoryName),
                 Dock = DockStyle.Top,
                 AutoSize = true,
                 Font = new Font(Font.FontFamily, (15.75F + EditorFontIncreasePoints) * _uiZoomPercent / 100F, FontStyle.Bold),
@@ -11254,11 +11646,12 @@ internal sealed partial class MainForm : Form
         else
         {
             AcknowledgeDisplayedImportedNewItems();
-            AcknowledgeDisplayedBucketNewItems(categoryName, items);
+            AcknowledgeDisplayedBucketNewItems(categoryName,
+                panel.Controls[EquipmentTabsName] is EquipmentTabView equipment ? VisibleEquipmentItems(equipment) : items);
         }
         RefreshNewCategoryVisibility(categoryName, items);
         _categoryList.Invalidate();
-        RestoreCategoryScroll(categoryName, viewGeneration);
+        RestoreCategoryScroll(categoryName, viewGeneration, beforeRedraw: restoreScrollBeforeRedraw);
     }
 
     private static Control MarkConfigSearchTarget(Control control, string key)
@@ -11333,7 +11726,7 @@ internal sealed partial class MainForm : Form
         };
         selectorRow.Controls.Add(new Label
         {
-            Text = "Stage table",
+            Text = ManagerLocalization.Translate("Stage table"),
             AutoSize = true,
             TextAlign = ContentAlignment.MiddleLeft,
             Margin = new Padding(0, 5, 8, 0)
@@ -11383,7 +11776,7 @@ internal sealed partial class MainForm : Form
         return panel;
     }
 
-    private Control BuildStageTableEditor(ConfigStageTable table)
+    private Control BuildStageTableEditor(ConfigStageTable table, bool roleTabbed = false)
     {
         GuiMetadataEntry? metadata = null;
         _document?.Metadata.Entries.TryGetValue(table.Key, out metadata);
@@ -11394,7 +11787,8 @@ internal sealed partial class MainForm : Form
             AutoSize = true,
             Dock = DockStyle.Top,
             ColumnCount = 1,
-            Padding = new Padding(0, 0, 0, Zoomed(12))
+            RowCount = 6,
+            Padding = roleTabbed ? Padding.Empty : new Padding(0, 0, 0, Zoomed(12))
         };
         group.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
@@ -11408,7 +11802,7 @@ internal sealed partial class MainForm : Form
         };
         header.Controls.Add(new Label
         {
-            Text = title,
+            Text = _localization.ConfigText(table.Key, "Label", title),
             AutoSize = true,
             TextAlign = ContentAlignment.MiddleLeft,
             Margin = GetTableHeaderLabelMargin()
@@ -11428,9 +11822,8 @@ internal sealed partial class MainForm : Form
         lockHelpRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         var lockedPrefix = new Label
         {
-            Text = "Locked", AutoSize = true, Visible = false,
-            Font = new Font(Font, FontStyle.Bold), ForeColor = LockedTextColor,
-            BackColor = MainBackground, Margin = new Padding(0, 4, 0, 0), Tag = LockedPrefixTag
+            Text = ManagerLocalization.Translate("Locked"), AutoSize = true, Visible = false,
+            ForeColor = LockedTextColor, BackColor = MainBackground, Tag = LockedPrefixTag
         };
         var lockNote = new Label
         {
@@ -11439,13 +11832,13 @@ internal sealed partial class MainForm : Form
         };
         lockHelpRow.Controls.Add(lockedPrefix, 0, 0);
         lockHelpRow.Controls.Add(lockNote, 1, 0);
-        group.Controls.Add(lockHelpRow);
+        group.Controls.Add(lockHelpRow, 0, 1);
         ConfigureHelpSizing(group, lockNote, lockedPrefix);
         var stageHint = GetStageTableHint(table);
         if (!string.IsNullOrWhiteSpace(stageHint))
         {
             var hint = MakeValueHint(stageHint);
-            group.Controls.Add(hint);
+            group.Controls.Add(hint, 0, 2);
             ConfigureHelpSizing(group, hint);
         }
 
@@ -11477,7 +11870,7 @@ internal sealed partial class MainForm : Form
             var grid = EnumerateChildControls<DataGridView>(editorHost).FirstOrDefault();
             if (grid is null)
             {
-                var editor = BuildStageDifficultyEditor(table, () => selectedDifficulty, lockNote, lockedPrefix);
+                var editor = BuildStageDifficultyEditor(table, () => selectedDifficulty, lockNote, lockedPrefix, roleTabbed);
                 void SizeEditorHost()
                 {
                     var width = editor.MinimumSize.Width + editor.Margin.Horizontal;
@@ -11503,6 +11896,11 @@ internal sealed partial class MainForm : Form
             var display = GetStageDifficultyButtonText(table, difficulty);
             var button = MakeDesignerButton(display, () => RenderDifficulty(difficulty), 90);
             ((PreviewButton)button).TextAccentOnly = true;
+            if (roleTabbed)
+            {
+                ((PreviewButton)button).EquipmentNavigation = true;
+                ((PreviewButton)button).TextAccentOnly = false;
+            }
             button.AutoSizeMode = AutoSizeMode.GrowAndShrink;
             button.MinimumSize = new Size(0, Zoomed(34));
             button.Padding = new Padding(Zoomed(10), 0, Zoomed(10), 0);
@@ -11511,12 +11909,13 @@ internal sealed partial class MainForm : Form
             buttonRow.Controls.Add(button);
         }
 
-        group.Controls.Add(buttonRow);
-        group.Controls.Add(editorHost);
+        group.Controls.Add(buttonRow, 0, 3);
+        group.Controls.Add(editorHost, 0, 4);
         RenderDifficulty(selectedDifficulty);
-        var rowHint = MakeValueHint("Rows are read from top to bottom. The first row where active players is less than or equal to Up to players controls the amount.");
-        group.Controls.Add(rowHint);
+        var rowHint = MakeValueHint(ManagerLocalization.Translate("Rows are read from top to bottom. The first row where active players is less than or equal to Up to players controls the amount."));
+        group.Controls.Add(rowHint, 0, 5);
         ConfigureHelpSizing(group, rowHint);
+        if (roleTabbed) rowHint.Margin = new Padding(0, Zoomed(6), 0, 0);
         ConfigureTableHeaderSizing(group, header);
         return MarkConfigSearchTarget(group, table.Key);
     }
@@ -11533,9 +11932,9 @@ internal sealed partial class MainForm : Form
 
     private string GetStageDifficultyButtonText(ConfigStageTable table, string difficulty)
     {
-        var display = CultureInfo.InvariantCulture.TextInfo.ToTitleCase(difficulty);
+        var display = CultureInfo.InvariantCulture.TextInfo.ToTitleCase(ManagerLocalization.Translate(difficulty));
         return string.Equals(GetStageActiveDifficulty(table), difficulty, StringComparison.OrdinalIgnoreCase)
-            ? display + " (used)"
+            ? ManagerLocalization.Translate("{0} (used)", display)
             : display;
     }
 
@@ -11554,7 +11953,13 @@ internal sealed partial class MainForm : Form
         button.FlatAppearance.BorderSize = 1;
 
         button.AccessibleDescription = difficulty.Equals(viewedDifficulty, StringComparison.OrdinalIgnoreCase)
-            ? "Currently viewing these difficulty settings." : "View these difficulty settings.";
+            ? ManagerLocalization.Translate("Currently viewing these difficulty settings.")
+            : ManagerLocalization.Translate("View these difficulty settings.");
+        if (button is PreviewButton { EquipmentNavigation: true } tab)
+        {
+            tab.SelectionEmphasis = difficulty.Equals(viewedDifficulty, StringComparison.OrdinalIgnoreCase);
+            return;
+        }
         if (!difficulty.Equals("easy", StringComparison.OrdinalIgnoreCase))
         {
             return;
@@ -11601,7 +12006,8 @@ internal sealed partial class MainForm : Form
         return null;
     }
 
-    private Control BuildStageDifficultyEditor(ConfigStageTable table, Func<string> getDifficulty, Label lockNote, Label lockedPrefix)
+    private Control BuildStageDifficultyEditor(ConfigStageTable table, Func<string> getDifficulty, Label lockNote, Label lockedPrefix,
+        bool roleTabbed)
     {
         var difficulty = getDifficulty();
         var group = new TableLayoutPanel
@@ -11609,7 +12015,7 @@ internal sealed partial class MainForm : Form
             AutoSize = true,
             Dock = DockStyle.Top,
             ColumnCount = 1,
-            RowCount = 2,
+            RowCount = roleTabbed ? 3 : 2,
             Padding = Padding.Empty,
             MinimumSize = new Size(GetStageGridWidth(), 0)
         };
@@ -11636,22 +12042,29 @@ internal sealed partial class MainForm : Form
             ColumnHeadersHeight = GetStageGridHeaderHeight(),
             ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing
         };
-        grid.Columns.Add("player", "Up to players");
-        grid.Columns.Add("amount", "Amount");
+        grid.Columns.Add("player", ManagerLocalization.Translate("Up to players"));
+        grid.Columns.Add("amount", ManagerLocalization.Translate("Amount"));
         ConfigureLockedStageColumn(grid.Columns["player"], playerColumnWidth);
         grid.Columns["player"].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
         ConfigureLockedStageColumn(grid.Columns["amount"], amountColumnWidth);
         grid.ScrollBars = ScrollBars.Vertical;
         group.Controls.Add(grid, 0, 1);
 
-        RefreshStageGrid(grid, table, difficulty);
-        var actions = MakeTableActionPanel(true,
-            MakeDesignerButton("Add row", () => AddStageRow(table, getDifficulty(), grid), TableActionButtonWidth),
-            MakeDesignerButton("Remove selected", () => RemoveStageRow(table, grid), TableActionButtonWidth));
+        var add = MakeDesignerButton(ManagerLocalization.Translate("Add row"), () => AddStageRow(table, getDifficulty(), grid), TableActionButtonWidth);
+        var remove = MakeDesignerButton(ManagerLocalization.Translate("Remove selected"), () => RemoveStageRow(table, grid), TableActionButtonWidth);
+        var actions = roleTabbed ? MakeTableActionPanel(true, add) : MakeTableActionPanel(true, add, remove);
         group.Controls.Add(actions, 0, 0);
-        var binding = new StageEditorBinding(table.Key, grid, actions, lockNote, lockedPrefix, getDifficulty);
+        ConfigurePendingGrid(grid, actions);
+        if (roleTabbed)
+        {
+            group.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            var footer = MakeTableActionPanel(true, remove);
+            footer.Margin = new Padding(0, Zoomed(8), 0, 0);
+            group.Controls.Add(footer, 0, 2);
+        }
+        var binding = new StageEditorBinding(table.Key, grid, add, remove, lockNote, lockedPrefix, getDifficulty);
         group.Tag = binding;
-        ApplyStageEditorLockState(binding);
+        RefreshStageGrid(grid, table, difficulty);
 
         grid.CellValueChanged += (_, args) =>
         {
@@ -11672,6 +12085,7 @@ internal sealed partial class MainForm : Form
             if (row.Player != oldPlayer || row.Amount != oldAmount)
             {
                 RecordStageRowEditUndo(table, row, oldPlayer, oldAmount);
+                UpdateStageGridChanges(grid.Rows[args.RowIndex], table, row);
             }
 
             SetChangedStatus();
@@ -11682,7 +12096,7 @@ internal sealed partial class MainForm : Form
 
     private void RecordStageRowEditUndo(ConfigStageTable table, ConfigStageRow row, decimal oldPlayer, decimal oldAmount)
     {
-        SetUndoAction("edit " + GetConfiguredGroupLabel(table.Key), () =>
+        SetUndoAction(ConfigUndoDescription("Ui.Common.Edit0", table.Key, GetConfiguredGroupLabel(table.Key)), () =>
         {
             row.Player = oldPlayer;
             row.Amount = oldAmount;
@@ -11718,12 +12132,13 @@ internal sealed partial class MainForm : Form
         var locked = ShouldLockTableEditor(binding.Key, out var reason);
         if (locked) RefreshControlValue(() => binding.Grid.CancelEdit());
         binding.Grid.ReadOnly = locked;
-        binding.Actions.Enabled = !locked;
+        binding.AddButton.Enabled = !locked;
+        binding.RemoveButton.Enabled = !locked;
         binding.LockedPrefix.Visible = locked;
-        binding.LockNote.Text = locked ? LockReasonAfterPrefix(reason) : "";
+        binding.LockNote.Text = locked ? LocalizeLockReason(reason, includePrefix: false) : "";
         binding.LockNote.Visible = locked;
         binding.LockNote.Parent!.Visible = locked;
-        _toolTip.SetToolTip(binding.Grid, locked ? reason : "");
+        _toolTip.SetToolTip(binding.Grid, locked ? LocalizeLockReason(reason, includePrefix: true) : "");
         foreach (DataGridViewRow row in binding.Grid.Rows)
         {
             row.DefaultCellStyle.ForeColor = locked ? HelpTextColor : PrimaryTextColor;
@@ -11742,12 +12157,12 @@ internal sealed partial class MainForm : Form
 
     private int GetStagePlayerColumnWidth()
     {
-        return Math.Max(165, TextRenderer.MeasureText("Up to players", Font).Width + 38);
+        return Math.Max(165, TextRenderer.MeasureText(ManagerLocalization.Translate("Up to players"), Font).Width + 38);
     }
 
     private int GetStageAmountColumnWidth()
     {
-        return Math.Max(120, TextRenderer.MeasureText("Amount", Font).Width + 38);
+        return Math.Max(120, TextRenderer.MeasureText(ManagerLocalization.Translate("Amount"), Font).Width + 38);
     }
 
     private int GetStageGridWidth()
@@ -11792,9 +12207,20 @@ internal sealed partial class MainForm : Form
         try
         {
             var rows = GetStageRows(table, difficulty);
-            SyncGridRows(grid, rows, AddStageGridRow, UpdateStageGridRow);
+            SyncGridRows(grid, rows, (list, source) =>
+            {
+                AddStageGridRow(list, source);
+                UpdateStageGridChanges(list.Rows[list.Rows.Count - 1], table, source);
+            }, (row, source) =>
+            {
+                UpdateStageGridRow(row, source);
+                UpdateStageGridChanges(row, table, source);
+            });
 
             var smoothGrid = (SmoothDataGridView)grid;
+            smoothGrid.SetRemovedGridRows(_document?.SavedStageRows(table)
+                ?.Where(source => source.Difficulty.Equals(difficulty, StringComparison.OrdinalIgnoreCase) && !rows.Contains(source))
+                .Select(source => ConfigStageRow.FormatDecimal(source.OriginalPlayer)).ToArray() ?? Array.Empty<string>());
             smoothGrid.ConfigureCompactHeightLayout((TableLayoutPanel)grid.Parent!, () =>
             {
                 var height = GetStageGridHeight(smoothGrid);
@@ -11943,13 +12369,13 @@ internal sealed partial class MainForm : Form
             var row = _document.AddStageRow(table, difficulty);
             RefreshStageGrid(grid, table, difficulty);
             SelectStageGridRow(grid, row);
-            SetUndoAction("add stage row", () => _document.RemoveStageRow(table, row),
+            SetUndoAction(UndoDescription("Ui.Undo.AddStageRow"), () => _document.RemoveStageRow(table, row),
                 () => RefreshLiveStageEditors(table));
             SetChangedStatus();
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "Add stage row failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, ex.Message, ManagerLocalization.Translate("Add stage row failed"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
 
@@ -11960,7 +12386,7 @@ internal sealed partial class MainForm : Form
             return;
         }
 
-        if (MessageBox.Show(this, "Remove the selected stage row?", "Remove stage row", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+        if (MessageBox.Show(this, ManagerLocalization.Translate("Remove the selected stage row?"), ManagerLocalization.Translate("Remove stage row"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
         {
             return;
         }
@@ -11972,13 +12398,13 @@ internal sealed partial class MainForm : Form
             var restoreRow = _document.RemoveStageRowWithUndo(table, row);
             RefreshStageGrid(grid, table, difficulty);
             SelectStageGridRowByIndex(grid, selectedIndex);
-            SetUndoAction("remove stage row", restoreRow,
+            SetUndoAction(UndoDescription("Ui.Undo.RemoveStageRow"), restoreRow,
                 () => RefreshLiveStageEditors(table, row));
             SetChangedStatus();
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "Remove stage row failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, ex.Message, ManagerLocalization.Translate("Remove stage row failed"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
 
@@ -12001,14 +12427,14 @@ internal sealed partial class MainForm : Form
 
             RefreshStageGrid(grid, table, difficulty);
             SelectStageGridRow(grid, row);
-            SetUndoAction(delta < 0 ? "move stage row up" : "move stage row down",
+            SetUndoAction(UndoDescription(delta < 0 ? "Ui.Undo.MoveStageRowUp" : "Ui.Undo.MoveStageRowDown"),
                 () => _document.MoveStageRow(table, row, -delta),
                 () => RefreshLiveStageEditors(table, row));
             SetChangedStatus();
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "Move stage row failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, ex.Message, ManagerLocalization.Translate("Move stage row failed"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
 
@@ -12046,7 +12472,8 @@ internal sealed partial class MainForm : Form
         if (!string.IsNullOrWhiteSpace(table.LinkedSettingKey) &&
             FindEntry(table.LinkedSettingKey) is { } linkedEntry)
         {
-            return "Linked setting: " + linkedEntry.DisplayName + ". Controls amount by active player count.";
+            var label = _localization.ConfigText(linkedEntry.DisplayKey, "Label", linkedEntry.DisplayName);
+            return ManagerLocalization.Translate("Linked setting: {0}. Controls amount by active player count.", label);
         }
 
         return GetStageTableHint(table.Key);
@@ -12067,8 +12494,9 @@ internal sealed partial class MainForm : Form
         };
 
         return string.IsNullOrWhiteSpace(linked)
-            ? "Controls amount by active player count."
-            : "Linked setting: " + linked + ". Controls amount by active player count.";
+            ? ManagerLocalization.Translate("Controls amount by active player count.")
+            : ManagerLocalization.Translate("Linked setting: {0}. Controls amount by active player count.",
+                ManagerLocalization.Translate(linked));
     }
 
     private Control BuildEntryEditor(ConfigEntry entry)
@@ -12097,7 +12525,7 @@ internal sealed partial class MainForm : Form
 
         var label = new Label
         {
-            Text = entry.DisplayName,
+            Text = _localization.ConfigText(entry.DisplayKey, "Label", entry.DisplayName),
             AutoSize = true,
             TextAlign = ContentAlignment.MiddleLeft,
             Margin = GetTableHeaderLabelMargin(),
@@ -12119,10 +12547,10 @@ internal sealed partial class MainForm : Form
             var helpButton = MakeHelpButton(entry.DisplayName, description, isServerMessage ? null : entry.DisplayKey);
             if (isServerMessage)
             {
-                label.Text = "Server message";
-                inlineMessageHelp = MakeLabel("Players see this message in the mission. Use a blank line to separate paragraphs.");
+                label.Text = ManagerLocalization.Translate("Server message");
+                inlineMessageHelp = MakeLabel(ManagerLocalization.Translate("Players see this message in the mission. Use a blank line to separate paragraphs."));
                 inlineMessageHelp.Visible = false;
-                helpButton.AccessibleName = "Help for server message";
+                helpButton.AccessibleName = ManagerLocalization.Translate("Help for server message");
                 helpButton.Click += (_, _) => inlineMessageHelp.Visible = !inlineMessageHelp.Visible;
             }
             header.Controls.Add(helpButton);
@@ -12131,31 +12559,64 @@ internal sealed partial class MainForm : Form
         group.Controls.Add(header);
 
         var editor = BuildFriendlyControl(entry);
+        Control editorSurface = editor;
+        if (entry.ParentKey == "AdminCommandAliases" && editor is TextBox { Multiline: false } commandWord)
+        {
+            var frame = new ConfigSearchSurface(commandWord, isSearch: false, trackInputHover: true)
+            {
+                Height = GetConfigValueFont(2.1f).Height + 4 + 2 * SystemInformation.FixedFrameBorderSize.Height
+            };
+            ApplyConfigInputMetrics(frame);
+            editorSurface = frame;
+        }
         var aligned = editor is ComboBox or CheckBox or TextBox { Multiline: false } ||
             editor is TableLayoutPanel number && number.Controls.OfType<NumericUpDown>().Count() == 1;
         if (aligned)
         {
-            group.ColumnCount = 2;
-            group.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Zoomed(175)));
+            group.ColumnCount = 3;
+            group.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute));
+            var valueColumn = new ColumnStyle(SizeType.Absolute, SettingsInputColumnWidth);
+            group.ColumnStyles.Add(valueColumn);
             group.Padding = new Padding(Zoomed(15), Zoomed(10), Zoomed(15), Zoomed(10));
             header.Padding = Padding.Empty;
             label.Margin = new Padding(0, 0, Zoomed(5), 0);
-            editor.Dock = DockStyle.None;
-            editor.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-            editor.Margin = new Padding(Zoomed(12), 0, 0, 0);
-            editor.MaximumSize = Size.Empty;
+            editorSurface.Dock = DockStyle.None;
+            editorSurface.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            editorSurface.Margin = new Padding(SettingsInputLeadingInset, 0, 0, 0);
+            editorSurface.MaximumSize = Size.Empty;
+            if (entry.DisplayKey == "PvPStartingTerritoryPercent" && editor is ComboBox territory)
+            {
+                territory.Font = GetConfigValueFont(2.1f);
+                valueColumn.Width = Math.Max(SettingsInputColumnWidth,
+                    InputChrome.GetMinimumChoiceWidth(territory, DeviceDpi) + SettingsInputLeadingInset);
+            }
+            Control valueFace = editorSurface;
             if (editor is TableLayoutPanel numeric)
             {
-                numeric.ColumnStyles[0].SizeType = SizeType.Percent;
-                numeric.ColumnStyles[0].Width = 100;
-                numeric.ColumnStyles[1].SizeType = SizeType.AutoSize;
-                group.ColumnStyles[1].Width = Math.Max(group.ColumnStyles[1].Width,
-                    numeric.MinimumSize.Width + editor.Margin.Horizontal);
+                var input = (NumericUpDown)numeric.GetControlFromPosition(0, 0)!;
+                var standalone = entry.DisplayKey == "PvPCombatAIGroupLimit" ||
+                    numeric.GetControlFromPosition(1, 0)!.Text.Length == 0;
+                if (standalone) ConfigureStandaloneNumericInput(numeric);
+                else
+                {
+                    numeric.ColumnStyles[0].SizeType = SizeType.Percent;
+                    numeric.ColumnStyles[0].Width = 100;
+                    numeric.ColumnStyles[1].SizeType = SizeType.AutoSize;
+                }
+                input.Margin = new Padding(0, input.Margin.Top, standalone ? 0 : input.Margin.Right, input.Margin.Bottom);
+                valueColumn.Width = Math.Max(valueColumn.Width, numeric.MinimumSize.Width + editor.Margin.Horizontal);
+                valueFace = input;
             }
+            var badge = MakeChangedSettingBadge(entry, valueFace, editorSurface);
+            group.ColumnStyles[1].Width = badge.Width;
+            group.Controls.Add(badge, 1, 0);
+            group.SetRowSpan(badge, 2);
+            group.SettingsValueColumn = valueColumn;
+            group.PreferredSettingsValueWidth = valueColumn.Width;
         }
         if (isServerMessage && editor is TextBox messageBox)
         {
-            messageBox.AccessibleName = "Server message";
+            messageBox.AccessibleName = ManagerLocalization.Translate("Server message");
             messageBox.BorderStyle = BorderStyle.FixedSingle;
             messageBox.MinimumSize = new Size(0, Zoomed(110));
             messageBox.MaximumSize = new Size(Zoomed(720), Zoomed(420));
@@ -12163,8 +12624,8 @@ internal sealed partial class MainForm : Form
         }
         if (aligned)
         {
-            group.Controls.Add(editor, 1, 0);
-            group.SetRowSpan(editor, 2);
+            group.Controls.Add(editorSurface, group.ColumnCount - 1, 0);
+            group.SetRowSpan(editorSurface, 2);
         }
         else group.Controls.Add(editor);
         if (isServerMessage && editor is TextBox serverMessage)
@@ -12174,8 +12635,8 @@ internal sealed partial class MainForm : Form
                 group.Controls.Add(inlineMessageHelp);
                 ConfigureHelpSizing(group, inlineMessageHelp);
             }
-            var resize = MakeButton("↕ Resize editor", () => { });
-            resize.AccessibleDescription = "Drag vertically or use the Up and Down arrow keys to resize the server message editor.";
+            var resize = MakeButton(ManagerLocalization.Translate("↕ Resize editor"), () => { });
+            resize.AccessibleDescription = ManagerLocalization.Translate("Drag vertically or use the Up and Down arrow keys to resize the server message editor.");
             resize.Dock = DockStyle.Left;
             resize.Cursor = Cursors.SizeNS;
             resize.Size = new Size(Zoomed(125), Zoomed(27));
@@ -12217,7 +12678,7 @@ internal sealed partial class MainForm : Form
             if (aligned)
             {
                 group.Controls.Add(example, 0, 2);
-                group.SetColumnSpan(example, 2);
+                group.SetColumnSpan(example, group.ColumnCount);
             }
             else group.Controls.Add(example);
             group.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -12242,14 +12703,14 @@ internal sealed partial class MainForm : Form
             editor.MarginChanged += (_, _) => SizeEditorRow();
             SizeEditorRow();
         }
-        ConfigureTableHeaderSizing(group, header, GetConfigValueFont(2.1f, FontStyle.Bold));
+        ConfigureTableHeaderSizing(group, header, ConfigSettingLabelFont);
 
         if (!CanEntryEditorBeLocked(entry))
         {
             SetHelp(editor, entry);
-            var help = new Label
+            var help = new EditorDescriptionLabel
             {
-                Text = FirstLine(description),
+                Text = FirstLine(_localization.ConfigText(entry.DisplayKey, "Help", description)),
                 AutoSize = false,
                 Height = 36,
                 Dock = DockStyle.Top,
@@ -12282,18 +12743,16 @@ internal sealed partial class MainForm : Form
 
         var lockedPrefix = new Label
         {
-            Text = "Locked",
+            Text = ManagerLocalization.Translate("Locked"),
             AutoSize = true,
             Visible = false,
-            Font = new Font(Font, FontStyle.Bold),
             ForeColor = LockedTextColor,
             BackColor = MainBackground,
-            Margin = new Padding(0, 4, 0, 0),
             Tag = LockedPrefixTag
         };
         helpRow.Controls.Add(lockedPrefix, 0, 0);
 
-        var helpText = new Label
+        var helpText = new EditorDescriptionLabel
         {
             AutoSize = false,
             Dock = DockStyle.Fill,
@@ -12307,21 +12766,34 @@ internal sealed partial class MainForm : Form
         helpRow.Controls.Add(helpText, 1, 0);
         if (aligned) group.Controls.Add(helpRow, 0, 1);
         else group.Controls.Add(helpRow);
-        ConfigureHelpSizing(group, helpText, lockedPrefix);
+        ConfigureHelpSizing(group, helpText, lockedPrefix, fontOffset: .6f);
         helpText.Name = "SectionDescription";
-        helpText.Font = GetConfigValueFont(.6f);
-
         var binding = new EntryEditorBinding(entry, editor, lockedPrefix, helpText, description);
         group.Tag = binding;
         ApplyEntryEditorLockState(binding);
         return group;
     }
 
-    private void ConfigureHelpSizing(TableLayoutPanel group, Label help, Label? prefix = null)
+    private sealed class EditorDescriptionLabel : Label
     {
-        help.Font = GetConfigValueFont(1f);
+        public EditorDescriptionLabel()
+        {
+            SetStyle(ControlStyles.CacheText, true);
+        }
+    }
+
+    private void ConfigureHelpSizing(TableLayoutPanel group, Label help, Label? prefix = null, float fontOffset = 1f)
+    {
+        help.Font = GetConfigValueFont(fontOffset);
         help.AutoSize = true;
         help.Dock = DockStyle.Top;
+        if (prefix is not null)
+        {
+            prefix.Font = GetConfigValueFont(fontOffset, FontStyle.Bold);
+            prefix.Dock = DockStyle.Top;
+            prefix.Padding = help.Padding;
+            prefix.Margin = help.Margin;
+        }
         void ResizeHelp()
         {
             var available = help.Parent!.ClientSize.Width - help.Parent.Padding.Horizontal - help.Margin.Horizontal;
@@ -12367,15 +12839,19 @@ internal sealed partial class MainForm : Form
             if (binding.Entry.Choices.Count > 0 && isLocked)
                 displayValue = binding.Entry.Choices.FirstOrDefault(choice => StringComparer.OrdinalIgnoreCase.Equals(choice.Literal, displayValue))?.Display ?? displayValue;
             else if (binding.Entry.Choices.Count == 0)
-                displayValue = FormatBooleanDisplay(displayValue);
-            if (!StringComparer.Ordinal.Equals(comboBox.Text, displayValue))
-                RefreshControlValue(() => comboBox.Text = displayValue);
+                displayValue = LocalizedScalarBooleanDisplay(displayValue);
+            var selectedValue = binding.Entry.Choices.Count > 0 && comboBox.SelectedIndex >= 0
+                ? binding.Entry.Choices[comboBox.SelectedIndex].Display
+                : comboBox.Text;
+            if (!StringComparer.Ordinal.Equals(selectedValue, displayValue))
+                RefreshControlValue(() => SetScalarChoiceSelection(binding.Entry, comboBox, displayValue));
         }
         binding.LockedPrefix.Visible = isLocked;
+        var help = _localization.ConfigText(binding.Entry.DisplayKey, "Help", binding.Description);
         binding.HelpText.Text = isLocked
-            ? LockReasonAfterPrefix(lockReason)
-            : FirstLine(binding.Description);
-        _toolTip.SetToolTip(binding.Editor, isLocked ? lockReason : binding.Description);
+            ? LocalizeLockReason(lockReason, includePrefix: false)
+            : FirstLine(help);
+        _toolTip.SetToolTip(binding.Editor, isLocked ? LocalizeLockReason(lockReason, includePrefix: true) : help);
     }
 
     private static string LockReasonAfterPrefix(string reason)
@@ -12483,23 +12959,22 @@ internal sealed partial class MainForm : Form
 
     private List<string> GetDependentEditorTargetKeysCore(ConfigEntry entry, Func<RequiredValueSources> getRequiredSources, Func<string, List<(string SourceKey, List<string> Values)>>? getParsedRules = null)
     {
-        if (getParsedRules is null)
-        {
-            Dictionary<string, List<(string SourceKey, List<string> Values)>>? parsedRules = null;
-            getParsedRules = text =>
-            {
-                parsedRules ??= new(StringComparer.Ordinal);
-                if (!parsedRules.TryGetValue(text, out var rules))
-                    parsedRules[text] = rules = ParseVisibleWhenRules(text);
-                return rules;
-            };
-        }
+        getParsedRules ??= GetOptionsDependencyRuleParser();
         var sourceKeys = new HashSet<string>(StringComparer.Ordinal)
         {
             entry.DisplayKey,
             entry.Key
         };
-        return EditorLockRules
+        return GetDirectEditorLockTargetKeys(sourceKeys, getParsedRules)
+            .Concat(_document?.StringListTables.Where(table => _document.RequiredValuesDependOn(table, entry, source => VisibleWhenDependsOn(source.GuiVisibleWhen, sourceKeys, getParsedRules, _document) || VisibleWhenDependsOn(source.ParentGuiVisibleWhen, sourceKeys, getParsedRules, _document), getRequiredSources)).Select(table => table.Key) ?? Enumerable.Empty<string>())
+            .Concat(_document?.TupleChoiceTargets.Where(key => _document.TupleChoicesDependOn(key, entry, getParsedRules)) ?? Enumerable.Empty<string>())
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+    }
+
+    private IEnumerable<string> GetDirectEditorLockTargetKeys(IReadOnlySet<string> sourceKeys,
+        Func<string, List<(string SourceKey, List<string> Values)>> getParsedRules) =>
+        EditorLockRules
             .Where(rule => sourceKeys.Contains(rule.SourceKey))
             .Select(rule => rule.TargetKey)
             .Concat(_document?.Entries
@@ -12507,12 +12982,7 @@ internal sealed partial class MainForm : Form
                 .Select(target => target.DisplayKey) ?? Enumerable.Empty<string>())
             .Concat(_document?.GuiTableDisabledWhen
                 .Where(target => DisabledWhenDependsOn(target.Value, sourceKeys, getParsedRules))
-                .Select(target => target.Key) ?? Enumerable.Empty<string>())
-            .Concat(_document?.StringListTables.Where(table => _document.RequiredValuesDependOn(table, entry, source => VisibleWhenDependsOn(source.GuiVisibleWhen, sourceKeys, getParsedRules, _document) || VisibleWhenDependsOn(source.ParentGuiVisibleWhen, sourceKeys, getParsedRules, _document), getRequiredSources)).Select(table => table.Key) ?? Enumerable.Empty<string>())
-            .Concat(_document?.TupleChoiceTargets.Where(key => _document.TupleChoicesDependOn(key, entry)) ?? Enumerable.Empty<string>())
-            .Distinct(StringComparer.Ordinal)
-            .ToList();
-    }
+                .Select(target => target.Key) ?? Enumerable.Empty<string>());
 
     private void RefreshDependentEditors(ConfigEntry entry, RequiredAircraftUpdate? prepared = null) => RefreshDependentEditorEntries(new[] { entry }, prepared);
     private void RefreshDependentEditorEntries(IEnumerable<ConfigEntry> entries, RequiredAircraftUpdate? prepared = null)
@@ -12520,6 +12990,8 @@ internal sealed partial class MainForm : Form
         var changed = entries.ToList();
         using var optionsTransition = BeginOptionsTransition(changed.FirstOrDefault()?.DisplayName ?? "Options");
         if (changed.Any(IsEraSourceEntry)) WarehouseRestrictionEraChanged?.Invoke();
+        if (changed.Any(entry => entry.DisplayKey == StrictInventoryKey)) RefreshEquipmentCapsVisibility();
+        if (changed.Any(entry => entry.DisplayKey == "PvP")) RefreshEquipmentLocationsAvailability();
         RequiredValueSources? requirementSources = prepared?.Sources;
         RequiredValueSources GetRequiredSources() => requirementSources ??= new RequiredValueSources(_document!.Entries);
         var targetKeys = prepared?.TargetKeys ?? changed.SelectMany(entry => GetDependentEditorTargetKeysCore(entry, GetRequiredSources)).Distinct(StringComparer.Ordinal).ToList();
@@ -12529,6 +13001,7 @@ internal sealed partial class MainForm : Form
         }
 
         var targetKeySet = targetKeys.ToHashSet(StringComparer.Ordinal);
+        RefreshAiFlightLocks(targetKeySet);
         AddOptionsLockCategories(targetKeySet);
         if (prepared is not null)
             foreach (var change in prepared.Changes) _optionsAffected!.Add(change.Table.Section);
@@ -12596,11 +13069,12 @@ internal sealed partial class MainForm : Form
         return VisibleWhenDependsOn(ruleText, sourceKeys, getParsedRules, _document);
     }
 
-    private bool RefreshVisibleWhenTargets(ConfigEntry entry, bool deferReload = false)
+    private bool RefreshVisibleWhenTargets(ConfigEntry entry, bool deferReload = false,
+        Func<string, List<(string SourceKey, List<string> Values)>>? getParsedRules = null)
     {
         using var optionsTransition = BeginOptionsTransition(entry.DisplayName);
         var targetKeys = new HashSet<string>(StringComparer.Ordinal);
-        var affectedCategories = GetCategoriesContainingVisibleWhenSource(entry, affectedKeys: targetKeys);
+        var affectedCategories = GetCategoriesContainingVisibleWhenSource(entry, getParsedRules, targetKeys);
         _optionsAffected!.UnionWith(affectedCategories);
         if (affectedCategories.Count == 0) return false;
 
@@ -12617,7 +13091,7 @@ internal sealed partial class MainForm : Form
             {
                 ReloadCategoriesPreservingSelection(
                     affectedCategories.Contains(selectedCategory, StringComparer.OrdinalIgnoreCase) && _dirtyCategoryPanels.Contains(selectedCategory),
-                    selectedCategory, invalidateCachedPanels: false);
+                    selectedCategory, invalidateCachedPanels: false, searchContentChanged: true);
             }
             finally { _deferCategoryPresentation = wasDeferred; }
         }
@@ -12639,29 +13113,18 @@ internal sealed partial class MainForm : Form
     }
 
     private List<string> GetCategoriesContainingVisibleWhenSource(ConfigEntry sourceEntry, Func<string, List<(string SourceKey, List<string> Values)>>? getParsedRules = null, HashSet<string>? affectedKeys = null)
+        => GetCategoriesContainingVisibleWhenSources(
+            new HashSet<string>(StringComparer.Ordinal) { sourceEntry.DisplayKey, sourceEntry.Key }, getParsedRules, affectedKeys);
+
+    private List<string> GetCategoriesContainingVisibleWhenSources(IReadOnlySet<string> sourceKeys,
+        Func<string, List<(string SourceKey, List<string> Values)>>? getParsedRules, HashSet<string>? affectedKeys = null)
     {
         if (_document is null)
         {
             return new List<string>();
         }
 
-        if (getParsedRules is null)
-        {
-            Dictionary<string, List<(string SourceKey, List<string> Values)>>? parsedRules = null;
-            getParsedRules = text =>
-            {
-                parsedRules ??= new(StringComparer.Ordinal);
-                if (!parsedRules.TryGetValue(text, out var rules))
-                    parsedRules[text] = rules = ParseVisibleWhenRules(text);
-                return rules;
-            };
-        }
-
-        var sourceKeys = new HashSet<string>(StringComparer.Ordinal)
-        {
-            sourceEntry.DisplayKey,
-            sourceEntry.Key
-        };
+        getParsedRules ??= GetOptionsDependencyRuleParser();
 
         var categories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var entry in _document.Entries)
@@ -12669,7 +13132,7 @@ internal sealed partial class MainForm : Form
             if (VisibleWhenDependsOn(entry.GuiVisibleWhen, sourceKeys, getParsedRules, _document) ||
                 VisibleWhenDependsOn(entry.ParentGuiVisibleWhen, sourceKeys, getParsedRules, _document))
             {
-                categories.Add(entry.EffectiveCategory);
+                categories.Add(GetConfigDisplayCategory(entry.DisplayKey, entry.EffectiveCategory));
                 affectedKeys?.Add(entry.DisplayKey);
                 if (!string.IsNullOrWhiteSpace(entry.ParentKey)) affectedKeys?.Add(entry.ParentKey);
             }
@@ -12679,7 +13142,7 @@ internal sealed partial class MainForm : Form
         {
             if (VisibleWhenDependsOn(table.GuiVisibleWhen, sourceKeys, getParsedRules, _document))
             {
-                categories.Add(table.Section);
+                categories.Add(GetConfigDisplayCategory(table.Key, table.Section));
                 affectedKeys?.Add(table.Key);
             }
         }
@@ -12847,7 +13310,6 @@ internal sealed partial class MainForm : Form
                 }
                 ChangeEntryValue(
                     entry,
-                    "edit " + entry.DisplayName,
                     () => entry.ValueText = multilineBox.Text,
                     () =>
                     {
@@ -12885,7 +13347,6 @@ internal sealed partial class MainForm : Form
                 }
                 ChangeEntryValue(
                     entry,
-                    "edit " + entry.DisplayName,
                     () => entry.ValueText = textBox.Text,
                     () =>
                     {
@@ -12920,18 +13381,17 @@ internal sealed partial class MainForm : Form
             };
             foreach (var choice in entry.Choices)
             {
-                comboBox.Items.Add(choice.Display);
+                comboBox.Items.Add(_localization.ConfigText(entry.DisplayKey, "Choice", choice.Display));
             }
 
-            comboBox.Text = entry.ValueText;
+            SetScalarChoiceSelection(entry, comboBox, entry.ValueText);
             ConfigureCompactEditor(comboBox, GetChoiceEditorWidth(entry));
             comboBox.SelectedIndexChanged += (_, _) =>
             {
-                if (!comboBox.Enabled) return;
+                if (!comboBox.Enabled || comboBox.SelectedIndex < 0) return;
                 ChangeEntryValue(
                     entry,
-                    "edit " + entry.DisplayName,
-                    () => entry.ValueText = comboBox.Text,
+                    () => entry.ValueText = entry.Choices[comboBox.SelectedIndex].Display,
                     () => RefreshControlValue(() =>
                     {
                         RefreshScalarChoiceControl(entry, comboBox, entry.ValueText);
@@ -12950,18 +13410,17 @@ internal sealed partial class MainForm : Form
                 DropDownStyle = ComboBoxStyle.DropDownList,
                 DrawMode = IsDarkPalette() ? DrawMode.OwnerDrawFixed : DrawMode.Normal
             };
-            comboBox.Items.Add("true");
-            comboBox.Items.Add("false");
-            comboBox.Text = FormatBooleanDisplay(entry.ValueText);
+            comboBox.Items.Add(ManagerLocalization.Translate("true"));
+            comboBox.Items.Add(ManagerLocalization.Translate("false"));
+            comboBox.Text = LocalizedScalarBooleanDisplay(entry.ValueText);
             ConfigureCompactEditor(comboBox, 170);
             comboBox.SelectedIndexChanged += (_, _) =>
             {
-                if (!comboBox.Enabled) return;
+                if (!comboBox.Enabled || comboBox.SelectedIndex < 0) return;
                 ChangeEntryValue(
                     entry,
-                    "edit " + entry.DisplayName,
-                    () => entry.ValueText = ParseBooleanDisplay(comboBox.Text),
-                    () => RefreshControlValue(() => RefreshScalarChoiceControl(entry, comboBox, FormatBooleanDisplay(entry.ValueText))),
+                    () => entry.ValueText = comboBox.SelectedIndex == 0 ? "true" : "false",
+                    () => RefreshControlValue(() => RefreshScalarChoiceControl(entry, comboBox, LocalizedScalarBooleanDisplay(entry.ValueText))),
                     deferVisibilityRefresh: true);
             };
             return comboBox;
@@ -12989,7 +13448,6 @@ internal sealed partial class MainForm : Form
             }
             ChangeEntryValue(
                 entry,
-                "edit " + entry.DisplayName,
                 () => entry.ValueText = plainTextBox.Text,
                 () =>
                 {
@@ -13008,7 +13466,7 @@ internal sealed partial class MainForm : Form
         return plainTextBox;
     }
 
-    private void ChangeEntryValue(ConfigEntry entry, string description, Action applyChange, Action? refreshAction = null, bool deferVisibilityRefresh = false)
+    private void ChangeEntryValue(ConfigEntry entry, Action applyChange, Action? refreshAction = null, bool deferVisibilityRefresh = false)
     {
         if (_loadingForm)
         {
@@ -13022,7 +13480,7 @@ internal sealed partial class MainForm : Form
         if (!StringComparer.Ordinal.Equals(newValue, oldValue))
         {
             var beforeUndoCount = _undoStack.Count;
-            SetEntryValueUndoAction(entry, description, oldValue, newValue, refreshAction);
+            SetEntryValueUndoAction(entry, oldValue, newValue, refreshAction);
             var sourceUndo = _undoStack.Count >= beforeUndoCount && _undoStack.TryPeek(out var addedStep) ? addedStep : null;
             var afterSourceCount = _undoStack.Count;
             var followUpStatuses = new List<string>();
@@ -13038,14 +13496,16 @@ internal sealed partial class MainForm : Form
                 followUpStatuses.Add(eraStatus);
             }
 
-            var aircraft = ActivateRequiredAircraft(entry);
+            var getParsedRules = GetOptionsDependencyRuleParser();
+            var aircraft = ActivateRequiredAircraft(entry, getParsedRules);
             ApplyTupleChoiceDefaults(entry);
             GroupAutomaticAircraftUndo(aircraft, entry, oldValue, sourceUndo, afterSourceCount);
             if (aircraft.Changes.Count > 0)
-                followUpStatuses.Add(aircraft.Changes.Count.ToString(CultureInfo.InvariantCulture) + " aircraft activated for AI. Review the CHANGED aircraft category.");
+                followUpStatuses.Add(ManagerLocalization.Lookup("Ui.Options.RequiredAircraftActivated",
+                    aircraft.Changes.Count.ToString(CultureInfo.InvariantCulture)));
             followUpStatus = followUpStatuses.Count == 0 ? null : string.Join(" ", followUpStatuses);
             using var optionsTransition = BeginOptionsTransition(entry.DisplayName);
-            RefreshVisibleWhenTargets(entry, deferVisibilityRefresh);
+            RefreshVisibleWhenTargets(entry, deferVisibilityRefresh, getParsedRules);
             RefreshDependentEditors(entry, aircraft);
             RefreshSideMultiplierPreviewLabels();
         }
@@ -13132,8 +13592,9 @@ internal sealed partial class MainForm : Form
             item.Entry.ValueText = "false";
         }
 
+        var rowNames = changedRows.Select(item => item.Entry.Key).Distinct(StringComparer.Ordinal).ToList();
         SetUndoAction(
-            "disable " + FormatListForStatus(changedRows.Select(item => item.Entry.Key).Distinct(StringComparer.Ordinal).ToList()),
+            () => ManagerLocalization.Lookup("Ui.Options.DisableRowsUndo", FormatListForStatus(rowNames)),
             () =>
             {
                 foreach (var item in changedRows)
@@ -13148,7 +13609,7 @@ internal sealed partial class MainForm : Form
             });
         RefreshVisibleTableRows(changedRows.Select(item => item.Entry));
         RefreshDependentEditorEntries(changedRows.Select(item => item.Entry));
-        return FormatListForStatus(changedRows.Select(item => item.Entry.Key).Distinct(StringComparer.Ordinal).ToList()) + " disabled.";
+        return ManagerLocalization.Lookup("Ui.Options.RowsAutomaticallyDisabled", FormatListForStatus(rowNames));
     }
 
     private string? ApplySetRowsByEraRules(ConfigEntry sourceEntry)
@@ -13227,7 +13688,7 @@ internal sealed partial class MainForm : Form
 
         var entries = changedRows.Select(item => item.Entry).ToArray();
         SetUndoAction(
-            "update Era template rows for " + selectedEra,
+            () => ManagerLocalization.Lookup("Ui.Options.EraTemplateRowsUndo", ManagerLocalization.Translate(selectedEra)),
             () =>
             {
                 foreach (var item in changedRows)
@@ -13239,8 +13700,9 @@ internal sealed partial class MainForm : Form
         RefreshEraTemplateRows(entries, sourceEntry.DisplayName);
 
         var rowCount = entries.Select(entry => entry.DisplayKey).Distinct(StringComparer.Ordinal).Count();
-        return rowCount.ToString(CultureInfo.InvariantCulture) + " Era template row" +
-               (rowCount == 1 ? " updated." : "s updated.");
+        return ManagerLocalization.Lookup(
+            rowCount == 1 ? "Ui.Options.EraTemplateRowUpdated" : "Ui.Options.EraTemplateRowsUpdated",
+            rowCount.ToString(CultureInfo.InvariantCulture));
     }
 
     private void RefreshEraTemplateRows(IReadOnlyList<ConfigEntry> rows, string cause)
@@ -13258,7 +13720,7 @@ internal sealed partial class MainForm : Form
         var message = prompt + Environment.NewLine + Environment.NewLine +
                       "This will disable " + rowCount.ToString(CultureInfo.InvariantCulture) + " matching row" +
                       (rowCount == 1 ? "." : "s.");
-        return MessageBox.Show(this, message, "Update config rows", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
+        return MessageBox.Show(this, message, ManagerLocalization.Translate("Update config rows"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
     }
 
     private bool PromptForSetRowsByEra(string prompt, IReadOnlyList<(ConfigEntry Entry, string OldValue, string NewValue)> rows, string selectedEra)
@@ -13266,12 +13728,12 @@ internal sealed partial class MainForm : Form
         var rowCount = rows.Select(item => item.Entry.DisplayKey).Distinct(StringComparer.Ordinal).Count();
         var enabledCount = rows.Count(item => item.NewValue.Equals("true", StringComparison.OrdinalIgnoreCase));
         var disabledCount = rows.Count(item => item.NewValue.Equals("false", StringComparison.OrdinalIgnoreCase));
-        var message = prompt + Environment.NewLine + Environment.NewLine +
-                      "This will update " + rowCount.ToString(CultureInfo.InvariantCulture) + " matching row" +
-                      (rowCount == 1 ? "" : "s") + " for " + selectedEra + " (" +
-                      enabledCount.ToString(CultureInfo.InvariantCulture) + " enabled, " +
-                      disabledCount.ToString(CultureInfo.InvariantCulture) + " disabled).";
-        return MessageBox.Show(this, message, "Update config rows", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
+        var details = ManagerLocalization.Lookup(
+            rowCount == 1 ? "Ui.Options.ConfirmEraTemplateUpdateSingle" : "Ui.Options.ConfirmEraTemplateUpdateMultiple",
+            rowCount.ToString(CultureInfo.InvariantCulture), ManagerLocalization.Translate(selectedEra),
+            enabledCount.ToString(CultureInfo.InvariantCulture), disabledCount.ToString(CultureInfo.InvariantCulture));
+        var message = ManagerLocalization.Translate(prompt) + Environment.NewLine + Environment.NewLine + details;
+        return MessageBox.Show(this, message, ManagerLocalization.Translate("Update config rows"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
     }
 
     private static List<(string SourceKey, string SourceValue, List<string> RowKeys)> ParseUntickRowsWhenRules(string ruleText)
@@ -13366,7 +13828,9 @@ internal sealed partial class MainForm : Form
 
     private void RefreshVisibleTableRows(IEnumerable<ConfigEntry> rows)
     {
-        var tableKeys = rows
+        var changedRows = rows.ToArray();
+        RefreshAiFlightRows(changedRows);
+        var tableKeys = changedRows
             .Select(row => row.ParentKey)
             .Where(key => !string.IsNullOrWhiteSpace(key))
             .Distinct(StringComparer.Ordinal)
@@ -13407,14 +13871,27 @@ internal sealed partial class MainForm : Form
         {
             0 => "",
             1 => items[0],
-            2 => items[0] + " and " + items[1],
-            _ => string.Join(", ", items.Take(items.Count - 1)) + ", and " + items[^1]
+            2 => ManagerLocalization.Translate("{0} and {1}", items[0], items[1]),
+            _ => ManagerLocalization.Lookup("Ui.Options.StatusListLastItem",
+                string.Join(", ", items.Take(items.Count - 1)), items[^1])
         };
     }
 
     private void RefreshScalarChoiceControl(ConfigEntry entry, ComboBox original, string value)
     {
-        if (FindCurrentFriendlyControl(entry, original) is ComboBox current) current.Text = value;
+        if (FindCurrentFriendlyControl(entry, original) is ComboBox current) SetScalarChoiceSelection(entry, current, value);
+    }
+
+    private static void SetScalarChoiceSelection(ConfigEntry entry, ComboBox comboBox, string value)
+    {
+        if (entry.Choices.Count == 0)
+        {
+            if (!StringComparer.Ordinal.Equals(comboBox.Text, value)) comboBox.Text = value;
+            return;
+        }
+
+        var index = entry.Choices.FindIndex(choice => StringComparer.OrdinalIgnoreCase.Equals(choice.Display, value));
+        if (comboBox.SelectedIndex != index) comboBox.SelectedIndex = index;
     }
 
     private Control? FindCurrentFriendlyControl(ConfigEntry entry, Control original)
@@ -13424,12 +13901,20 @@ internal sealed partial class MainForm : Form
         // Undo can outlive an editor removed by conditions, theme or zoom.
         foreach (var panel in _categoryPanelCache.Values)
         {
+            if (entry.ParentKey == StartupFundsKey &&
+                panel.Tag is Dictionary<string, OptionsMarkerTarget> groups &&
+                groups.TryGetValue(StartupFundsKey, out var funds) &&
+                funds.Editor.Controls.Find(ConfigSearchTargetNamePrefix + entry.DisplayKey, searchAllChildren: true)
+                    .FirstOrDefault() is { IsDisposed: false } fundsField)
+            {
+                return fundsField;
+            }
             if (panel.Tag is Dictionary<string, OptionsMarkerTarget> targets &&
                 targets.TryGetValue(entry.DisplayKey, out var target) &&
                 ReferenceEquals(target.Entry, entry) &&
                 target.Editor is TableLayoutPanel { IsDisposed: false } group &&
                 (group.Tag is EntryEditorBinding binding ? binding.Editor :
-                    group.GetControlFromPosition(group.ColumnCount == 2 ? 1 : 0, group.ColumnCount == 2 ? 0 : 1)) is { IsDisposed: false } current)
+                    group.GetControlFromPosition(group.ColumnCount - 1, group.ColumnCount > 1 ? 0 : 1)) is { IsDisposed: false } current)
             {
                 return current;
             }
@@ -13482,7 +13967,7 @@ internal sealed partial class MainForm : Form
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 3
         };
-        panel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Zoomed(70)));
+        panel.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Zoomed(100)));
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
@@ -13492,14 +13977,12 @@ internal sealed partial class MainForm : Form
         var blueText = MakeValueHint(GetSideMultiplierHint(entry, blueInput.Value, isRed: false));
         redText.AutoSize = true;
         blueText.AutoSize = true;
-        var redLabel = MakeLabel("RED");
-        var blueLabel = MakeLabel("BLUE");
-        redLabel.Dock = DockStyle.Top;
-        blueLabel.Dock = DockStyle.Top;
-        redLabel.Height = redInput.Height;
-        blueLabel.Height = blueInput.Height;
-        redInput.SizeChanged += (_, _) => redLabel.Height = redInput.Height;
-        blueInput.SizeChanged += (_, _) => blueLabel.Height = blueInput.Height;
+        var redLabel = MakeLabel(ManagerLocalization.Translate("RED"));
+        var blueLabel = MakeLabel(ManagerLocalization.Translate("BLUE"));
+        redLabel.AutoSize = true;
+        blueLabel.AutoSize = true;
+        redLabel.MinimumSize = new Size(Zoomed(70) - redLabel.Margin.Horizontal, 0);
+        blueLabel.MinimumSize = new Size(Zoomed(70) - blueLabel.Margin.Horizontal, 0);
         redText.Tag = new SideMultiplierPreviewBinding(entry, redInput, IsRed: true);
         blueText.Tag = new SideMultiplierPreviewBinding(entry, blueInput, IsRed: false);
 
@@ -13518,14 +14001,14 @@ internal sealed partial class MainForm : Form
         redInput.ValueChanged += (_, _) =>
         {
             redText.Text = GetSideMultiplierHint(entry, redInput.Value, isRed: true);
-            ChangeEntryValue(entry, "edit " + entry.DisplayName, () =>
+            ChangeEntryValue(entry, () =>
                 entry.SetSideMultipliers(redInput.Value, blueInput.Value),
                 () => RefreshControlValue(RefreshInputs));
         };
         blueInput.ValueChanged += (_, _) =>
         {
             blueText.Text = GetSideMultiplierHint(entry, blueInput.Value, isRed: false);
-            ChangeEntryValue(entry, "edit " + entry.DisplayName, () =>
+            ChangeEntryValue(entry, () =>
                 entry.SetSideMultipliers(redInput.Value, blueInput.Value),
                 () => RefreshControlValue(RefreshInputs));
         };
@@ -13577,7 +14060,8 @@ internal sealed partial class MainForm : Form
     private string GetSideMultiplierHint(ConfigEntry entry, decimal value, bool isRed)
     {
         if (_document is not null &&
-            _document.TryFormatSideMultiplierTimePreviewForSide(entry, value, isRed, out var preview, out _))
+            _document.TryFormatSideMultiplierTimePreviewForSide(entry, value, isRed, out var preview, out _,
+                static label => ManagerLocalization.Translate(label)))
         {
             return preview;
         }
@@ -13598,7 +14082,7 @@ internal sealed partial class MainForm : Form
         return (decimal.GetBits(value)[3] >> 16) & 0xFF;
     }
 
-    private Control BuildNumberControl(ConfigEntry entry)
+    private Control BuildNumberControl(ConfigEntry entry, bool useFullRange = false)
     {
         var panel = new TableLayoutPanel
         {
@@ -13613,8 +14097,8 @@ internal sealed partial class MainForm : Form
         {
             Dock = DockStyle.Fill,
             DecimalPlaces = entry.ValueText.Contains('.', StringComparison.Ordinal) ? 2 : 0,
-            Minimum = GetNumberMinimum(entry),
-            Maximum = GetNumberMaximum(entry),
+            Minimum = useFullRange ? decimal.MinValue : GetNumberMinimum(entry),
+            Maximum = useFullRange ? decimal.MaxValue : GetNumberMaximum(entry),
             Increment = entry.ValueText.Contains('.', StringComparison.Ordinal) ? 0.05m : 1m
         };
         input.Font = GetConfigValueFont(2.1f);
@@ -13623,13 +14107,15 @@ internal sealed partial class MainForm : Form
             TextRenderer.MeasureText(entry.ValueText, input.Font).Width + stepperWidth + Zoomed(14)), 0);
         if (decimal.TryParse(entry.ValueText, NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
         {
+            if (useFullRange) input.DecimalPlaces = (decimal.GetBits(value)[3] >> 16) & 0xFF;
             input.Value = Math.Max(input.Minimum, Math.Min(input.Maximum, value));
         }
 
         input.ValueChanged += (_, _) =>
         {
-            ChangeEntryValue(entry, "edit " + entry.DisplayName, () =>
-                entry.ValueText = input.Value.ToString(input.DecimalPlaces == 0 ? "0" : "0.##", CultureInfo.InvariantCulture),
+            ChangeEntryValue(entry, () =>
+                entry.SetNumericEditorValue(input.Value,
+                    input.DecimalPlaces == 0 ? "0" : useFullRange ? "0.############################" : "0.##"),
                 () => RefreshControlValue(() =>
                 {
                     if (FindCurrentFriendlyControl(entry, panel) is TableLayoutPanel current &&
@@ -13675,23 +14161,28 @@ internal sealed partial class MainForm : Form
 
     private static string GetUnitHint(ConfigEntry entry)
     {
+        if (entry.DisplayKey == "FriendlyFireRankPenalty")
+        {
+            return ManagerLocalization.Lookup("Ui.Config.FriendlyFirePenaltyPoints");
+        }
+
         var text = EntryDescription(entry);
         if (entry.DisplayKey.Contains("Chance", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(entry.ControlTypeOverride, "percent", StringComparison.OrdinalIgnoreCase))
         {
-            return "percent";
+            return ManagerLocalization.Translate("percent");
         }
 
         if (entry.DisplayKey.EndsWith("Sec", StringComparison.OrdinalIgnoreCase) ||
             text.Contains("seconds", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(entry.ControlTypeOverride, "seconds", StringComparison.OrdinalIgnoreCase))
         {
-            return "seconds";
+            return ManagerLocalization.Translate("seconds");
         }
 
         if (text.Contains("meters", StringComparison.OrdinalIgnoreCase))
         {
-            return "meters";
+            return ManagerLocalization.Translate("meters");
         }
 
         if (entry.DisplayKey.EndsWith("NM", StringComparison.OrdinalIgnoreCase))
@@ -13701,12 +14192,12 @@ internal sealed partial class MainForm : Form
 
         if (text.Contains("rank", StringComparison.OrdinalIgnoreCase))
         {
-            return "rank";
+            return ManagerLocalization.Translate("rank");
         }
 
         if (text.Contains("credits", StringComparison.OrdinalIgnoreCase))
         {
-            return "credits";
+            return ManagerLocalization.Translate("credits");
         }
 
         return "";
@@ -13729,7 +14220,7 @@ internal sealed partial class MainForm : Form
     {
         return new Label
         {
-            Text = "NEW",
+            Text = ManagerLocalization.Translate("NEW"),
             AutoSize = true,
             TextAlign = ContentAlignment.MiddleCenter,
             Margin = new Padding(Zoomed(4), Zoomed(2), 0, 0),
@@ -13794,7 +14285,7 @@ internal sealed partial class MainForm : Form
         };
         header.Controls.Add(new Label
         {
-            Text = title,
+            Text = _localization.ConfigText(table.Key, "Label", title),
             AutoSize = true,
             TextAlign = ContentAlignment.MiddleLeft,
             Margin = GetTableHeaderLabelMargin()
@@ -13820,14 +14311,16 @@ internal sealed partial class MainForm : Form
         var movePanel = MakeStringListMovePanel(
             deactivateButton,
             MakeDesignerButton("<", () => ActivateStringListItemRow(table, activeGrid, inactiveGrid), Zoomed(42)));
-        _toolTip.SetToolTip(movePanel, "Move selected items between active and commented.");
+        _toolTip.SetToolTip(movePanel, ManagerLocalization.Translate("Move selected items between active and commented."));
         group.Controls.Add(activeGrid, 0, 2);
         group.Controls.Add(movePanel, 1, 2);
         group.Controls.Add(inactiveGrid, 2, 2);
-        var removeButton = MakeDesignerButton("Remove selected", () => RemoveStringListItemRow(table, activeGrid, inactiveGrid, selectedBucketGrid), TableActionButtonWidth);
+        var removeButton = MakeDesignerButton(ManagerLocalization.Translate("Remove selected"), () => RemoveStringListItemRow(table, activeGrid, inactiveGrid, selectedBucketGrid), TableActionButtonWidth);
         var actions = MakeTableActionPanel(true,
-            MakeDesignerButton("Add item", () => AddStringListItemRow(table, activeGrid, inactiveGrid), TableActionButtonWidth), removeButton);
+            MakeDesignerButton(ManagerLocalization.Translate("Add item"), () => AddStringListItemRow(table, activeGrid, inactiveGrid), TableActionButtonWidth), removeButton);
         group.Controls.Add(actions, 0, 1);
+        ConfigurePendingGrid((SmoothDataGridView)activeGrid, actions);
+        ((SmoothDataGridView)inactiveGrid).ConfigureGridChangeBadges(GetConfigValueFont(-1f, FontStyle.Bold));
         group.SetColumnSpan(actions, 3);
         if (table.RequiredValueRules.Count > 0)
         {
@@ -13885,7 +14378,7 @@ internal sealed partial class MainForm : Form
         };
         header.Controls.Add(new Label
         {
-            Text = title,
+            Text = _localization.ConfigText(table.Key, "Label", title),
             AutoSize = true,
             TextAlign = ContentAlignment.MiddleLeft,
             Margin = GetTableHeaderLabelMargin()
@@ -13908,14 +14401,15 @@ internal sealed partial class MainForm : Form
             SelectionMode = DataGridViewSelectionMode.FullRowSelect,
             AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None
         };
-        grid.Columns.Add("value", "Value");
+        grid.Columns.Add("value", ManagerLocalization.Translate("Value"));
         ConfigureFillColumn(grid.Columns["value"], 540);
         ApplyCompactTableLayout(group, grid);
         group.Controls.Add(grid, 0, 2);
         var actions = MakeTableActionPanel(true,
-            MakeDesignerButton("Add item", () => AddSimpleStringListItemRow(table, grid), TableActionButtonWidth),
-            MakeDesignerButton("Remove selected", () => RemoveSimpleStringListItemRow(table, grid), TableActionButtonWidth));
+            MakeDesignerButton(ManagerLocalization.Translate("Add item"), () => AddSimpleStringListItemRow(table, grid), TableActionButtonWidth),
+            MakeDesignerButton(ManagerLocalization.Translate("Remove selected"), () => RemoveSimpleStringListItemRow(table, grid), TableActionButtonWidth));
         group.Controls.Add(actions, 0, 1);
+        ConfigurePendingGrid((SmoothDataGridView)grid, actions);
 
         BindManagedStringListRefresh(table, group, values => RefreshSimpleStringListGrid(grid, table, values));
         RefreshSimpleStringListGrid(grid, table);
@@ -13951,11 +14445,11 @@ internal sealed partial class MainForm : Form
             SelectionMode = DataGridViewSelectionMode.FullRowSelect,
             AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None
         };
-        grid.Columns.Add("value", headerText);
+        grid.Columns.Add("value", ManagerLocalization.Translate(headerText));
         ConfigureFillColumn(grid.Columns["value"], 300);
         if (showNewStatus)
         {
-            grid.Columns.Add("status", "Status");
+            grid.Columns.Add("status", ManagerLocalization.Translate("Status"));
             grid.Columns["status"].Width = Zoomed(88);
             grid.Columns["status"].MinimumWidth = Zoomed(88);
             grid.Columns["status"].DisplayIndex = 1;
@@ -14001,6 +14495,8 @@ internal sealed partial class MainForm : Form
             GetConfiguredTableHeight(inactiveGrid, minimumHeight, maximumHeight, heightPadding));
     }
 
+    private const int TableActionMinimumHeight = 34;
+
     private FlowLayoutPanel MakeTableActionPanel(params Button[] buttons) => MakeTableActionPanel(null, false, buttons);
 
     private FlowLayoutPanel MakeTableActionPanel(bool horizontal, params Button[] buttons) => MakeTableActionPanel(null, horizontal, buttons);
@@ -14026,10 +14522,11 @@ internal sealed partial class MainForm : Form
             button.Anchor = horizontal ? AnchorStyles.Top | AnchorStyles.Left : AnchorStyles.Left | AnchorStyles.Right;
             if (horizontal)
             {
-                ((PreviewButton)button).TextAccentOnly = true;
-                button.Font = GetConfigValueFont(2.1f);
+                var actionButton = (PreviewButton)button;
+                actionButton.TextAccentOnly = true;
+                button.Font = GetConfigSectionFont();
                 button.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-                button.MinimumSize = new Size(0, Zoomed(34));
+                button.MinimumSize = new Size(0, Zoomed(TableActionMinimumHeight));
                 button.Size = button.PreferredSize;
             }
             panel.Controls.Add(button);
@@ -14089,7 +14586,7 @@ internal sealed partial class MainForm : Form
             var item = _document.AddStringListItem(table, value.Trim());
             RefreshSimpleStringListGrid(grid, table);
             SelectGridRowByTag(grid, item);
-            SetUndoAction("add " + value.Trim(), () =>
+            SetUndoAction(UndoDescription("Ui.Undo.AddItem", value.Trim()), () =>
             {
                 _document.RemoveStringListItem(table, item);
                 RefreshSimpleStringListGrid(grid, table);
@@ -14098,7 +14595,7 @@ internal sealed partial class MainForm : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "Add item failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, ex.Message, ManagerLocalization.Translate("Add item failed"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
 
@@ -14109,7 +14606,8 @@ internal sealed partial class MainForm : Form
             return;
         }
 
-        if (MessageBox.Show(this, "Remove " + item.Value + " from this list?", "Remove item", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+        if (MessageBox.Show(this, ManagerLocalization.Translate("Remove {0} from this list?", item.Value),
+                ManagerLocalization.Translate("Remove item"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
         {
             return;
         }
@@ -14121,7 +14619,7 @@ internal sealed partial class MainForm : Form
             _document.RemoveStringListItem(table, item);
             RefreshSimpleStringListGrid(grid, table);
             SelectGridRowByIndex(grid, selectedIndex);
-            SetUndoAction("remove " + removedValue, () =>
+            SetUndoAction(UndoDescription("Ui.Undo.RemoveItem", removedValue), () =>
             {
                 var restored = _document.AddStringListItem(table, removedValue);
                 RefreshSimpleStringListGrid(grid, table);
@@ -14131,7 +14629,7 @@ internal sealed partial class MainForm : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "Remove item failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, ex.Message, ManagerLocalization.Translate("Remove item failed"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
 
@@ -14166,7 +14664,7 @@ internal sealed partial class MainForm : Form
             RefreshStringListGrids(activeGrid, inactiveGrid, table);
             SelectBucketRowByValue(activeGrid, itemValue);
             RequiredValueResolution? preparedRemoval = null;
-            SetUndoAction("add " + itemValue, () =>
+            SetUndoAction(UndoDescription("Ui.Undo.AddItem", itemValue), () =>
             {
                 var required = preparedRemoval!;
                 preparedRemoval = null; // valid only between this Undo preflight and its immediate action
@@ -14198,7 +14696,7 @@ internal sealed partial class MainForm : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "Add item failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, ex.Message, ManagerLocalization.Translate("Add item failed"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
 
@@ -14245,7 +14743,7 @@ internal sealed partial class MainForm : Form
 
             RefreshStringListGrids(activeGrid, inactiveGrid, table);
             SelectBucketRowByValue(inactiveGrid, itemValue);
-            SetUndoAction("comment " + itemValue, () =>
+            SetUndoAction(UndoDescription("Ui.Undo.CommentItem", itemValue), () =>
             {
                 _document.ActivateStringListValue(table, itemValue, _stringListCatalog.GetValues(_document, table.Key));
                 if (!markerWasPending && IsStoredBucketNewItem(table, itemValue))
@@ -14259,7 +14757,7 @@ internal sealed partial class MainForm : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "Move item failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, ex.Message, ManagerLocalization.Translate("Move item failed"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
 
@@ -14290,7 +14788,7 @@ internal sealed partial class MainForm : Form
             RefreshStringListGrids(activeGrid, inactiveGrid, table);
             SelectBucketRowByValue(activeGrid, itemValue);
             RequiredValueResolution? preparedRemoval = null;
-            SetUndoAction("activate " + itemValue, () =>
+            SetUndoAction(UndoDescription("Ui.Undo.ActivateItem", itemValue), () =>
             {
                 var required = preparedRemoval!;
                 preparedRemoval = null; // valid only between this Undo preflight and its immediate action
@@ -14325,7 +14823,7 @@ internal sealed partial class MainForm : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "Move item failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, ex.Message, ManagerLocalization.Translate("Move item failed"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
 
@@ -14348,7 +14846,8 @@ internal sealed partial class MainForm : Form
 
         if (RejectRequiredRemoval(table, bucket.Value)) return;
 
-        if (MessageBox.Show(this, "Remove " + bucket.Value + " from this list and catalog?", "Remove item", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+        if (MessageBox.Show(this, ManagerLocalization.Translate("Remove {0} from this list and catalog?", bucket.Value),
+                ManagerLocalization.Translate("Remove item"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
         {
             return;
         }
@@ -14383,7 +14882,7 @@ internal sealed partial class MainForm : Form
             }
 
             RefreshStringListGrids(activeGrid, inactiveGrid, table);
-            SetUndoAction("remove " + removedValue, () =>
+            SetUndoAction(UndoDescription("Ui.Undo.RemoveItem", removedValue), () =>
             {
                 if (bucket.IsActive)
                 {
@@ -14413,12 +14912,12 @@ internal sealed partial class MainForm : Form
             }
             else if (catalogChanged)
             {
-                SetStatus("Removed " + removedValue + " from the saved catalog.");
+                SetStatus(ManagerLocalization.Translate("Removed {0} from the saved catalog.", removedValue));
             }
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "Remove item failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, ex.Message, ManagerLocalization.Translate("Remove item failed"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
 
@@ -14457,7 +14956,7 @@ internal sealed partial class MainForm : Form
         };
         var label = new Label
         {
-            Text = title,
+            Text = _localization.ConfigText(key, "Label", title),
             AutoSize = true,
             TextAlign = ContentAlignment.MiddleLeft,
             Margin = GetTableHeaderLabelMargin()
@@ -14473,9 +14972,8 @@ internal sealed partial class MainForm : Form
         lockHelpRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         var lockedPrefix = new Label
         {
-            Text = "Locked", AutoSize = true, Visible = false,
-            Font = new Font(Font, FontStyle.Bold), ForeColor = LockedTextColor,
-            BackColor = MainBackground, Margin = new Padding(0, 4, 0, 0), Tag = LockedPrefixTag
+            Text = ManagerLocalization.Translate("Locked"), AutoSize = true, Visible = false,
+            ForeColor = LockedTextColor, BackColor = MainBackground, Tag = LockedPrefixTag
         };
         var rowLockNote = new Label
         {
@@ -14551,9 +15049,11 @@ internal sealed partial class MainForm : Form
             SizeEnabledColumn();
         }
         ApplyCompactTableLayout(group, grid);
-        var addButton = MakeDesignerButton("Add row", () => AddTableEntryRow(key, entries, grid), TableActionButtonWidth);
-        var removeButton = MakeDesignerButton("Remove selected", () => RemoveTableEntryRow(entries, grid), TableActionButtonWidth);
-        group.Controls.Add(MakeTableActionPanel(true, addButton, removeButton), 0, 1);
+        var addButton = MakeDesignerButton(ManagerLocalization.Translate("Add row"), () => AddTableEntryRow(key, entries, grid), TableActionButtonWidth);
+        var removeButton = MakeDesignerButton(ManagerLocalization.Translate("Remove selected"), () => RemoveTableEntryRow(entries, grid), TableActionButtonWidth);
+        var actions = MakeTableActionPanel(true, addButton, removeButton);
+        group.Controls.Add(actions, 0, 1);
+        ConfigurePendingGrid(grid, actions);
         var binding = new TableEditorBinding(key, title, helpText, header, grid, addButton, removeButton, rowLockNote, lockedPrefix);
         binding.Linked = linked;
         binding.Entries = entries;
@@ -14576,6 +15076,7 @@ internal sealed partial class MainForm : Form
         {
             grid.ResumeLayout();
         }
+        UpdatePendingTableRemovals(binding);
 
         if (linked is not null) UpdateLinkedSharedNote(binding);
         UpdateTableRowLockNote(binding);
@@ -14606,7 +15107,7 @@ internal sealed partial class MainForm : Form
             {
                 using var optionsTransition = BeginOptionsTransition(entry.DisplayName);
                 var beforeUndoCount = _undoStack.Count;
-                SetEntryValueUndoAction(entry, "edit " + entry.DisplayName, oldValue, entry.ValueText, () =>
+                SetEntryValueUndoAction(entry, oldValue, entry.ValueText, () =>
                 {
                     RefreshVisibleTableRows(new[] { entry });
                 });
@@ -14686,7 +15187,6 @@ internal sealed partial class MainForm : Form
         if (binding.Grid.ReadOnly != isLocked) binding.Grid.ReadOnly = isLocked;
         binding.AddButton.Enabled = !isLocked;
         binding.RemoveButton.Enabled = !isLocked;
-        _toolTip.SetToolTip(binding.Grid, isLocked ? lockReason : binding.HelpText);
         var linkedPolicy = binding.Linked is null || binding.Grid.Rows.Count == 0 ? null : ReadLinkedDisplayPolicy(binding, lockReason);
         foreach (DataGridViewRow row in binding.Grid.Rows)
         {
@@ -14707,6 +15207,14 @@ internal sealed partial class MainForm : Form
             return;
         }
 
+        var localizedHelp = isLocked ? LocalizeLockReason(lockReason, includePrefix: true)
+            : _localization.ConfigText(binding.Key, "Help", currentHelp);
+        // These grids use cell tooltips. Their section help is available on the question-mark button.
+        if (binding.Key is not ("EscortTypeByPlayerType" or "CapCountIgnoreTypes" or "RedCasCountIgnoreTypes" or "BlueCasCountIgnoreTypes"))
+        {
+            _toolTip.SetToolTip(binding.Grid, localizedHelp);
+        }
+
         foreach (var helpButton in binding.Header.Controls.OfType<Button>().ToList())
         {
             binding.Header.Controls.Remove(helpButton);
@@ -14715,7 +15223,7 @@ internal sealed partial class MainForm : Form
 
         if (!string.IsNullOrWhiteSpace(currentHelp))
         {
-            binding.Header.Controls.Add(MakeHelpButton(binding.Title, currentHelp, binding.Key));
+            binding.Header.Controls.Add(MakeHelpButton(binding.Title, currentHelp, binding.Key, localizedHelp));
         }
         binding.DisplayedHelpText = currentHelp;
         binding.DisplayedHelpEditable = helpEditable;
@@ -14737,26 +15245,52 @@ internal sealed partial class MainForm : Form
         }
 
         key = key.Trim();
+        var entry = TryAddTableEntry(parentKey, key, GetDefaultTableValue(entries), entries[0]);
+        if (entry is null) return;
+        CompleteTableEntryAddition(entry, entries, linkedStructure, SelectAfterRefresh);
+
+        void SelectAfterRefresh(ConfigEntry? selected)
+        {
+            if (grid.IsDisposed) RefreshVisibleTableRows(new[] { entry });
+            else
+            {
+                RefreshTableGrid(grid, entries);
+                if (selected is not null) SelectGridRowByTag(grid, selected);
+            }
+        }
+    }
+
+    private ConfigEntry? TryAddTableEntry(string parentKey, string key, string value, ConfigEntry template)
+    {
         try
         {
-            var template = entries[0];
-            var entry = _document.AddTableEntry(parentKey, key, GetDefaultTableValue(entries), template);
+            return _document!.AddTableEntry(parentKey, key, value, template);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, ManagerLocalization.Translate("Add row failed"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return null;
+        }
+    }
+
+    private void CompleteTableEntryAddition(ConfigEntry entry, List<ConfigEntry> entries, bool linkedStructure, Action<ConfigEntry?> sync)
+    {
+        try
+        {
             entries.Add(entry);
             InvalidateLinkedTableData();
             using var optionsTransition = BeginOptionsTransition(entry.DisplayName);
             _optionsAffected!.Add(entry.EffectiveCategory);
-            RefreshTableGrid(grid, entries);
+            sync(entry);
             RefreshDependentEditors(entry);
-            SelectGridRowByTag(grid, entry);
-            SetUndoAction("add " + key, () =>
+            SetUndoAction(UndoDescription("Ui.Undo.AddItem", entry.Key), () =>
             {
-                _document.RemoveEntry(entry);
+                _document!.RemoveEntry(entry);
                 entries.Remove(entry);
                 InvalidateLinkedTableData();
                 using var optionsTransition = BeginOptionsTransition(entry.DisplayName);
                 _optionsAffected!.Add(entry.EffectiveCategory);
-                if (grid.IsDisposed) RefreshVisibleTableRows(new[] { entry });
-                else RefreshTableGrid(grid, entries);
+                sync(null);
                 RefreshDependentEditors(entry);
                 if (!RefreshLinkedTableStructure(linkedStructure, entry.ParentKey) && !RefreshVisibleWhenTargets(entry)) RefreshConfigSearchResultsIfOpen();
             });
@@ -14765,7 +15299,7 @@ internal sealed partial class MainForm : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "Add row failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, ex.Message, ManagerLocalization.Translate("Add row failed"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
 
@@ -14779,35 +15313,48 @@ internal sealed partial class MainForm : Form
         if (grid.ReadOnly || ShouldLockEntryEditor(entry, out _)) return;
         var linkedStructure = grid.Parent?.Tag is TableEditorBinding { Linked: not null };
 
-        if (MessageBox.Show(this, "Remove " + entry.Key + " from this table?", "Remove row", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
-        {
-            return;
-        }
+        if (!ConfirmTableEntryRemoval(entry)) return;
+        var selectedIndex = grid.CurrentRow.Index;
+        CompleteTableEntryRemoval(entry, entries, linkedStructure, SelectAfterRefresh);
 
+        void SelectAfterRefresh(ConfigEntry? selected)
+        {
+            if (grid.IsDisposed) RefreshVisibleTableRows(new[] { entry });
+            else
+            {
+                RefreshTableGrid(grid, entries);
+                if (selected is not null) SelectGridRowByTag(grid, selected);
+                else SelectGridRowByIndex(grid, selectedIndex);
+            }
+        }
+    }
+
+    private bool ConfirmTableEntryRemoval(ConfigEntry entry) =>
+        MessageBox.Show(this, ManagerLocalization.Translate("Remove {0} from this table?", entry.Key), ManagerLocalization.Translate("Remove row"),
+            MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
+
+    private void CompleteTableEntryRemoval(ConfigEntry entry, List<ConfigEntry> entries, bool linkedStructure, Action<ConfigEntry?> sync)
+    {
         try
         {
             var key = entry.Key;
             var entryIndex = entries.IndexOf(entry);
-            var selectedIndex = grid.CurrentRow.Index;
-            var restore = _document.RemoveEntryWithUndo(entry);
+            var restore = _document!.RemoveEntryWithUndo(entry);
             entries.Remove(entry);
             InvalidateLinkedTableData();
             using var optionsTransition = BeginOptionsTransition(entry.DisplayName);
             _optionsAffected!.Add(entry.EffectiveCategory);
-            RefreshTableGrid(grid, entries);
+            sync(null);
             RefreshDependentEditors(entry);
-            SelectGridRowByIndex(grid, selectedIndex);
-            SetUndoAction("remove " + key, () =>
+            SetUndoAction(UndoDescription("Ui.Undo.RemoveItem", key), () =>
             {
                 restore();
                 entries.Insert(entryIndex, entry);
                 InvalidateLinkedTableData();
                 using var optionsTransition = BeginOptionsTransition(entry.DisplayName);
                 _optionsAffected!.Add(entry.EffectiveCategory);
-                if (grid.IsDisposed) RefreshVisibleTableRows(new[] { entry });
-                else RefreshTableGrid(grid, entries);
+                sync(entry);
                 RefreshDependentEditors(entry);
-                if (!grid.IsDisposed) SelectGridRowByTag(grid, entry);
                 if (!RefreshLinkedTableStructure(linkedStructure, entry.ParentKey) && !RefreshVisibleWhenTargets(entry)) RefreshConfigSearchResultsIfOpen();
             });
             SetChangedStatus();
@@ -14815,7 +15362,7 @@ internal sealed partial class MainForm : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "Remove row failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, ex.Message, ManagerLocalization.Translate("Remove row failed"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
 
@@ -14836,9 +15383,22 @@ internal sealed partial class MainForm : Form
         }
         else
         {
-            SyncGridRows(activeGrid, activeItems, AddStringListBucketGridRow, UpdateStringListBucketGridRow);
-            SyncGridRows(inactiveGrid, inactiveItems, AddStringListBucketGridRow, UpdateStringListBucketGridRow);
+            SyncGridRows(activeGrid, activeItems, AddBucketRow, UpdateBucketRow);
+            SyncGridRows(inactiveGrid, inactiveItems, AddBucketRow, UpdateBucketRow);
         }
+        void AddBucketRow(DataGridView grid, StringListBucketItem item)
+        {
+            AddStringListBucketGridRow(grid, item);
+            UpdateStringListGridChange(grid.Rows[grid.Rows.Count - 1], table.Key, item.Value, item.IsActive);
+        }
+        void UpdateBucketRow(DataGridViewRow row, StringListBucketItem item)
+        {
+            UpdateStringListBucketGridRow(row, item);
+            UpdateStringListGridChange(row, table.Key, item.Value, item.IsActive);
+        }
+        UpdateRemovedStringListRows((SmoothDataGridView)activeGrid, table,
+            activeItems.Concat(inactiveItems).Select(item => item.Value).Concat(managed ?? Enumerable.Empty<string>()));
+        ((SmoothDataGridView)inactiveGrid).SetRemovedGridRows(Array.Empty<string>());
 
         if (activeGrid.Parent?.Tag is StringListRequirementBinding requirements) RefreshRequiredValueBinding(requirements, facts: preparedFacts);
 
@@ -14852,7 +15412,17 @@ internal sealed partial class MainForm : Form
     {
         var managed = knownManaged ?? _document?.GetManagedStringListValues(table);
         var items = GetStringListItemsInSourceOrder(table).Where(item => managed?.Contains(item.Value) != true).ToList();
-        SyncGridRows(grid, items, AddStringListGridRow, UpdateStringListGridRow);
+        SyncGridRows(grid, items, (list, item) =>
+        {
+            AddStringListGridRow(list, item);
+            UpdateStringListGridChange(list.Rows[list.Rows.Count - 1], table.Key, item.Value, active: true);
+        }, (row, item) =>
+        {
+            UpdateStringListGridRow(row, item);
+            UpdateStringListGridChange(row, table.Key, item.Value, active: true);
+        });
+        UpdateRemovedStringListRows((SmoothDataGridView)grid, table,
+            items.Select(item => item.Value).Concat(managed ?? Enumerable.Empty<string>()));
 
         if (grid.Parent is TableLayoutPanel group)
         {
@@ -15033,7 +15603,11 @@ internal sealed partial class MainForm : Form
             }
         });
 
-        if (grid.Parent?.Tag is TableEditorBinding binding) UpdateTableRowLockNote(binding);
+        if (grid.Parent?.Tag is TableEditorBinding binding)
+        {
+            UpdateTableRowLockNote(binding);
+            UpdatePendingTableRemovals(binding);
+        }
 
         if (grid.Parent is TableLayoutPanel group)
         {
@@ -15074,7 +15648,7 @@ internal sealed partial class MainForm : Form
     {
         using var dialog = new Form
         {
-            Text = title,
+            Text = ManagerLocalization.Translate(title),
             StartPosition = FormStartPosition.CenterParent,
             FormBorderStyle = FormBorderStyle.FixedDialog,
             MinimizeBox = false,
@@ -15085,7 +15659,7 @@ internal sealed partial class MainForm : Form
 
         dialog.Controls.Add(new Label
         {
-            Text = labelText,
+            Text = ManagerLocalization.Translate(labelText),
             AutoSize = true,
             Location = new Point(Zoomed(12), Zoomed(14))
         });
@@ -15100,13 +15674,13 @@ internal sealed partial class MainForm : Form
 
         var okButton = new Button
         {
-            Text = confirmText,
+            Text = ManagerLocalization.Translate(confirmText),
             DialogResult = DialogResult.OK,
             Location = new Point(Zoomed(246), Zoomed(78))
         };
         var cancelButton = new Button
         {
-            Text = "Cancel",
+            Text = ManagerLocalization.Translate("Cancel"),
             DialogResult = DialogResult.Cancel,
             Location = new Point(Zoomed(332), Zoomed(78))
         };
@@ -15131,7 +15705,7 @@ internal sealed partial class MainForm : Form
     {
         using var dialog = new Form
         {
-            Text = "Add callsign",
+            Text = ManagerLocalization.Translate("Add callsign"),
             StartPosition = FormStartPosition.CenterParent,
             FormBorderStyle = FormBorderStyle.FixedDialog,
             MinimizeBox = false,
@@ -15144,7 +15718,7 @@ internal sealed partial class MainForm : Form
 
         dialog.Controls.Add(new Label
         {
-            Text = "Aircraft",
+            Text = ManagerLocalization.Translate("Aircraft"),
             AutoSize = true,
             Location = new Point(Zoomed(12), Zoomed(14)),
             BackColor = MainBackground,
@@ -15161,7 +15735,7 @@ internal sealed partial class MainForm : Form
 
         dialog.Controls.Add(new Label
         {
-            Text = "Callsign",
+            Text = ManagerLocalization.Translate("Callsign"),
             AutoSize = true,
             Location = new Point(Zoomed(12), Zoomed(72)),
             BackColor = MainBackground,
@@ -15177,13 +15751,13 @@ internal sealed partial class MainForm : Form
 
         var addButton = new Button
         {
-            Text = "Add",
+            Text = ManagerLocalization.Translate("Add"),
             DialogResult = DialogResult.OK,
             Location = new Point(Zoomed(286), Zoomed(132))
         };
         var cancelButton = new Button
         {
-            Text = "Cancel",
+            Text = ManagerLocalization.Translate("Cancel"),
             DialogResult = DialogResult.Cancel,
             Location = new Point(Zoomed(372), Zoomed(132))
         };
@@ -15220,7 +15794,7 @@ internal sealed partial class MainForm : Form
     {
         using var dialog = new Form
         {
-            Text = "Edit Help Text",
+            Text = ManagerLocalization.Translate("Edit Help Text"),
             StartPosition = FormStartPosition.CenterParent,
             FormBorderStyle = FormBorderStyle.Sizable,
             MinimizeBox = false,
@@ -15258,14 +15832,14 @@ internal sealed partial class MainForm : Form
 
         var saveButton = new Button
         {
-            Text = "Save",
+            Text = ManagerLocalization.Translate("Save"),
             DialogResult = DialogResult.OK,
             Anchor = AnchorStyles.Bottom | AnchorStyles.Right,
             Location = new Point(Zoomed(466), Zoomed(378))
         };
         var cancelButton = new Button
         {
-            Text = "Cancel",
+            Text = ManagerLocalization.Translate("Cancel"),
             DialogResult = DialogResult.Cancel,
             Anchor = AnchorStyles.Bottom | AnchorStyles.Right,
             Location = new Point(Zoomed(552), Zoomed(378))
@@ -15309,7 +15883,7 @@ internal sealed partial class MainForm : Form
         _document.Metadata.Save();
         _document.ApplyMetadata();
         RefreshCurrentView();
-        SetStatus("Help text saved for " + title + ": " + _document.Metadata.Path);
+        SetStatus(ManagerLocalization.Translate("Help text saved for {0}: {1}", title, _document.Metadata.Path));
     }
 
     private static string GetDefaultTableValue(List<ConfigEntry> entries)
@@ -15379,7 +15953,7 @@ internal sealed partial class MainForm : Form
         };
         header.Controls.Add(new Label
         {
-            Text = title,
+            Text = _localization.ConfigText(key, "Label", title),
             AutoSize = true,
             TextAlign = ContentAlignment.MiddleLeft,
             Margin = GetTableHeaderLabelMargin()
@@ -15399,9 +15973,9 @@ internal sealed partial class MainForm : Form
             RowHeadersVisible = false,
             AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None
         };
-        grid.Columns.Add("aircraft", "Aircraft");
+        grid.Columns.Add("aircraft", ManagerLocalization.Translate("Aircraft"));
         grid.Columns["aircraft"].ReadOnly = true;
-        grid.Columns.Add("callsign", "Callsign");
+        grid.Columns.Add("callsign", ManagerLocalization.Translate("Callsign"));
         grid.Columns.Add("iff1", "IFF 1");
         grid.Columns.Add("iff2", "IFF 2");
         grid.Columns.Add("iff3", "IFF 3");
@@ -15414,9 +15988,11 @@ internal sealed partial class MainForm : Form
         ConfigureFixedColumn(grid.Columns["iff4"], 70);
         ApplyCompactTableLayout(group, grid);
         group.Controls.Add(grid, 0, 2);
-        group.Controls.Add(MakeTableActionPanel(true,
-            MakeDesignerButton("Add row", () => AddCallsignOverrideRow(key, entries, grid), TableActionButtonWidth),
-            MakeDesignerButton("Remove selected", () => RemoveCallsignOverrideRow(entries, grid), TableActionButtonWidth)), 0, 1);
+        var actions = MakeTableActionPanel(true,
+            MakeDesignerButton(ManagerLocalization.Translate("Add row"), () => AddCallsignOverrideRow(key, entries, grid), TableActionButtonWidth),
+            MakeDesignerButton(ManagerLocalization.Translate("Remove selected"), () => RemoveCallsignOverrideRow(entries, grid), TableActionButtonWidth));
+        group.Controls.Add(actions, 0, 1);
+        ConfigurePendingGrid(grid, actions);
 
         RefreshCallsignGrid(grid, entries);
 
@@ -15506,7 +16082,8 @@ internal sealed partial class MainForm : Form
             ApplyCallsignOverrideRow(grid.Rows[args.RowIndex], entry);
             if (!StringComparer.Ordinal.Equals(entry.ValueText, oldValue))
             {
-                SetEntryValueUndoAction(entry, "edit " + entry.DisplayName, oldValue, entry.ValueText, () => RefreshCallsignGrid(grid, entries));
+                SetEntryValueUndoAction(entry, oldValue, entry.ValueText, () => RefreshCallsignGrid(grid, entries));
+                UpdateEntryGridChanges(grid.Rows[args.RowIndex], entry);
             }
 
             SetChangedStatus();
@@ -15523,6 +16100,8 @@ internal sealed partial class MainForm : Form
             .ThenBy(entry => entry.Key, StringComparer.OrdinalIgnoreCase)
             .ToList();
         RefreshControlValue(() => SyncGridRows(grid, sortedEntries, AddCallsignGridRow, UpdateCallsignGridRow));
+        if (grid is SmoothDataGridView smooth && grid.Tag is string key)
+            UpdateRemovedEntryGridRows(smooth, key, entries);
 
         if (grid.Parent is TableLayoutPanel group)
         {
@@ -15542,7 +16121,7 @@ internal sealed partial class MainForm : Form
             values.Count > 3 ? values[3] : "");
         grid.Rows[rowIndex].Tag = entry;
         grid.Rows[rowIndex].Cells["callsign"].ReadOnly = true;
-        ApplyImportedNewRowHighlight(grid.Rows[rowIndex], entry);
+        ApplyImportedNewRowHighlight(grid.Rows[rowIndex], entry, values);
     }
 
     private void UpdateCallsignGridRow(DataGridViewRow row, ConfigEntry entry)
@@ -15556,7 +16135,7 @@ internal sealed partial class MainForm : Form
         row.Cells["iff4"].Value = values.Count > 3 ? values[3] : "";
         row.Tag = entry;
         row.Cells["callsign"].ReadOnly = true;
-        ApplyImportedNewRowHighlight(row, entry);
+        ApplyImportedNewRowHighlight(row, entry, values);
     }
 
     private void RenameCallsignOverrideFromGrid(
@@ -15584,13 +16163,13 @@ internal sealed partial class MainForm : Form
                 ReplaceEntryReference(entries, renamed, restored);
                 RefreshCallsignGrid(grid, entries);
                 SelectGridRowByTag(grid, restored);
-                MessageBox.Show(this, string.Join(Environment.NewLine, validationErrors.Take(6)), "Rename callsign failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(this, string.Join(Environment.NewLine, validationErrors.Take(6)), ManagerLocalization.Translate("Rename callsign failed"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
 
             RefreshCallsignGrid(grid, entries);
             SelectGridRowByTag(grid, renamed);
-            SetUndoAction("rename " + oldKey, () =>
+            SetUndoAction(UndoDescription("Ui.Undo.RenameItem", oldKey), () =>
             {
                 var restored = _document.RenameTableEntry(renamed, oldKey);
                 ReplaceEntryReference(entries, renamed, restored);
@@ -15602,7 +16181,7 @@ internal sealed partial class MainForm : Form
         catch (Exception ex)
         {
             editedCell.Value = oldKey;
-            MessageBox.Show(this, ex.Message, "Rename callsign failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, ex.Message, ManagerLocalization.Translate("Rename callsign failed"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
 
@@ -15637,7 +16216,7 @@ internal sealed partial class MainForm : Form
             entries.Add(entry);
             RefreshCallsignGrid(grid, entries);
             SelectGridRowByTag(grid, entry);
-            SetUndoAction("add " + result.Value.Callsign, () =>
+            SetUndoAction(UndoDescription("Ui.Undo.AddItem", result.Value.Callsign), () =>
             {
                 _document.RemoveEntry(entry);
                 entries.Remove(entry);
@@ -15649,7 +16228,7 @@ internal sealed partial class MainForm : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "Add callsign failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, ex.Message, ManagerLocalization.Translate("Add callsign failed"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
 
@@ -15660,7 +16239,8 @@ internal sealed partial class MainForm : Form
             return;
         }
 
-        if (MessageBox.Show(this, "Remove " + GetCallsignAircraft(entry) + " / " + entry.Key + "?", "Remove callsign", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+        if (MessageBox.Show(this, ManagerLocalization.Translate("Remove {0} / {1}?", GetCallsignAircraft(entry), entry.Key),
+                ManagerLocalization.Translate("Remove callsign"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
         {
             return;
         }
@@ -15676,9 +16256,10 @@ internal sealed partial class MainForm : Form
             entries.Remove(entry);
             RefreshCallsignGrid(grid, entries);
             SelectGridRowByIndex(grid, selectedIndex);
-            SetUndoAction("remove " + key, () =>
+            SetUndoAction(UndoDescription("Ui.Undo.RemoveItem", key), () =>
             {
                 var restored = _document.AddTableEntry(parentKey, key, valueText, template);
+                restored.GridOriginalKey = template.GridOriginalKey;
                 entries.Add(restored);
                 RefreshCallsignGrid(grid, entries);
                 SelectGridRowByTag(grid, restored);
@@ -15689,7 +16270,7 @@ internal sealed partial class MainForm : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "Remove callsign failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, ex.Message, ManagerLocalization.Translate("Remove callsign failed"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
 
@@ -15785,6 +16366,11 @@ internal sealed partial class MainForm : Form
     {
         return value.Equals("true", StringComparison.OrdinalIgnoreCase) ? "true" : "false";
     }
+
+    private static string LocalizedScalarBooleanDisplay(string value) =>
+        value.Equals("true", StringComparison.OrdinalIgnoreCase)
+            ? ManagerLocalization.Translate("true")
+            : ManagerLocalization.Translate("false");
 
     private static string ParseBooleanDisplay(string value)
     {
@@ -16052,14 +16638,14 @@ internal sealed partial class MainForm : Form
     private static void BuildTableColumns(DataGridView grid, List<ConfigEntry> entries, bool useCheckboxValueColumn)
     {
         grid.Columns.Clear();
-        grid.Columns.Add("name", "Item");
+        grid.Columns.Add("name", ManagerLocalization.Translate("Item"));
         grid.Columns["name"].ReadOnly = true;
 
         if (entries.All(IsPriceRankEntry))
         {
             ConfigureFillColumn(grid.Columns["name"], 280);
-            grid.Columns.Add("price", "Price");
-            grid.Columns.Add("rank", "Rank");
+            grid.Columns.Add("price", ManagerLocalization.Translate("Price"));
+            grid.Columns.Add("rank", ManagerLocalization.Translate("Rank"));
             ConfigureFixedColumn(grid.Columns["price"], 90);
             ConfigureFixedColumn(grid.Columns["rank"], 70);
             return;
@@ -16075,13 +16661,14 @@ internal sealed partial class MainForm : Form
             for (var i = 0; i < firstTuple.TupleFields.Count; i++)
             {
                 var field = firstTuple.TupleFields[i];
+                var fieldHeader = ManagerLocalization.Translate(field.Name);
                 if (field.Kind == ConfigTupleFieldKind.Boolean)
                 {
-                    grid.Columns.Add(new DataGridViewCheckBoxColumn { Name = "field" + i, HeaderText = field.Name });
+                    grid.Columns.Add(new DataGridViewCheckBoxColumn { Name = "field" + i, HeaderText = fieldHeader });
                 }
                 else if (field.Kind == ConfigTupleFieldKind.Choice)
                 {
-                    var column = new DataGridViewComboBoxColumn { Name = "field" + i, HeaderText = field.Name, CellTemplate = new TableTupleChoiceCell() };
+                    var column = new DataGridViewComboBoxColumn { Name = "field" + i, HeaderText = fieldHeader, CellTemplate = new TableTupleChoiceCell() };
                     foreach (var choice in field.Choices)
                     {
                         column.Items.Add(choice.Display);
@@ -16091,7 +16678,7 @@ internal sealed partial class MainForm : Form
                 }
                 else
                 {
-                    grid.Columns.Add("field" + i, field.Name);
+                    grid.Columns.Add("field" + i, fieldHeader);
                 }
 
                 ConfigureTupleValueColumn(grid.Columns["field" + i], field);
@@ -16107,7 +16694,7 @@ internal sealed partial class MainForm : Form
         {
             if (useCheckboxValueColumn)
             {
-                grid.Columns.Add(new DataGridViewCheckBoxColumn { Name = "value", HeaderText = "Enabled" });
+                grid.Columns.Add(new DataGridViewCheckBoxColumn { Name = "value", HeaderText = ManagerLocalization.Translate("Enabled") });
                 ConfigureCheckboxValueColumn(grid, grid.Columns["value"]);
                 return;
             }
@@ -16116,14 +16703,14 @@ internal sealed partial class MainForm : Form
                 grid.Columns.Add(new DataGridViewComboBoxColumn
                 {
                     Name = "value",
-                    HeaderText = "Value",
+                    HeaderText = ManagerLocalization.Translate("Value"),
                     Items = { "true", "false" }
                 });
             }
         }
         else
         {
-            grid.Columns.Add("value", "Value");
+            grid.Columns.Add("value", ManagerLocalization.Translate("Value"));
         }
 
         ConfigureTableValueColumn(grid.Columns["value"], mixedValueKinds ? ConfigValueKind.String : firstKind);
@@ -16301,6 +16888,7 @@ internal sealed partial class MainForm : Form
             : Color.Empty;
         row.DefaultCellStyle.ForeColor = PrimaryTextColor;
         ApplyTableRowLockState(row, entry, tupleValues: tupleValues);
+        UpdateEntryGridChanges(row, entry, tupleValues);
     }
 
     private void ApplyTableRowLockState(DataGridViewRow row, ConfigEntry entry, bool? knownLocked = null, string lockReason = "", IReadOnlyList<string>? tupleValues = null)
@@ -16316,7 +16904,8 @@ internal sealed partial class MainForm : Form
         {
             isLocked = true;
             lockReason = tupleChoices.Fields.Values.Any(field => field.Visible && field.Choices.Count > 0)
-                ? "Aircraft not active in this era’s aircraft list." : "No enabled templates.";
+                ? ManagerLocalization.Translate("Aircraft not active in this era’s aircraft list.")
+                : ManagerLocalization.Translate("No enabled templates.");
         }
         RefreshControlValue(() =>
         {
@@ -16340,12 +16929,14 @@ internal sealed partial class MainForm : Form
             binding.RemoveButton.Enabled = !binding.Grid.ReadOnly && !row.ReadOnly;
         }
         ApplyTableRowTooltip(row, entry);
+        row.Cells[0].Tag = isLocked ? lockReason : null;
         if (isLocked)
         {
+            var displayReason = LocalizeLockReason(lockReason, includePrefix: true);
             foreach (DataGridViewCell cell in row.Cells)
             {
                 cell.ToolTipText = string.IsNullOrWhiteSpace(cell.ToolTipText)
-                    ? lockReason : cell.ToolTipText + Environment.NewLine + lockReason;
+                    ? displayReason : cell.ToolTipText + Environment.NewLine + displayReason;
             }
         }
     }
@@ -16354,7 +16945,7 @@ internal sealed partial class MainForm : Form
         var note = binding.RowLockNote;
         if (binding.Grid.ReadOnly)
         {
-            note.Text = LockReasonAfterPrefix(binding.DisplayedHelpText ?? "");
+            note.Text = LocalizeLockReason(binding.DisplayedHelpText ?? "", includePrefix: false);
             note.Visible = !string.IsNullOrWhiteSpace(note.Text);
         }
         else
@@ -16362,16 +16953,13 @@ internal sealed partial class MainForm : Form
             var conditions = new HashSet<string>(StringComparer.Ordinal);
             foreach (DataGridViewRow row in binding.Grid.Rows)
             {
-                if (!row.ReadOnly || row.Tag is not ConfigEntry) continue;
-                var tooltip = row.Cells[0].ToolTipText;
-                var reason = tooltip[(tooltip.LastIndexOf((char)10) + 1)..].Trim();
-                if (reason.StartsWith("Locked while ", StringComparison.Ordinal))
-                {
-                    conditions.Add(reason["Locked while ".Length..].TrimEnd('.')
-                        .Replace(" is enabled", "", StringComparison.Ordinal));
-                }
+                if (!row.ReadOnly || row.Tag is not ConfigEntry || row.Cells[0].Tag is not string reason ||
+                    !reason.StartsWith("Locked while ", StringComparison.Ordinal)) continue;
+                conditions.Add(ManagerLocalization.IsEnglish
+                    ? reason["Locked while ".Length..].TrimEnd('.').Replace(" is enabled", "", StringComparison.Ordinal)
+                    : LocalizeLockReason(reason, includePrefix: true, conditionOnly: true));
             }
-            note.Text = conditions.Count == 0 ? "" : "Some are disabled due to " + string.Join("; ", conditions) + ".";
+            note.Text = conditions.Count == 0 ? "" : ManagerLocalization.Translate("Some are disabled due to {0}.", string.Join("; ", conditions));
             note.Visible = conditions.Count > 0;
         }
         var hasNote = !string.IsNullOrWhiteSpace(note.Text);
@@ -16384,15 +16972,30 @@ internal sealed partial class MainForm : Form
             binding.Header.SetFlowBreak(binding.Header.Controls[index], index == binding.Header.Controls.Count - 2);
         }
     }
-    private static string GetTableRowDisplayName(ConfigEntry entry)
+    private static string GetTableRowDisplayName(ConfigEntry entry) => GetTableRowDisplayName(entry, out _);
+
+    private static string GetTableRowDisplayName(ConfigEntry entry, out string sourceName)
     {
         if (entry.ParentGuiRowLabel?.Equals("comment", StringComparison.OrdinalIgnoreCase) == true &&
             !string.IsNullOrWhiteSpace(entry.InlineComment))
         {
-            return StripRowMetadataFromComment(entry.InlineComment);
+            sourceName = StripRowMetadataFromComment(entry.InlineComment);
+            return ManagerLocalization.Translate(sourceName);
         }
 
-        return entry.Key;
+        sourceName = entry.Key;
+        if (entry.ParentKey == "RewardContribution")
+            return ManagerLocalization.Translate(sourceName);
+
+        if (entry.ParentKey is "AWACSRadioFrequencies" or "TankerRadioSettings")
+        {
+            var separator = sourceName.IndexOf(' ');
+            if (separator > 0 && sourceName[..separator] is "Red" or "Blue")
+                return ManagerLocalization.Lookup("Ui.Radio.CoalitionCallsign",
+                    ManagerLocalization.Translate(sourceName[..separator]), sourceName[(separator + 1)..]);
+        }
+
+        return sourceName;
     }
 
     private static string StripRowMetadataFromComment(string inlineComment)
@@ -16405,7 +17008,7 @@ internal sealed partial class MainForm : Form
     {
         var tooltip = entry.ParentGuiRowLabel?.Equals("comment", StringComparison.OrdinalIgnoreCase) == true
             ? entry.Key
-            : entry.InlineComment;
+            : ManagerLocalization.Translate(entry.InlineComment);
         foreach (DataGridViewCell cell in row.Cells)
         {
             cell.ToolTipText = tooltip;
@@ -16548,16 +17151,16 @@ internal sealed partial class MainForm : Form
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 82));
 
-        panel.Controls.Add(MakeLabel("Search"), 0, 0);
+        panel.Controls.Add(BindShellText(MakeLabel(""), "Search"), 0, 0);
         _rawSearchBox.Dock = DockStyle.Fill;
-        _rawSearchBox.PlaceholderText = "Search key, value, section, or comment";
+        _shellLanguage.Bind(text => _rawSearchBox.PlaceholderText = text, "Search key, value, section, or comment");
         if (!_rawSearchBound)
         {
             _rawSearchBox.TextChanged += (_, _) => RefreshGrid();
             _rawSearchBound = true;
         }
         panel.Controls.Add(_rawSearchBox, 1, 0);
-        panel.Controls.Add(MakeButton("Clear", () => _rawSearchBox.Clear()), 2, 0);
+        panel.Controls.Add(BindShellText(MakeButton("", () => _rawSearchBox.Clear()), "Clear"), 2, 0);
         return panel;
     }
 
@@ -16574,13 +17177,13 @@ internal sealed partial class MainForm : Form
 
         panel.Controls.Add(new Label
         {
-            Text = "Admin Designer",
+            Text = ManagerLocalization.Translate("Admin Designer"),
             Dock = DockStyle.Top,
             AutoSize = true,
             Font = new Font(Font, FontStyle.Bold),
             Padding = new Padding(0, 0, 0, 8)
         });
-        panel.Controls.Add(MakeValueHint("Edit how the normal GUI presents each config option. Save Designer writes Foothold Config.gui.json. Export User EXE builds a single-file manager with these designer choices embedded."));
+        panel.Controls.Add(MakeValueHint(ManagerLocalization.Translate("Edit how the normal GUI presents each config option. Save Designer writes Foothold Config.gui.json. Export User EXE builds a single-file manager with these designer choices embedded.")));
         panel.Controls.Add(BuildLayoutDesigner());
 
         var designerCategoryBox = new WheelSafeComboBox
@@ -16601,7 +17204,7 @@ internal sealed partial class MainForm : Form
 
         var showTableRowsBox = new CheckBox
         {
-            Text = "Show table rows",
+            Text = ManagerLocalization.Translate("Show table rows"),
             Dock = DockStyle.Top,
             AutoSize = true,
             Padding = new Padding(0, 6, 0, 0)
@@ -16620,9 +17223,9 @@ internal sealed partial class MainForm : Form
         advancedBox.Items.Add("Advanced");
 
         var tableHeightModeBox = new WheelSafeComboBox { Dock = DockStyle.Top, DropDownStyle = ComboBoxStyle.DropDownList };
-        tableHeightModeBox.Items.Add("Use default");
-        tableHeightModeBox.Items.Add("Capped");
-        tableHeightModeBox.Items.Add("Auto");
+        tableHeightModeBox.Items.Add(ManagerLocalization.Lookup("Ui.Designer.TableHeightDefault"));
+        tableHeightModeBox.Items.Add(ManagerLocalization.Lookup("Ui.Designer.TableHeightCapped"));
+        tableHeightModeBox.Items.Add(ManagerLocalization.Lookup("Ui.Designer.TableHeightAuto"));
 
         var tableMaxVisibleRowsBox = new WheelSafeNumericUpDown
         {
@@ -16639,7 +17242,7 @@ internal sealed partial class MainForm : Form
             ? _document!.Metadata.FooterVersion : ManagerBuildInfo.VersionText;
         var advancedToggleVisibleBox = new CheckBox
         {
-            Text = "Show Advanced checkbox in normal GUI",
+            Text = ManagerLocalization.Translate("Show Advanced checkbox in normal GUI"),
             Dock = DockStyle.Top,
             AutoSize = true,
             Checked = _document?.Metadata.AdvancedToggleVisible ?? true,
@@ -16647,7 +17250,7 @@ internal sealed partial class MainForm : Form
         };
         var rawValuesVisibleBox = new CheckBox
         {
-            Text = "Show Raw Values category when Advanced is enabled",
+            Text = ManagerLocalization.Translate("Show Raw Values category when Advanced is enabled"),
             Dock = DockStyle.Top,
             AutoSize = true,
             Checked = _document?.Metadata.RawValuesVisible ?? true,
@@ -16671,19 +17274,19 @@ internal sealed partial class MainForm : Form
         };
         _designerSaveAction = saveAction;
 
-        var saveButton = MakeDesignerButton("Save Designer", saveAction, 120);
+        var saveButton = MakeDesignerButton(ManagerLocalization.Translate("Save Designer"), saveAction, 120);
         buttons.Controls.Add(saveButton);
 
-        var previewButton = MakeDesignerButton("Preview In GUI", () =>
+        var previewButton = MakeDesignerButton(ManagerLocalization.Translate("Preview In GUI"), () =>
             SaveDesignerMetadata(itemSelector.SelectedItem as DesignerItem, labelBox, controlTypeBox, advancedBox, tableHeightModeBox, tableMaxVisibleRowsBox, choicesBox, advancedToggleVisibleBox, rawValuesVisibleBox, footerVersionBox, previewAfterSave: true), 120);
         buttons.Controls.Add(previewButton);
 
-        var exportButton = MakeDesignerButton("Export User EXE", () =>
+        var exportButton = MakeDesignerButton(ManagerLocalization.Translate("Export User EXE"), () =>
             ExportConfiguredExe(itemSelector.SelectedItem as DesignerItem, labelBox, controlTypeBox, advancedBox, tableHeightModeBox, tableMaxVisibleRowsBox, choicesBox, advancedToggleVisibleBox, rawValuesVisibleBox, footerVersionBox, "user"), 130);
         buttons.Controls.Add(exportButton);
 
 #if !FOOTHOLD_USER_BUILD
-        var signedReleaseButton = MakeDesignerButton("Build signed release…", () =>
+        var signedReleaseButton = MakeDesignerButton(ManagerLocalization.Translate("Build signed release…"), () =>
         {
             if (SaveDesignerMetadata(itemSelector.SelectedItem as DesignerItem, labelBox, controlTypeBox, advancedBox, tableHeightModeBox, tableMaxVisibleRowsBox, choicesBox, advancedToggleVisibleBox, rawValuesVisibleBox, footerVersionBox, previewAfterSave: false))
                 OpenSignedReleaseDialog();
@@ -16692,11 +17295,11 @@ internal sealed partial class MainForm : Form
         buttons.Controls.Add(signedReleaseButton);
 #endif
 
-        var exportAdminButton = MakeDesignerButton("Export Admin EXE", () =>
+        var exportAdminButton = MakeDesignerButton(ManagerLocalization.Translate("Export Admin EXE"), () =>
             ExportConfiguredExe(itemSelector.SelectedItem as DesignerItem, labelBox, controlTypeBox, advancedBox, tableHeightModeBox, tableMaxVisibleRowsBox, choicesBox, advancedToggleVisibleBox, rawValuesVisibleBox, footerVersionBox, "admin"), 135);
         buttons.Controls.Add(exportAdminButton);
 
-        var clearButton = MakeDesignerButton("Clear Override", () =>
+        var clearButton = MakeDesignerButton(ManagerLocalization.Translate("Clear Override"), () =>
         {
             if (itemSelector.SelectedItem is DesignerItem item &&
                 ClearDesignerMetadata(item.Key))
@@ -16793,7 +17396,7 @@ internal sealed partial class MainForm : Form
             Height = Math.Max(440, Zoomed(410)),
             Padding = new Point(8, 4)
         };
-        var tab = new TabPage("Layout");
+        var tab = new TabPage(ManagerLocalization.Lookup("Ui.Common.Layout"));
         tabs.TabPages.Add(tab);
         tabs.TabPages.Add(BuildCategoryOrderTab());
 
@@ -16812,7 +17415,7 @@ internal sealed partial class MainForm : Form
         panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         tab.Controls.Add(panel);
 
-        panel.Controls.Add(MakeLabel("Category"), 0, 0);
+        panel.Controls.Add(MakeLabel(ManagerLocalization.Translate("Category")), 0, 0);
         var categoryBox = new WheelSafeComboBox
         {
             Dock = DockStyle.Fill,
@@ -16830,9 +17433,9 @@ internal sealed partial class MainForm : Form
             IntegralHeight = false,
             SelectionMode = SelectionMode.MultiExtended
         };
-        SetToolbarHelp(itemList, "Ctrl-click selects multiple items. Shift-click selects a range.");
+        SetToolbarHelp(itemList, ManagerLocalization.Translate("Ctrl-click selects multiple items. Shift-click selects a range."));
         panel.Controls.Add(itemList, 0, 2);
-        panel.Controls.Add(MakeButton("New Category", () => AddDesignerCategory(categoryBox, itemList)), 1, 1);
+        panel.Controls.Add(MakeButton(ManagerLocalization.Translate("New Category"), () => AddDesignerCategory(categoryBox, itemList)), 1, 1);
 
         var moveButtons = new TableLayoutPanel
         {
@@ -16846,13 +17449,13 @@ internal sealed partial class MainForm : Form
         }
         panel.Controls.Add(moveButtons, 1, 2);
 
-        moveButtons.Controls.Add(MakeButton("Top", () => MoveLayoutItem(itemList, int.MinValue)), 0, 0);
-        moveButtons.Controls.Add(MakeButton("Up", () => MoveLayoutItem(itemList, -1)), 0, 1);
-        moveButtons.Controls.Add(MakeButton("Down", () => MoveLayoutItem(itemList, 1)), 0, 2);
-        moveButtons.Controls.Add(MakeButton("Bottom", () => MoveLayoutItem(itemList, int.MaxValue)), 0, 3);
-        moveButtons.Controls.Add(MakeButton("Add", () => AddLayoutItem(categoryBox.Text, itemList)), 0, 4);
-        moveButtons.Controls.Add(MakeButton("Move to...", () => MoveLayoutItemToCategory(categoryBox.Text, itemList)), 0, 5);
-        moveButtons.Controls.Add(MakeButton("Remove", () => RemoveLayoutItem(itemList)), 0, 6);
+        moveButtons.Controls.Add(MakeButton(ManagerLocalization.Translate("Top"), () => MoveLayoutItem(itemList, int.MinValue)), 0, 0);
+        moveButtons.Controls.Add(MakeButton(ManagerLocalization.Translate("Up"), () => MoveLayoutItem(itemList, -1)), 0, 1);
+        moveButtons.Controls.Add(MakeButton(ManagerLocalization.Translate("Down"), () => MoveLayoutItem(itemList, 1)), 0, 2);
+        moveButtons.Controls.Add(MakeButton(ManagerLocalization.Translate("Bottom"), () => MoveLayoutItem(itemList, int.MaxValue)), 0, 3);
+        moveButtons.Controls.Add(MakeButton(ManagerLocalization.Translate("Add"), () => AddLayoutItem(categoryBox.Text, itemList)), 0, 4);
+        moveButtons.Controls.Add(MakeButton(ManagerLocalization.Translate("Move to..."), () => MoveLayoutItemToCategory(categoryBox.Text, itemList)), 0, 5);
+        moveButtons.Controls.Add(MakeButton(ManagerLocalization.Translate("Remove"), () => RemoveLayoutItem(itemList)), 0, 6);
         foreach (var button in moveButtons.Controls.OfType<Button>()) button.AutoSize = true;
         foreach (var button in panel.Controls.OfType<Button>()) button.AutoSize = true;
 
@@ -16863,8 +17466,8 @@ internal sealed partial class MainForm : Form
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink
         };
-        var saveButton = MakeDesignerButton("Save Layout", () => SaveDesignerLayout(categoryBox.Text, itemList), 120);
-        var previewButton = MakeDesignerButton("Preview Layout", () =>
+        var saveButton = MakeDesignerButton(ManagerLocalization.Translate("Save Layout"), () => SaveDesignerLayout(categoryBox.Text, itemList), 120);
+        var previewButton = MakeDesignerButton(ManagerLocalization.Translate("Preview Layout"), () =>
         {
             if (SaveDesignerLayout(categoryBox.Text, itemList))
             {
@@ -16915,7 +17518,7 @@ internal sealed partial class MainForm : Form
 
     private TabPage BuildCategoryOrderTab()
     {
-        var tab = new TabPage("Category Order");
+        var tab = new TabPage(ManagerLocalization.Lookup("Ui.Designer.CategoryOrder"));
         var panel = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
@@ -16930,7 +17533,7 @@ internal sealed partial class MainForm : Form
         panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         tab.Controls.Add(panel);
 
-        panel.Controls.Add(MakeLabel("Left-side category order"), 0, 0);
+        panel.Controls.Add(MakeLabel(ManagerLocalization.Translate("Left-side category order")), 0, 0);
         var categoryList = new ListBox
         {
             Dock = DockStyle.Fill,
@@ -16956,14 +17559,14 @@ internal sealed partial class MainForm : Form
         {
             buttons.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         }
-        buttons.Controls.Add(MakeButton("Top", () => MoveLayoutItem(categoryList, int.MinValue)), 0, 0);
-        buttons.Controls.Add(MakeButton("Up", () => MoveLayoutItem(categoryList, -1)), 0, 1);
-        buttons.Controls.Add(MakeButton("Down", () => MoveLayoutItem(categoryList, 1)), 0, 2);
-        buttons.Controls.Add(MakeButton("Bottom", () => MoveLayoutItem(categoryList, int.MaxValue)), 0, 3);
-        buttons.Controls.Add(MakeButton("Hide", () => SetSelectedCategoryHidden(categoryList, hidden: true)), 0, 4);
-        buttons.Controls.Add(MakeButton("Show", () => SetSelectedCategoryHidden(categoryList, hidden: false)), 0, 5);
-        buttons.Controls.Add(MakeButton("Rename", () => RenameSelectedCategory(categoryList)), 0, 6);
-        buttons.Controls.Add(MakeButton("Delete", () => DeleteSelectedCategory(categoryList)), 0, 7);
+        buttons.Controls.Add(MakeButton(ManagerLocalization.Translate("Top"), () => MoveLayoutItem(categoryList, int.MinValue)), 0, 0);
+        buttons.Controls.Add(MakeButton(ManagerLocalization.Translate("Up"), () => MoveLayoutItem(categoryList, -1)), 0, 1);
+        buttons.Controls.Add(MakeButton(ManagerLocalization.Translate("Down"), () => MoveLayoutItem(categoryList, 1)), 0, 2);
+        buttons.Controls.Add(MakeButton(ManagerLocalization.Translate("Bottom"), () => MoveLayoutItem(categoryList, int.MaxValue)), 0, 3);
+        buttons.Controls.Add(MakeButton(ManagerLocalization.Translate("Hide"), () => SetSelectedCategoryHidden(categoryList, hidden: true)), 0, 4);
+        buttons.Controls.Add(MakeButton(ManagerLocalization.Translate("Show"), () => SetSelectedCategoryHidden(categoryList, hidden: false)), 0, 5);
+        buttons.Controls.Add(MakeButton(ManagerLocalization.Translate("Rename"), () => RenameSelectedCategory(categoryList)), 0, 6);
+        buttons.Controls.Add(MakeButton(ManagerLocalization.Translate("Delete"), () => DeleteSelectedCategory(categoryList)), 0, 7);
         foreach (var button in buttons.Controls.OfType<Button>()) button.AutoSize = true;
         panel.Controls.Add(buttons, 1, 1);
 
@@ -16974,8 +17577,8 @@ internal sealed partial class MainForm : Form
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink
         };
-        bottomButtons.Controls.Add(MakeDesignerButton("Save Categories", () => SaveCategoryOrder(categoryList, previewAfterSave: false), 130));
-        bottomButtons.Controls.Add(MakeDesignerButton("Preview Categories", () => SaveCategoryOrder(categoryList, previewAfterSave: true), 140));
+        bottomButtons.Controls.Add(MakeDesignerButton(ManagerLocalization.Translate("Save Categories"), () => SaveCategoryOrder(categoryList, previewAfterSave: false), 130));
+        bottomButtons.Controls.Add(MakeDesignerButton(ManagerLocalization.Translate("Preview Categories"), () => SaveCategoryOrder(categoryList, previewAfterSave: true), 140));
         panel.SetColumnSpan(bottomButtons, 2);
         panel.Controls.Add(bottomButtons, 0, 2);
         return tab;
@@ -17003,7 +17606,7 @@ internal sealed partial class MainForm : Form
 
         if (HasChanges())
         {
-            MessageBox.Show(this, "Save or reload pending config value changes before editing designer layout.", "Admin Designer", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, ManagerLocalization.Translate("Save or reload pending config value changes before editing designer layout."), ManagerLocalization.Translate("Admin Designer"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             return false;
         }
 
@@ -17019,7 +17622,7 @@ internal sealed partial class MainForm : Form
         {
             ReloadCategoriesPreservingSelection();
         }
-        SetStatus("Category order saved: " + _document.Metadata.Path);
+        SetStatus(ManagerLocalization.Translate("Category order saved: {0}", _document.Metadata.Path));
         return true;
     }
 
@@ -17032,13 +17635,13 @@ internal sealed partial class MainForm : Form
 
         if (HasChanges())
         {
-            MessageBox.Show(this, "Save or reload pending config value changes before editing designer layout.", "Admin Designer", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, ManagerLocalization.Translate("Save or reload pending config value changes before editing designer layout."), ManagerLocalization.Translate("Admin Designer"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
 
         if (IsReservedCategory(item.Name))
         {
-            MessageBox.Show(this, "This category cannot be renamed.", "Rename Category", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, ManagerLocalization.Translate("This category cannot be renamed."), ManagerLocalization.Translate("Rename Category"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
 
@@ -17057,7 +17660,7 @@ internal sealed partial class MainForm : Form
                     .Any(name => name.Equals(newName, StringComparison.OrdinalIgnoreCase) ||
                                  GetCategoryDisplayName(name).Equals(newName, StringComparison.OrdinalIgnoreCase)))
             {
-                MessageBox.Show(this, "That category label already exists or is reserved.", "Rename Category", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(this, ManagerLocalization.Translate("That category label already exists or is reserved."), ManagerLocalization.Translate("Rename Category"), MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
 
@@ -17075,7 +17678,7 @@ internal sealed partial class MainForm : Form
             categoryList.Items[fixedIndex] = new CategoryOrderItem(item.Name, item.Hidden, GetCategoryDisplayName(item.Name));
             categoryList.SelectedIndex = fixedIndex;
             ReloadCategoriesPreservingSelection();
-            SetStatus("Category label saved: " + item.Name + " -> " + newName);
+            SetStatus(ManagerLocalization.Translate("Category label saved: {0} -> {1}", item.Name, newName));
             return;
         }
 
@@ -17085,7 +17688,7 @@ internal sealed partial class MainForm : Form
                 .Where(name => !name.Equals(item.Name, StringComparison.OrdinalIgnoreCase))
                 .Any(name => GetCategoryDisplayName(name).Equals(newName, StringComparison.OrdinalIgnoreCase)))
         {
-            MessageBox.Show(this, "That category name already exists or is reserved.", "Rename Category", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, ManagerLocalization.Translate("That category name already exists or is reserved."), ManagerLocalization.Translate("Rename Category"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
 
@@ -17111,7 +17714,7 @@ internal sealed partial class MainForm : Form
         categoryList.Items[index] = new CategoryOrderItem(newName, item.Hidden, GetCategoryDisplayName(newName));
         categoryList.SelectedIndex = index;
         ReloadCategoriesPreservingSelection();
-        SetStatus("Category renamed: " + item.Name + " -> " + newName);
+        SetStatus(ManagerLocalization.Translate("Category renamed: {0} -> {1}", item.Name, newName));
     }
 
     private void DeleteSelectedCategory(ListBox categoryList)
@@ -17123,19 +17726,20 @@ internal sealed partial class MainForm : Form
 
         if (HasChanges())
         {
-            MessageBox.Show(this, "Save or reload pending config value changes before editing designer layout.", "Admin Designer", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, ManagerLocalization.Translate("Save or reload pending config value changes before editing designer layout."), ManagerLocalization.Translate("Admin Designer"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
 
         if (IsReservedCategory(item.Name))
         {
-            MessageBox.Show(this, "This category cannot be deleted.", "Delete Category", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, ManagerLocalization.Translate("This category cannot be deleted."), ManagerLocalization.Translate("Delete Category"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
 
         if (IsFixedCategory(item.Name))
         {
-            if (MessageBox.Show(this, "Delete built-in category \"" + GetCategoryDisplayName(item.Name) + "\" from the normal GUI? This hides it and clears its designer layout/label, but it can be shown again later.", "Delete Category", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+            if (MessageBox.Show(this, ManagerLocalization.Translate("Delete built-in category \"{0}\" from the normal GUI? This hides it and clears its designer layout/label, but it can be shown again later.",
+                    GetLocalizedCategoryDisplayName(item.Name)), ManagerLocalization.Translate("Delete Category"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
             {
                 return;
             }
@@ -17150,11 +17754,12 @@ internal sealed partial class MainForm : Form
             categoryList.Items[fixedIndex] = new CategoryOrderItem(item.Name, hidden: true, GetCategoryDisplayName(item.Name));
             categoryList.SelectedIndex = fixedIndex;
             ReloadCategoriesPreservingSelection();
-            SetStatus("Category hidden/deleted from normal GUI: " + item.Name);
+            SetStatus(ManagerLocalization.Translate("Category hidden/deleted from normal GUI: {0}", item.Name));
             return;
         }
 
-        if (MessageBox.Show(this, "Delete category \"" + item.Name + "\" from the designer layout?", "Delete Category", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+        if (MessageBox.Show(this, ManagerLocalization.Translate("Delete category \"{0}\" from the designer layout?", item.Name),
+                ManagerLocalization.Translate("Delete Category"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
         {
             return;
         }
@@ -17181,7 +17786,7 @@ internal sealed partial class MainForm : Form
         }
 
         ReloadCategoriesPreservingSelection();
-        SetStatus("Category deleted: " + item.Name);
+        SetStatus(ManagerLocalization.Translate("Category deleted: {0}", item.Name));
     }
 
     private static void ReplaceCategoryName(List<string> names, string oldName, string newName)
@@ -17209,7 +17814,7 @@ internal sealed partial class MainForm : Form
 
         if (HasChanges())
         {
-            MessageBox.Show(this, "Save or reload pending config value changes before editing designer layout.", "Admin Designer", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, ManagerLocalization.Translate("Save or reload pending config value changes before editing designer layout."), ManagerLocalization.Translate("Admin Designer"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
 
@@ -17221,7 +17826,7 @@ internal sealed partial class MainForm : Form
 
         if (IsReservedCategory(name))
         {
-            MessageBox.Show(this, "That category name is reserved.", "New Category", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, ManagerLocalization.Translate("That category name is reserved."), ManagerLocalization.Translate("New Category"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
 
@@ -17287,7 +17892,7 @@ internal sealed partial class MainForm : Form
             .ToList();
         if (candidates.Count == 0)
         {
-            MessageBox.Show(this, "No more items are available to add to this category.", "Layout", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, ManagerLocalization.Translate("No more items are available to add to this category."), ManagerLocalization.Translate("Layout"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
 
@@ -17334,7 +17939,7 @@ internal sealed partial class MainForm : Form
 
         if (HasChanges())
         {
-            MessageBox.Show(this, "Save or reload pending config value changes before editing designer layout.", "Admin Designer", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, ManagerLocalization.Translate("Save or reload pending config value changes before editing designer layout."), ManagerLocalization.Translate("Admin Designer"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
 
@@ -17387,7 +17992,8 @@ internal sealed partial class MainForm : Form
             itemList.EndUpdate();
         }
 
-        SetStatus("Moved " + selectedItems.Count.ToString(CultureInfo.InvariantCulture) + " item(s) to " + targetCategoryName + ". Preview or export to use the updated design.");
+        SetStatus(ManagerLocalization.Translate("Moved {0} item(s) to {1}. Preview or export to use the updated design.",
+            selectedItems.Count.ToString(CultureInfo.InvariantCulture), targetCategoryName));
     }
 
     private static DesignerItem CopyDesignerItemToCategory(DesignerItem item, string categoryName)
@@ -17399,7 +18005,7 @@ internal sealed partial class MainForm : Form
     {
         if (categoryNames.Count == 0)
         {
-            MessageBox.Show(this, "No target categories are available.", title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, ManagerLocalization.Translate("No target categories are available."), title, MessageBoxButtons.OK, MessageBoxIcon.Information);
             return null;
         }
 
@@ -17436,13 +18042,13 @@ internal sealed partial class MainForm : Form
 
         var okButton = new Button
         {
-            Text = "Move",
+            Text = ManagerLocalization.Translate("Move"),
             DialogResult = DialogResult.OK,
             Location = new Point(Zoomed(246), Zoomed(78))
         };
         var cancelButton = new Button
         {
-            Text = "Cancel",
+            Text = ManagerLocalization.Translate("Cancel"),
             DialogResult = DialogResult.Cancel,
             Location = new Point(Zoomed(332), Zoomed(78))
         };
@@ -17493,7 +18099,7 @@ internal sealed partial class MainForm : Form
     {
         using var dialog = new Form
         {
-            Text = "Add Layout Item",
+            Text = ManagerLocalization.Translate("Add Layout Item"),
             StartPosition = FormStartPosition.CenterParent,
             FormBorderStyle = FormBorderStyle.FixedDialog,
             MinimizeBox = false,
@@ -17504,7 +18110,7 @@ internal sealed partial class MainForm : Form
 
         var label = new Label
         {
-            Text = "Select an item to add to this category.",
+            Text = ManagerLocalization.Translate("Select an item to add to this category."),
             Dock = DockStyle.Top,
             Height = Zoomed(34),
             TextAlign = ContentAlignment.MiddleLeft,
@@ -17534,12 +18140,12 @@ internal sealed partial class MainForm : Form
         };
         var addButton = new Button
         {
-            Text = "Add",
+            Text = ManagerLocalization.Translate("Add"),
             DialogResult = DialogResult.OK
         };
         var cancelButton = new Button
         {
-            Text = "Cancel",
+            Text = ManagerLocalization.Translate("Cancel"),
             DialogResult = DialogResult.Cancel
         };
         SizeDialogButton(addButton);
@@ -17563,14 +18169,14 @@ internal sealed partial class MainForm : Form
 
         if (HasChanges())
         {
-            MessageBox.Show(this, "Save or reload pending config value changes before editing designer layout.", "Admin Designer", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, ManagerLocalization.Translate("Save or reload pending config value changes before editing designer layout."), ManagerLocalization.Translate("Admin Designer"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             return false;
         }
 
         SaveCategoryLayoutItems(categoryName, itemList.Items.OfType<DesignerItem>());
         _document.Metadata.Save();
         _designerSelectedCategory = categoryName;
-        SetStatus("Designer layout saved: " + _document.Metadata.Path);
+        SetStatus(ManagerLocalization.Translate("Designer layout saved: {0}", _document.Metadata.Path));
         return true;
     }
 
@@ -17594,7 +18200,7 @@ internal sealed partial class MainForm : Form
     {
         return new Label
         {
-            Text = text,
+            Text = ManagerLocalization.Translate(text),
             Dock = DockStyle.Top,
             AutoSize = true,
             Padding = new Padding(0, 10, 0, 3)
@@ -17629,9 +18235,16 @@ internal sealed partial class MainForm : Form
         return button;
     }
 
-    private Button MakeHelpButton(string title, string helpText, string? metadataKey = null)
+    private Button MakeHelpButton(string title, string helpText, string? metadataKey = null, string? displayHelpOverride = null)
     {
-        var fullHelp = title + Environment.NewLine + Environment.NewLine + helpText;
+        string DisplayHelp()
+        {
+            var displayTitle = metadataKey is null ? ManagerLocalization.Translate(title) : _localization.ConfigText(metadataKey, "Label", title);
+            var displayHelp = displayHelpOverride ?? (metadataKey is null ? ManagerLocalization.Translate(helpText)
+                : _localization.ConfigText(metadataKey, "Help", helpText));
+            return displayTitle + Environment.NewLine + Environment.NewLine + displayHelp;
+        }
+
         var glyph = TextRenderer.MeasureText("?", Font);
         var buttonSize = Math.Max(Zoomed(24), Math.Max(glyph.Width, glyph.Height) + Zoomed(8));
         var button = new PreviewButton
@@ -17648,8 +18261,8 @@ internal sealed partial class MainForm : Form
             ForeColor = PrimaryTextColor
         };
         button.FlatAppearance.BorderColor = BorderColor;
-        _toolTip.SetToolTip(button, fullHelp);
-        button.MouseEnter += (_, _) => _toolTip.ShowFor(button, fullHelp);
+        _toolTip.SetToolTip(button, DisplayHelp());
+        button.MouseEnter += (_, _) => _toolTip.ShowFor(button, DisplayHelp());
         button.MouseLeave += (_, _) => _toolTip.HideFor(button);
         if (!string.IsNullOrWhiteSpace(metadataKey) && _adminUnlocked && !AppMode.IsExportedUserBuild)
         {
@@ -17716,6 +18329,8 @@ internal sealed partial class MainForm : Form
             }
         }
 
+        if (!names.Contains(WarehouseWeaponCategory, StringComparer.OrdinalIgnoreCase) && HasConfigCategory(WarehouseWeaponCategory))
+            names.Add(WarehouseWeaponCategory);
         return names;
     }
 
@@ -17726,8 +18341,8 @@ internal sealed partial class MainForm : Form
             return false;
         }
 
-        return _document.Entries.Any(entry => entry.EffectiveCategory.Equals(categoryName, StringComparison.OrdinalIgnoreCase)) ||
-               _document.StringListTables.Any(table => table.Section.Equals(categoryName, StringComparison.OrdinalIgnoreCase)) ||
+        return _document.Entries.Any(entry => GetConfigDisplayCategory(entry.DisplayKey, entry.EffectiveCategory).Equals(categoryName, StringComparison.OrdinalIgnoreCase)) ||
+               _document.StringListTables.Any(table => GetConfigDisplayCategory(table.Key, table.Section).Equals(categoryName, StringComparison.OrdinalIgnoreCase)) ||
                _document.StageTables.Any(table => table.Section.Equals(categoryName, StringComparison.OrdinalIgnoreCase));
     }
 
@@ -18048,7 +18663,7 @@ internal sealed partial class MainForm : Form
             ? GetSavedLayoutRenderedKeys()
             : new HashSet<string>(StringComparer.Ordinal);
         var sourceEntries = _document.Entries
-            .Where(entry => entry.EffectiveCategory.Equals(categoryName, StringComparison.OrdinalIgnoreCase))
+            .Where(entry => GetConfigDisplayCategory(entry.DisplayKey, entry.EffectiveCategory).Equals(categoryName, StringComparison.OrdinalIgnoreCase))
             .Where(entry => includeAdvanced ||
                             ShouldIncludeAdvancedEntries() ||
                             !entry.IsAdvanced ||
@@ -18097,7 +18712,7 @@ internal sealed partial class MainForm : Form
         }
 
         foreach (var table in _document.StringListTables
-                     .Where(table => table.Section.Equals(categoryName, StringComparison.OrdinalIgnoreCase))
+                     .Where(table => GetConfigDisplayCategory(table.Key, table.Section).Equals(categoryName, StringComparison.OrdinalIgnoreCase))
                      .Where(table => !rendered.Contains(table.Key))
                      .Where(table => !pinnedBySavedLayouts.Contains(table.Key)))
         {
@@ -18420,11 +19035,11 @@ internal sealed partial class MainForm : Form
             false => "Basic",
             _ => "Use inferred"
         };
-        tableHeightModeBox.Text = metadata?.TableHeightMode switch
+        tableHeightModeBox.SelectedIndex = metadata?.TableHeightMode switch
         {
-            "Auto" => "Auto",
-            "Capped" => "Capped",
-            _ => "Use default"
+            "Auto" => 2,
+            "Capped" => 1,
+            _ => 0
         };
         tableMaxVisibleRowsBox.Value = Math.Clamp(
             metadata?.TableMaxVisibleRows ?? 0,
@@ -18494,7 +19109,7 @@ internal sealed partial class MainForm : Form
 
         if (HasChanges())
         {
-            MessageBox.Show(this, "Save or reload pending config value changes before editing designer metadata.", "Admin Designer", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, ManagerLocalization.Translate("Save or reload pending config value changes before editing designer metadata."), ManagerLocalization.Translate("Admin Designer"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             return false;
         }
 
@@ -18514,10 +19129,10 @@ internal sealed partial class MainForm : Form
             ApplyAdvancedToggleVisibility();
             if (categoryListMayChange)
             {
-                ReloadCategoriesPreservingSelection();
+                ReloadCategoriesPreservingSelection(searchContentChanged: true);
             }
 
-            SetStatus("Designer metadata saved: " + _document.Metadata.Path);
+            SetStatus(ManagerLocalization.Translate("Designer metadata saved: {0}", _document.Metadata.Path));
             return true;
         }
 
@@ -18534,10 +19149,10 @@ internal sealed partial class MainForm : Form
             metadata.Category = null;
             metadata.ControlType = null;
             metadata.Advanced = null;
-            metadata.TableHeightMode = tableHeightModeBox.Text switch
+            metadata.TableHeightMode = tableHeightModeBox.SelectedIndex switch
             {
-                "Auto" => "Auto",
-                "Capped" => "Capped",
+                2 => "Auto",
+                1 => "Capped",
                 _ => null
             };
             metadata.TableMaxVisibleRows = tableMaxVisibleRowsBox.Value > 0
@@ -18566,7 +19181,7 @@ internal sealed partial class MainForm : Form
         ApplyAdvancedToggleVisibility();
         if (categoryListMayChange)
         {
-            ReloadCategoriesPreservingSelection();
+            ReloadCategoriesPreservingSelection(searchContentChanged: true);
         }
 
         _designerSelectedKey = item.Key;
@@ -18575,16 +19190,16 @@ internal sealed partial class MainForm : Form
         var targetCategory = item.Category;
         if (previewAfterSave)
         {
-            ReloadCategoriesPreservingSelection();
+            ReloadCategoriesPreservingSelection(searchContentChanged: true);
             SelectCategory(targetCategory);
         }
 
-        SetStatus("Designer metadata saved: " + _document.Metadata.Path);
+        SetStatus(ManagerLocalization.Translate("Designer metadata saved: {0}", _document.Metadata.Path));
         return true;
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "Save Designer failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(this, ex.Message, ManagerLocalization.Translate("Save Designer failed"), MessageBoxButtons.OK, MessageBoxIcon.Error);
             SetStatus("Designer metadata could not be saved.");
             return false;
         }
@@ -18615,16 +19230,17 @@ internal sealed partial class MainForm : Form
 
         if (!ManagerBuildInfo.TryParseReleaseVersion(footerVersionBox.Text, out var release))
         {
-            MessageBox.Show(this, "Enter a numeric Manager release version, such as 2.1.2, before exporting.", "Export version", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, ManagerLocalization.Translate("Enter a numeric Manager release version, such as 2.1.2, before exporting."), ManagerLocalization.Translate("Export version"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         var releaseText = release.ToString(release.Revision == 0 ? 3 : 4);
         using var dialog = new SaveFileDialog
         {
             Title = buildMode.Equals("admin", StringComparison.OrdinalIgnoreCase)
-                ? "Export admin Foothold Config Manager EXE"
-                : "Export user Foothold Config Manager EXE",
-            Filter = "EXE files (*.exe)|*.exe|All files (*.*)|*.*",
+                ? ManagerLocalization.Translate("Export admin Foothold Config Manager EXE")
+                : ManagerLocalization.Translate("Export user Foothold Config Manager EXE"),
+            Filter = ManagerLocalization.Translate("EXE files (*.exe)") + "|*.exe|" +
+                ManagerLocalization.Translate("All files (*.*)") + "|*.*",
             FileName = buildMode.Equals("admin", StringComparison.OrdinalIgnoreCase)
                 ? "Foothold Config Manager Admin " + releaseText + ".exe"
                 : "Foothold Config Manager " + releaseText + ".exe",
@@ -18640,24 +19256,27 @@ internal sealed partial class MainForm : Form
         try
         {
             UseWaitCursor = true;
-            SetStatus(buildMode.Equals("admin", StringComparison.OrdinalIgnoreCase)
+            var admin = buildMode.Equals("admin", StringComparison.OrdinalIgnoreCase);
+            SetStatus(admin
                 ? "Building smaller admin EXE..."
                 : "Building smaller user EXE...");
             Application.DoEvents();
 
             var exportedPath = UserExeExporter.Export(_document, dialog.FileName, buildMode);
-            SetStatus("Exported " + buildMode + " EXE: " + exportedPath);
+            var modeLabel = admin ? ManagerLocalization.Translate("admin") : ManagerLocalization.Translate("user");
+            SetStatus(ManagerLocalization.Translate("Exported {0} EXE: {1}", modeLabel, exportedPath));
             MessageBox.Show(
                 this,
-                "Exported " + buildMode + " EXE:" + Environment.NewLine + exportedPath + Environment.NewLine + Environment.NewLine +
-                "This smaller EXE requires the .NET 8 Windows Desktop Runtime on the user's PC/server.",
-                "Export complete",
+                ManagerLocalization.Translate("Exported {0} EXE:", modeLabel) + Environment.NewLine +
+                exportedPath + Environment.NewLine + Environment.NewLine +
+                ManagerLocalization.Translate("This smaller EXE requires the .NET 8 Windows Desktop Runtime on the user's PC/server."),
+                ManagerLocalization.Translate("Export complete"),
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Information);
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "Export failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(this, ex.Message, ManagerLocalization.Translate("Export failed"), MessageBoxButtons.OK, MessageBoxIcon.Error);
             SetStatus("Export failed.");
         }
         finally
@@ -18675,7 +19294,7 @@ internal sealed partial class MainForm : Form
 
         if (HasChanges())
         {
-            MessageBox.Show(this, "Save or reload pending config value changes before editing designer metadata.", "Admin Designer", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, ManagerLocalization.Translate("Save or reload pending config value changes before editing designer metadata."), ManagerLocalization.Translate("Admin Designer"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             return false;
         }
 
@@ -18758,7 +19377,7 @@ internal sealed partial class MainForm : Form
         var help = EntryDescription(entry);
         if (!string.IsNullOrWhiteSpace(help))
         {
-            _toolTip.SetToolTip(control, help);
+            _toolTip.SetToolTip(control, _localization.ConfigText(entry.DisplayKey, "Help", help));
         }
     }
 
@@ -18784,32 +19403,41 @@ internal sealed partial class MainForm : Form
 
         if (HasChanges())
         {
-            SetStatus("Changes are pending. Use Save to write the config.");
+            SetStatus(ManagerLocalization.Translate("Changes are pending. Use Save to write the config."));
             UpdateEditActionButtonStates();
             return;
         }
 
         UpdateEditActionButtonStates();
-        SetStatus(_undoStack.Count > 0 ? "No pending changes. Undo is still available." : "No pending changes.");
+        SetStatus(_undoStack.Count > 0
+            ? ManagerLocalization.Translate("No pending changes. Undo is still available.")
+            : ManagerLocalization.Translate("No pending changes."));
     }
 
-    private void SetUndoAction(string description, Action action)
+    private static Func<string> UndoDescription(string key, params object?[] arguments) =>
+        () => ManagerLocalization.Lookup(key, arguments);
+
+    private Func<string> ConfigUndoDescription(string key, string configKey, string sourceLabel) =>
+        () => ManagerLocalization.Lookup(key, _localization.ConfigText(configKey, "Label", sourceLabel));
+
+    private void SetUndoAction(Func<string> describe, Action action)
     {
-        SetUndoAction(description, action, null);
+        SetUndoAction(describe, action, null);
     }
 
-    private void SetUndoAction(string description, Action action, Action? refreshAction, Func<string?>? preflight = null)
+    private void SetUndoAction(Func<string> describe, Action action, Action? refreshAction, Func<string?>? preflight = null)
     {
         if (_restoringUndo)
         {
             return;
         }
 
-        _undoStack.Push(new UndoStep(description, action, refreshAction, Preflight: preflight));
+        _undoStack.Push(new UndoStep(describe, action, refreshAction, Preflight: preflight));
         UpdateEditActionButtonStates();
     }
 
-    private void SetEntryValueUndoAction(ConfigEntry entry, string description, string oldValue, string newValue, Action? refreshAction)
+    private void SetEntryValueUndoAction(ConfigEntry entry, string oldValue, string newValue,
+        Action? refreshAction, bool refreshSearch = false)
     {
         if (_restoringUndo)
         {
@@ -18845,12 +19473,12 @@ internal sealed partial class MainForm : Form
         {
             using var optionsTransition = BeginOptionsTransition(entry.DisplayName);
             refreshAction?.Invoke();
-            RefreshVisibleWhenTargets(entry);
+            if (!RefreshVisibleWhenTargets(entry) && refreshSearch) RefreshConfigSearchResultsIfOpen();
             RefreshDependentEditors(entry);
             RefreshSideMultiplierPreviewLabels();
         };
         _undoStack.Push(new UndoStep(
-            description,
+            ConfigUndoDescription("Ui.Common.Edit0", entry.DisplayKey, entry.DisplayName),
             () => entry.ValueText = undoValue,
             undoRefreshAction,
             collapseKey,
@@ -18870,7 +19498,7 @@ internal sealed partial class MainForm : Form
     {
         if (_undoStack.Count == 0)
         {
-            SetStatus("No editor change to undo.");
+            SetStatus(ManagerLocalization.Lookup("Ui.Common.NoEditorChangeToUndo"));
             return;
         }
 
@@ -18886,15 +19514,13 @@ internal sealed partial class MainForm : Form
             // Broad cache invalidation belongs in RefreshCurrentView callers.
             step.RefreshAction?.Invoke();
             var hasChanges = HasChanges();
-            SetStatus(hasChanges
-                ? "Undid " + step.Description + ". Use Save to write the config."
-                : _undoStack.Count > 0
-                    ? "Undid " + step.Description + ". No pending changes. Undo is still available."
-                    : "Undid " + step.Description + ". No pending changes.");
+            var statusKey = hasChanges ? "Ui.Undo.PendingSave" :
+                _undoStack.Count > 0 ? "Ui.Undo.MoreAvailable" : "Ui.Undo.NoPendingChanges";
+            SetStatus(ManagerLocalization.Lookup(statusKey, step.Describe()));
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "Undo failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, ex.Message, ManagerLocalization.Translate("Undo failed"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
         finally
         {
@@ -18924,7 +19550,8 @@ internal sealed partial class MainForm : Form
         var selectedKey = _activeEntry?.DisplayKey;
         _grid.Rows.Clear();
 
-        var search = IsRawCategorySelected() ? _rawSearchBox.Text.Trim() : _searchBox.Text.Trim();
+        var rawCategory = IsRawCategorySelected();
+        var search = rawCategory ? _rawSearchBox.Text.Trim() : _searchBox.Text.Trim();
         var section = _sectionFilter.SelectedItem?.ToString();
         var entries = _document.Entries.Where(entry => _testingUnlocked || !entry.GuiTesting);
 
@@ -18938,7 +19565,7 @@ internal sealed partial class MainForm : Form
             entries = entries.Where(entry => entry.IsChanged);
         }
 
-        if (!IsRawCategorySelected() && !ShouldIncludeAdvancedEntries())
+        if (!rawCategory && !ShouldIncludeAdvancedEntries())
         {
             entries = entries.Where(entry => !entry.IsAdvanced);
         }
@@ -18948,8 +19575,11 @@ internal sealed partial class MainForm : Form
         {
             string? friendlyValue = null;
             string? description = null;
+            string? localizedDescription = null;
             string FriendlyValue() => friendlyValue ??= entry.FriendlyValueText;
             string Description() => description ??= EntryDescription(entry);
+            string DisplayDescription() => localizedDescription ??=
+                rawCategory ? GetRawEntryHelp(entry, Description()) : Description();
             if (hasSearch &&
                 !(entry.DisplayKey.Contains(search, StringComparison.OrdinalIgnoreCase) ||
                   entry.DisplayName.Contains(search, StringComparison.OrdinalIgnoreCase) ||
@@ -18957,12 +19587,17 @@ internal sealed partial class MainForm : Form
                   entry.EffectiveCategory.Contains(search, StringComparison.OrdinalIgnoreCase) ||
                   entry.ValueText.Contains(search, StringComparison.OrdinalIgnoreCase) ||
                   FriendlyValue().Contains(search, StringComparison.OrdinalIgnoreCase) ||
-                  Description().Contains(search, StringComparison.OrdinalIgnoreCase)))
+                  Description().Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                  DisplayDescription().Contains(search, StringComparison.OrdinalIgnoreCase)))
             {
                 continue;
             }
 
-            var rowIndex = _grid.Rows.Add(entry.EffectiveCategory, entry.DisplayName, FriendlyValue(), entry.TypeLabel, FirstLine(Description()));
+            var categoryCaption = rawCategory ? GetLocalizedCategoryDisplayName(entry.EffectiveCategory) : entry.EffectiveCategory;
+            var typeCaption = rawCategory ? ManagerLocalization.Translate(entry.TypeLabel) : entry.TypeLabel;
+            var entryCaption = rawCategory ? GetRawEntryCaption(entry) : entry.DisplayName;
+            var valueCaption = rawCategory ? ManagerLocalization.Translate(FriendlyValue()) : FriendlyValue();
+            var rowIndex = _grid.Rows.Add(categoryCaption, entryCaption, valueCaption, typeCaption, FirstLine(DisplayDescription()));
             var row = _grid.Rows[rowIndex];
             row.Tag = entry;
             if (entry.IsChanged)
@@ -18999,6 +19634,33 @@ internal sealed partial class MainForm : Form
         return entry.EffectiveDescription;
     }
 
+    private string GetRawEntryCaption(ConfigEntry entry)
+    {
+        var source = entry.DisplayName;
+        var display = _localization.ConfigText(entry.DisplayKey, "Label", source);
+        if (ManagerLocalization.IsEnglish || display != source || entry.ParentKey.Length == 0 ||
+            entry.LabelOverride is not null || entry.GuiLabel is not null)
+            return display;
+
+        var group = GetConfiguredGroupLabel(entry.ParentKey);
+        return _localization.ConfigText(entry.ParentKey, "Label", group) + ": " + GetTableRowDisplayName(entry);
+    }
+
+    private string GetRawEntryHelp(ConfigEntry entry, string source)
+    {
+        var display = _localization.ConfigText(entry.DisplayKey, "Help", source);
+        if (ManagerLocalization.IsEnglish || display != source || entry.ParentKey.Length == 0 ||
+            !string.IsNullOrWhiteSpace(entry.HelpOverride))
+            return display;
+
+        var parent = _localization.ConfigText(entry.ParentKey, "Help", entry.ParentDescription);
+        var row = _localization.ConfigText(entry.DisplayKey, "Help", GetConfigSearchEntryDescription(entry));
+        if (entry.ParentGuiRowLabel?.Equals("comment", StringComparison.OrdinalIgnoreCase) == true &&
+            row.Length > 0 && row == entry.InlineComment)
+            row = GetTableRowDisplayName(entry);
+        return parent.Length == 0 ? row : row.Length == 0 ? parent : parent + Environment.NewLine + row;
+    }
+
     private void SelectGridEntry()
     {
         if (_grid.SelectedRows.Count == 0)
@@ -19014,9 +19676,9 @@ internal sealed partial class MainForm : Form
 
         _activeEntry = entry;
         _loadingEntry = true;
-        _keyBox.Text = entry.DisplayName;
-        _sectionBox.Text = entry.Section;
-        _descriptionBox.Text = EntryDescription(entry);
+        _keyBox.Text = GetRawEntryCaption(entry);
+        _sectionBox.Text = GetLocalizedCategoryDisplayName(entry.Section);
+        _descriptionBox.Text = GetRawEntryHelp(entry, EntryDescription(entry));
         _valueBox.Text = entry.ValueText;
 
         HideValueEditors();
@@ -19054,10 +19716,11 @@ internal sealed partial class MainForm : Form
             _choiceBox.Items.Clear();
             foreach (var choice in entry.Choices)
             {
-                _choiceBox.Items.Add(choice.Display);
+                _choiceBox.Items.Add(_localization.ConfigText(entry.DisplayKey, "Choice", choice.Display));
             }
 
-            _choiceBox.Text = entry.ValueText;
+            SetScalarChoiceSelection(entry, _choiceBox, entry.ValueText);
+            if (_choiceBox.SelectedIndex < 0) _choiceBox.Text = entry.ValueText;
         }
 
         if (_boolBox.Visible)
@@ -19152,7 +19815,7 @@ internal sealed partial class MainForm : Form
             var field = entry.TupleFields[i];
             var value = i < values.Count ? values[i] : "";
             _tuplePanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
-            _tuplePanel.Controls.Add(MakeLabel(field.Name), 0, i);
+            _tuplePanel.Controls.Add(MakeLabel(ManagerLocalization.Translate(field.Name)), 0, i);
 
             var control = BuildTupleControl(field, value);
             _tuplePanel.Controls.Add(control, 1, i);
@@ -19173,17 +19836,18 @@ internal sealed partial class MainForm : Form
                 return checkBox;
 
             case ConfigTupleFieldKind.Choice:
-            var comboBox = new WheelSafeComboBox
+                var comboBox = new WheelSafeComboBox
                 {
                     Dock = DockStyle.Fill,
                     DropDownStyle = ComboBoxStyle.DropDownList
                 };
                 foreach (var choice in field.Choices)
                 {
-                    comboBox.Items.Add(choice.Display);
+                    comboBox.Items.Add(ManagerLocalization.Translate(choice.Display));
                 }
 
-                comboBox.Text = FindChoiceDisplay(field, value);
+                var display = FindChoiceDisplay(field, value);
+                comboBox.SelectedIndex = field.Choices.FindIndex(choice => StringComparer.OrdinalIgnoreCase.Equals(choice.Display, display));
                 return comboBox;
 
             case ConfigTupleFieldKind.Number:
@@ -19226,8 +19890,14 @@ internal sealed partial class MainForm : Form
             return;
         }
 
-        _valueBox.Text = _choiceBox.Text;
+        if (_activeEntry is { } entry) _valueBox.Text = GetRawScalarChoiceValue(entry);
     }
+
+    private string GetRawScalarChoiceValue(ConfigEntry entry) =>
+        (uint)_choiceBox.SelectedIndex < (uint)entry.Choices.Count &&
+        StringComparer.Ordinal.Equals(_choiceBox.Text, _choiceBox.SelectedItem as string)
+            ? entry.Choices[_choiceBox.SelectedIndex].Display
+            : _choiceBox.Text;
 
     private void ApplyBoolChange()
     {
@@ -19258,7 +19928,7 @@ internal sealed partial class MainForm : Form
         else
         {
             var newValue = _choiceBox.Visible
-                ? _choiceBox.Text
+                ? GetRawScalarChoiceValue(_activeEntry)
                 : _boolBox.Visible
                     ? (_boolBox.Checked ? "true" : "false")
                     : _valueBox.Text;
@@ -19269,7 +19939,7 @@ internal sealed partial class MainForm : Form
         if (error is not null)
         {
             _activeEntry.ValueText = oldValue;
-            MessageBox.Show(this, error, "Invalid value", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, error, ManagerLocalization.Translate("Invalid value"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
 
@@ -19277,7 +19947,7 @@ internal sealed partial class MainForm : Form
         {
             var entry = _activeEntry;
             SetUndoAction(
-                "edit " + entry.DisplayName,
+                ConfigUndoDescription("Ui.Common.Edit0", entry.DisplayKey, entry.DisplayName),
                 () => entry.ValueText = oldValue,
                 () =>
                 {
@@ -19312,6 +19982,7 @@ internal sealed partial class MainForm : Form
         return control switch
         {
             CheckBox checkBox => checkBox.Checked ? "true" : "false",
+            ComboBox comboBox when (uint)comboBox.SelectedIndex < (uint)field.Choices.Count => field.Choices[comboBox.SelectedIndex].Literal,
             ComboBox comboBox => FindChoiceLiteral(field, comboBox.Text),
             NumericUpDown numeric => numeric.Value.ToString(numeric.DecimalPlaces == 0 ? "0" : "0.##", CultureInfo.InvariantCulture),
             TextBox textBox => textBox.Text,
@@ -19339,7 +20010,7 @@ internal sealed partial class MainForm : Form
         _activeEntry.ValueText = _activeEntry.OriginalValueText;
         if (!StringComparer.Ordinal.Equals(entry.ValueText, oldValue))
         {
-            SetUndoAction("reset " + entry.DisplayName, () => entry.ValueText = oldValue, () => RefreshCurrentView());
+            SetUndoAction(ConfigUndoDescription("Ui.Undo.ResetSetting", entry.DisplayKey, entry.DisplayName), () => entry.ValueText = oldValue, () => RefreshCurrentView());
             RefreshLinkedStageEditors(entry);
         }
 
@@ -19372,9 +20043,9 @@ internal sealed partial class MainForm : Form
         if (errors.Count == 0)
         {
             var message = validatingDiskFile
-                ? "The config file on disk passed the built-in checks."
-                : "All editable values passed the built-in checks.";
-            MessageBox.Show(this, message, "Validate", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                ? ManagerLocalization.Translate("The config file on disk passed the built-in checks.")
+                : ManagerLocalization.Translate("All editable values passed the built-in checks.");
+            MessageBox.Show(this, message, ManagerLocalization.Translate("Validate"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             SetStatus("Validation passed.");
             return;
         }
@@ -19389,12 +20060,14 @@ internal sealed partial class MainForm : Form
             return false;
         }
 
-        var target = validatingDiskFile ? "the config file on disk" : "the loaded config";
+        var prompt = validatingDiskFile
+            ? ManagerLocalization.Translate("Repair this in the config file on disk?")
+            : ManagerLocalization.Translate("Repair this in the loaded config?");
         if (MessageBox.Show(
                 this,
-                "One or more config tables have a safe format issue, such as a missing comma, missing quote, broken comment marker, or simple keyed-row typo." + Environment.NewLine +
-                "Repair this in " + target + "?",
-                "Repair table format",
+                ManagerLocalization.Translate("One or more config tables have a safe format issue, such as a missing comma, missing quote, broken comment marker, or simple keyed-row typo.") +
+                Environment.NewLine + prompt,
+                ManagerLocalization.Translate("Repair table format"),
                 MessageBoxButtons.YesNo,
                 MessageBoxIcon.Question) != DialogResult.Yes)
         {
@@ -19413,14 +20086,17 @@ internal sealed partial class MainForm : Form
         {
             document.SaveTo(document.Path);
             LoadConfig(document.Path);
-            MessageBox.Show(this, "Repaired " + repaired.ToString(CultureInfo.InvariantCulture) + " table-format issue(s).", "Validate", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, ManagerLocalization.Translate("Repaired {0} table-format issue(s).", repaired.ToString(CultureInfo.InvariantCulture)),
+                ManagerLocalization.Translate("Validate"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             SetStatus("Repaired table format and reloaded config.");
             return true;
         }
 
         RefreshCurrentView();
-        SetStatus("Repaired " + repaired.ToString(CultureInfo.InvariantCulture) + " table-format issue(s). Use Save to write the config.");
-        MessageBox.Show(this, "Repaired " + repaired.ToString(CultureInfo.InvariantCulture) + " table-format issue(s). Use Save to write the config.", "Validate", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        SetStatus(ManagerLocalization.Translate("Repaired {0} table-format issue(s). Use Save to write the config.",
+            repaired.ToString(CultureInfo.InvariantCulture)));
+        MessageBox.Show(this, ManagerLocalization.Translate("Repaired {0} table-format issue(s). Use Save to write the config.", repaired.ToString(CultureInfo.InvariantCulture)),
+            ManagerLocalization.Translate("Validate"), MessageBoxButtons.OK, MessageBoxIcon.Information);
         return true;
     }
 
@@ -19440,15 +20116,77 @@ internal sealed partial class MainForm : Form
     private void ShowValidationIssues(string title, IReadOnlyCollection<string> errors)
     {
         using var modal = _loadingScreen?.SuspendForModal();
-        MessageBox.Show(this, string.Join(Environment.NewLine, errors.Take(20)), title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        MessageBox.Show(this, string.Join(Environment.NewLine, errors.Take(20).Select(LocalizeTableValidationIssue)),
+            ManagerLocalization.Translate(title), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+    }
+
+    private static string LocalizeTableValidationIssue(string issue)
+    {
+        if (ManagerLocalization.IsEnglish) return issue;
+        const string syntaxPrefix = "Lua syntax: ";
+        if (issue.StartsWith(syntaxPrefix, StringComparison.Ordinal))
+            return ManagerLocalization.Translate("Lua syntax: {0}", issue[syntaxPrefix.Length..]);
+
+        var internalSyntaxFailure = Regex.Match(issue, @"^Lua syntax validation failed internally \(([^()]+)\)\.$");
+        if (internalSyntaxFailure.Success)
+            return ManagerLocalization.Translate("Lua syntax validation failed internally ({0}).", internalSyntaxFailure.Groups[1].Value);
+
+        var betweenRows = Regex.Match(issue, @"^(.+): missing comma after line ([0-9]+) before line ([0-9]+)\.$");
+        if (betweenRows.Success)
+            return ManagerLocalization.Translate("{0}: missing comma after line {1} before line {2}.",
+                betweenRows.Groups[1].Value, betweenRows.Groups[2].Value, betweenRows.Groups[3].Value);
+
+        var insertedBrace = Regex.Match(issue, @"^Added missing closing brace for (.+) before (.+)\.$");
+        if (insertedBrace.Success)
+            return ManagerLocalization.Translate("Added missing closing brace for {0} before {1}.",
+                insertedBrace.Groups[1].Value, insertedBrace.Groups[2].Value);
+
+        var tupleChoice = Regex.Match(issue, @"^(.+): select an enabled (.+) template, or turn this row off\.$");
+        if (tupleChoice.Success)
+        {
+            var row = tupleChoice.Groups[1].Value;
+            var separator = row.IndexOf(": ", StringComparison.Ordinal);
+            var caption = separator < 0 ? ManagerLocalization.Translate(row)
+                : ManagerLocalization.Translate(row[..separator]) + row[separator..];
+            return ManagerLocalization.Lookup("Ui.Validation.SelectEnabledTupleTemplate", caption,
+                ManagerLocalization.Translate(tupleChoice.Groups[2].Value));
+        }
+
+        var requiredAircraft = Regex.Match(issue, @"^([^:]+): (.+) is used by AI (and must be active\.|but is not active\. Review its aircraft list or AI settings\.)$");
+        if (requiredAircraft.Success)
+            return ManagerLocalization.Lookup(requiredAircraft.Groups[3].Value == "and must be active."
+                ? "Ui.Validation.AiAircraftMustBeActive" : "Ui.Validation.AiAircraftInactive",
+                requiredAircraft.Groups[1].Value, requiredAircraft.Groups[2].Value);
+
+        var rowIssue = Regex.Match(issue, @"^(.+): ([^:]+) on line ([0-9]+)(\..*| but is not closed\.)$");
+        if (!rowIssue.Success) return ManagerLocalization.Translate(issue);
+        var key = rowIssue.Groups[1].Value;
+        var line = rowIssue.Groups[3].Value;
+        return (rowIssue.Groups[2].Value, rowIssue.Groups[4].Value) switch
+        {
+            ("missing comma between list items", ".") => ManagerLocalization.Translate("{0}: missing comma between list items on line {1}.", key, line),
+            ("missing comma between keyed table rows", ".") => ManagerLocalization.Translate("{0}: missing comma between keyed table rows on line {1}.", key, line),
+            ("duplicate comma in list item", ".") => ManagerLocalization.Translate("{0}: duplicate comma in list item on line {1}.", key, line),
+            ("broken comment marker", ".") => ManagerLocalization.Translate("{0}: broken comment marker on line {1}.", key, line),
+            ("missing opening quote after list separator", ".") => ManagerLocalization.Translate("{0}: missing opening quote after list separator on line {1}.", key, line),
+            ("missing closing quote before list separator", ".") => ManagerLocalization.Translate("{0}: missing closing quote before list separator on line {1}.", key, line),
+            ("missing '=' in keyed table row", ".") => ManagerLocalization.Translate("{0}: missing '=' in keyed table row on line {1}.", key, line),
+            ("smart quote in list item", ".") => ManagerLocalization.Translate("{0}: smart quote in list item on line {1}.", key, line),
+            ("smart quote in config code", ".") => ManagerLocalization.Translate("{0}: smart quote in config code on line {1}.", key, line),
+            ("Lua table starts", " but is not closed.") => ManagerLocalization.Translate("{0}: Lua table starts on line {1} but is not closed.", key, line),
+            ("unfinished string", ". Fix the missing quote first.") => ManagerLocalization.Translate("{0}: unfinished string on line {1}. Fix the missing quote first.", key, line),
+            ("malformed string list item", ". Fix the quote or comma near this entry first.") => ManagerLocalization.Translate("{0}: malformed string list item on line {1}. Fix the quote or comma near this entry first.", key, line),
+            _ => ManagerLocalization.Translate(issue)
+        };
     }
 
     private async void InstallConfigFromMiz()
     {
         using var dialog = new OpenFileDialog
         {
-            Title = "Select updated Foothold mission MIZ",
-            Filter = "DCS mission (*.miz)|*.miz|All files (*.*)|*.*",
+            Title = ManagerLocalization.Translate("Select updated Foothold mission MIZ"),
+            Filter = ManagerLocalization.Translate("DCS mission (*.miz)") + "|*.miz|" +
+                ManagerLocalization.Translate("All files (*.*)") + "|*.*",
             FileName = "*.miz",
             InitialDirectory = GetExistingInitialDirectory(_settings.LastMizDirectory) ?? (_document is null
                 ? RuntimeSettings.GetBestInitialDirectory()
@@ -19472,7 +20210,7 @@ internal sealed partial class MainForm : Form
     {
         if (_document is null)
         {
-            MessageBox.Show(this, "Open the current server Foothold Config.lua first, then import the updated MIZ config.", "Import MIZ Config", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, ManagerLocalization.Translate("Open the current server Foothold Config.lua first, then import the updated MIZ config."), ManagerLocalization.Translate("Import MIZ Config"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
 
@@ -19483,7 +20221,7 @@ internal sealed partial class MainForm : Form
 
         if (HasChanges())
         {
-            MessageBox.Show(this, "Save or reload pending changes before importing a config from MIZ.", "Import MIZ Config", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, ManagerLocalization.Translate("Save or reload pending changes before importing a config from MIZ."), ManagerLocalization.Translate("Import MIZ Config"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
 
@@ -19495,7 +20233,7 @@ internal sealed partial class MainForm : Form
         {
             Directory.CreateDirectory(tempDir);
             var extractedConfig = ExtractFootholdConfigFromMiz(mizPath, tempDir, GetCurrentConfigFileName(_document));
-            progress.Report(new LoadingProgress("Reading mission configuration…"));
+            progress.Report(new LoadingProgress(ManagerLocalization.Lookup("Ui.UpdateConfig.ReadingMission")));
             await Task.Yield();
             token.ThrowIfCancellationRequested();
             var currentDocument = _document;
@@ -19525,7 +20263,7 @@ internal sealed partial class MainForm : Form
                 var targetDirectory = Path.GetDirectoryName(targetPath);
                 if (string.IsNullOrWhiteSpace(targetDirectory))
                 {
-                    throw new InvalidOperationException("The target config path is invalid.");
+                    throw new InvalidOperationException(ManagerLocalization.Lookup("Ui.ConfigFile.InvalidTargetPath"));
                 }
 
                 Directory.CreateDirectory(targetDirectory);
@@ -19539,7 +20277,8 @@ internal sealed partial class MainForm : Form
                     out var installedPresetError);
                 UpdateSelectedInstanceConfigPath(targetPath);
                 LoadConfig(targetPath);
-                SetStatus("Installed " + extractedConfig.ConfigFileName + " from MIZ. Stored defaults from " + installedDefaults.MizName + ".");
+                SetStatus(ManagerLocalization.Translate("Installed {0} from MIZ. Stored defaults from {1}.",
+                    extractedConfig.ConfigFileName, installedDefaults.MizName));
                 ShowImportWarnings(installedWarnings);
                 if (!installedPresetSynced)
                 {
@@ -19557,17 +20296,18 @@ internal sealed partial class MainForm : Form
             }
 
             var previewText = BuildMizInstallPreviewText(mizPath, currentDocument.Path, preview);
-            progress.Report(new LoadingProgress("Preparing update preview…"));
+            progress.Report(new LoadingProgress(ManagerLocalization.Lookup("Ui.UpdateConfig.PreparingPreview")));
             await Task.Yield();
             token.ThrowIfCancellationRequested();
             var valueChoices = preview.KeptValues
                 .Select(item => new SelectableValueChoice(item.Key, item.CurrentValue, item.NewDefault, item.Entry.EffectiveDescription))
                 .ToList();
-            var tableChoices = BuildKeptTableChoices(preview, "current table text", "new MIZ table text");
+            var tableChoices = BuildKeptTableChoices(preview,
+                ManagerLocalization.Translate("current table text"), ManagerLocalization.Lookup("Ui.UpdateConfig.NewMissionTableText"));
             var choices = valueChoices.Concat(tableChoices).ToList();
             var presetTargets = GetOtherPresetUpdateTargets(targetPath);
             var currentPlan = new InstanceImportPlan(
-                FindInstanceProfileForConfig(targetPath)?.Name ?? "Current config",
+                FindInstanceProfileForConfig(targetPath)?.Name ?? ManagerLocalization.Lookup("Ui.UpdateConfig.CurrentConfig"),
                 currentDocument, newDocument, previousCleanDocument, preview, valueChoices, tableChoices);
             var importScope = new InstanceImportScope(this, currentPlan, cleanSource);
             bool accepted;
@@ -19577,8 +20317,8 @@ internal sealed partial class MainForm : Form
                         previewText,
                         "Import MIZ Config Preview",
                         AppendActivePresetUpdateNotice(
-                            "Tick rows to keep your current values. Untick rows to use the new MIZ defaults." + Environment.NewLine +
-                            "Your current config will be backed up automatically before this update.",
+                            ManagerLocalization.Translate("Tick rows to keep your current values. Untick rows to use the new MIZ defaults.\nYour current config will be backed up automatically before this update.")
+                                .ReplaceLineEndings(Environment.NewLine),
                             targetPath),
                         "Import",
                         "Your current value",
@@ -19641,12 +20381,10 @@ internal sealed partial class MainForm : Form
             UpdateSelectedInstanceConfigPath(targetPath);
             LoadConfig(targetPath);
             ApplyImportedNewMarkers(importedNewMarkers);
-            SetStatus(
-                "Imported merged config from MIZ. Stored defaults from " +
-                storedDefaults.MizName +
-                (presetUpdateResult.UpdatedNames.Count == 0
-                    ? "."
-                    : ". Updated presets: " + string.Join(", ", presetUpdateResult.UpdatedNames) + "."));
+            var importedStatus = ManagerLocalization.Lookup("Ui.UpdateConfig.ImportedMission", storedDefaults.MizName);
+            if (presetUpdateResult.UpdatedNames.Count > 0)
+                importedStatus += " " + ManagerLocalization.Lookup("Ui.Common.UpdatedPresets0", string.Join(", ", presetUpdateResult.UpdatedNames)) + ".";
+            SetStatus(importedStatus);
             ShowDefaultedPlayerValuesWarning(preview.DefaultedPlayerValues);
             if (!presetSynced)
             {
@@ -19660,7 +20398,7 @@ internal sealed partial class MainForm : Form
         catch (Exception ex)
         {
             using var modal = _loadingScreen?.SuspendForModal();
-            MessageBox.Show(this, ex.Message, "Import MIZ Config failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(this, ex.Message, ManagerLocalization.Translate("Import MIZ Config failed"), MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
         finally
         {
@@ -19704,13 +20442,15 @@ internal sealed partial class MainForm : Form
             {
                 AddOrUpdateInstanceProfile(instance.Name, targetPath);
                 LoadConfig(targetPath);
-                MessageBox.Show(this, "A " + extractedConfig.ConfigFileName + " already exists at the selected target. It was opened and no file was overwritten.", "Install Foothold Config", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(this, ManagerLocalization.Translate("A {0} already exists at the selected target. It was opened and no file was overwritten.", extractedConfig.ConfigFileName),
+                    ManagerLocalization.Translate("Install Foothold Config"), MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return true;
             }
 
             var newDocument = ConfigDocument.Load(extractedConfig.Path);
             newDocument.RepairStringListSeparators();
-            if (!ValidateMergeDocument(newDocument, "Install Foothold Config validation failed", "The " + extractedConfig.ConfigFileName + " inside this MIZ"))
+            if (!ValidateMergeDocument(newDocument, "Install Foothold Config validation failed",
+                    ManagerLocalization.Translate("The {0} inside this MIZ", extractedConfig.ConfigFileName)))
             {
                 return false;
             }
@@ -19719,7 +20459,7 @@ internal sealed partial class MainForm : Form
             var targetDirectory = Path.GetDirectoryName(targetPath);
             if (string.IsNullOrWhiteSpace(targetDirectory))
             {
-                throw new InvalidOperationException("The selected install target is invalid.");
+                throw new InvalidOperationException(ManagerLocalization.Lookup("Ui.ConfigFile.InvalidInstallTarget"));
             }
 
             Directory.CreateDirectory(targetDirectory);
@@ -19728,12 +20468,12 @@ internal sealed partial class MainForm : Form
             var storedDefaults = StoreMizDefaults(mizPath, extractedConfig, targetPath);
             AddOrUpdateInstanceProfile(instance.Name, targetPath);
             LoadConfig(targetPath);
-            SetStatus("Installed Foothold config from " + storedDefaults.MizName + " to " + instance.Name + ".");
+            SetStatus(ManagerLocalization.Translate("Installed Foothold config from {0} to {1}.", storedDefaults.MizName, instance.Name));
             return true;
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "Install Foothold Config failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(this, ex.Message, ManagerLocalization.Translate("Install Foothold Config failed"), MessageBoxButtons.OK, MessageBoxIcon.Error);
             return false;
         }
         finally
@@ -19759,7 +20499,7 @@ internal sealed partial class MainForm : Form
             var configFileName = Path.GetFileName(configPath);
             if (!IsSupportedConfigFileName(configFileName))
             {
-                MessageBox.Show(this, "Choose Foothold Config.lua or Foothold Config WW2.lua.", "Install Foothold Config", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(this, ManagerLocalization.Translate("Choose Foothold Config.lua or Foothold Config WW2.lua."), ManagerLocalization.Translate("Install Foothold Config"), MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return false;
             }
 
@@ -19768,7 +20508,8 @@ internal sealed partial class MainForm : Form
             {
                 AddOrUpdateInstanceProfile(instance.Name, targetPath);
                 LoadConfig(targetPath);
-                MessageBox.Show(this, "A " + configFileName + " already exists at the selected target. It was opened and no file was overwritten.", "Install Foothold Config", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(this, ManagerLocalization.Translate("A {0} already exists at the selected target. It was opened and no file was overwritten.", configFileName),
+                    ManagerLocalization.Translate("Install Foothold Config"), MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return true;
             }
 
@@ -19783,7 +20524,7 @@ internal sealed partial class MainForm : Form
             var targetDirectory = Path.GetDirectoryName(targetPath);
             if (string.IsNullOrWhiteSpace(targetDirectory))
             {
-                throw new InvalidOperationException("The selected install target is invalid.");
+                throw new InvalidOperationException(ManagerLocalization.Lookup("Ui.ConfigFile.InvalidInstallTarget"));
             }
 
             Directory.CreateDirectory(targetDirectory);
@@ -19792,12 +20533,13 @@ internal sealed partial class MainForm : Form
             var storedDefaults = StoreConfigDefaults(configPath);
             AddOrUpdateInstanceProfile(instance.Name, targetPath);
             LoadConfig(targetPath);
-            SetStatus("Installed Foothold config from " + Path.GetFileName(storedDefaults.ConfigPath) + " to " + instance.Name + ".");
+            SetStatus(ManagerLocalization.Translate("Installed Foothold config from {0} to {1}.",
+                Path.GetFileName(storedDefaults.ConfigPath), instance.Name));
             return true;
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "Install Foothold Config failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(this, ex.Message, ManagerLocalization.Translate("Install Foothold Config failed"), MessageBoxButtons.OK, MessageBoxIcon.Error);
             return false;
         }
     }
@@ -19805,22 +20547,14 @@ internal sealed partial class MainForm : Form
     private bool ConfirmInstallMissingMizConfigVariant(string configFileName, string targetPath, string currentPath, string mizPath)
     {
         using var modal = _loadingScreen?.SuspendForModal();
-        var variantLabel = GetConfigVariantLabel(configFileName);
-        var currentLabel = GetConfigVariantLabel(currentPath);
-        var message =
-            "This MIZ contains a " + variantLabel + " config, but this instance does not have one yet." +
-            Environment.NewLine + Environment.NewLine +
-            "Current instance config:" + Environment.NewLine +
-            currentPath +
-            Environment.NewLine + Environment.NewLine +
-            "New config to create:" + Environment.NewLine +
-            targetPath +
-            Environment.NewLine + Environment.NewLine +
-            "Install it from this MIZ and switch this instance from " + currentLabel + " to " + variantLabel + "?" +
-            Environment.NewLine +
-            Path.GetFileName(mizPath);
+        var variantLabel = GetLocalizedConfigVariantLabel(configFileName);
+        var currentLabel = GetLocalizedConfigVariantLabel(currentPath);
+        var message = ManagerLocalization.Translate(
+            "This MIZ contains a {0} config, but this instance does not have one yet.\n\nCurrent instance config:\n{1}\n\nNew config to create:\n{2}\n\nInstall it from this MIZ and switch this instance from {3} to {0}?\n{4}",
+            variantLabel, currentPath, targetPath, currentLabel, Path.GetFileName(mizPath));
 
-        return MessageBox.Show(this, message, "Install " + variantLabel + " Config", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
+        return MessageBox.Show(this, message, ManagerLocalization.Translate("Install {0} Config", variantLabel),
+            MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
     }
 
     private bool ValidateInstallMizDocument(ConfigDocument document, string context, List<string>? importWarnings = null)
@@ -19836,17 +20570,18 @@ internal sealed partial class MainForm : Form
             return true;
         }
 
-        ShowValidationIssues(title, new[] { context + " has validation issues. No file was changed." }.Concat(errors.Take(20)).ToList());
+        var message = ManagerLocalization.Translate("{0} has validation issues. No file was changed.", ManagerLocalization.Translate(context));
+        ShowValidationIssues(ManagerLocalization.Translate(title), new[] { message }.Concat(errors.Take(20)).ToList());
         return false;
     }
 
     private void ShowImportWarnings(IReadOnlyCollection<string> warnings)
     {
         if (warnings.Count == 0) return;
-        ShowValidationIssues("Config updated — review aircraft", new[]
+        ShowValidationIssues(ManagerLocalization.Translate("Config updated — review aircraft"), new[]
         {
-            "The update completed. Your selected aircraft and AI settings were kept.",
-            "Some aircraft used by AI are inactive in their allowed lists. Review Aircraft / Weapons or the requiring AI options."
+            ManagerLocalization.Translate("The update completed. Your selected aircraft and AI settings were kept."),
+            ManagerLocalization.Translate("Some aircraft used by AI are inactive in their allowed lists. Review Aircraft / Weapons or the requiring AI options.")
         }.Concat(warnings.Distinct(StringComparer.Ordinal)).ToList());
     }
 
@@ -19856,7 +20591,7 @@ internal sealed partial class MainForm : Form
         var entry = SelectMizConfigEntry(mizPath, FindFootholdConfigEntries(archive), preferredConfigFileName);
         if (entry is null)
         {
-            throw new InvalidOperationException("Foothold Config.lua or Foothold Config WW2.lua was not found inside this MIZ.");
+            throw new InvalidOperationException(ManagerLocalization.Translate("Foothold Config.lua or Foothold Config WW2.lua was not found inside this MIZ."));
         }
 
         var configFileName = Path.GetFileName(entry.FullName);
@@ -19913,7 +20648,7 @@ internal sealed partial class MainForm : Form
         using var modal = _loadingScreen?.SuspendForModal();
         using var dialog = new Form
         {
-            Text = "Select MIZ Config",
+            Text = ManagerLocalization.Translate("Select MIZ Config"),
             StartPosition = FormStartPosition.CenterParent,
             FormBorderStyle = FormBorderStyle.FixedDialog,
             MinimizeBox = false,
@@ -19942,8 +20677,8 @@ internal sealed partial class MainForm : Form
             Dock = DockStyle.Top,
             AutoSize = true,
             MaximumSize = new Size(dialog.ClientSize.Width - Zoomed(60), 0),
-            Text = "This MIZ contains more than one Foothold config. Choose which one to use:" + Environment.NewLine +
-                   Path.GetFileName(mizPath),
+            Text = ManagerLocalization.Translate("This MIZ contains more than one Foothold config. Choose which one to use:\n{0}",
+                Path.GetFileName(mizPath)),
             BackColor = MainBackground,
             ForeColor = PrimaryTextColor
         }, 0, 0);
@@ -19954,7 +20689,7 @@ internal sealed partial class MainForm : Form
         };
         foreach (var fileName in configFileNames)
         {
-            list.Items.Add(GetConfigVariantLabel(fileName) + "  " + fileName);
+            list.Items.Add(GetLocalizedConfigVariantLabel(fileName) + "  " + fileName);
         }
         list.SelectedIndex = 0;
         panel.Controls.Add(list, 0, 1);
@@ -19967,8 +20702,8 @@ internal sealed partial class MainForm : Form
             Padding = new Padding(0, Zoomed(10), 0, 0),
             BackColor = MainBackground
         };
-        var useButton = new Button { Text = "Use selected", DialogResult = DialogResult.OK };
-        var cancelButton = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel };
+        var useButton = new Button { Text = ManagerLocalization.Translate("Use selected"), DialogResult = DialogResult.OK };
+        var cancelButton = new Button { Text = ManagerLocalization.Translate("Cancel"), DialogResult = DialogResult.Cancel };
         SizeDialogButton(useButton);
         SizeDialogButton(cancelButton);
         buttons.Controls.Add(useButton);
@@ -20511,7 +21246,7 @@ internal sealed partial class MainForm : Form
         }
         catch (Exception ex)
         {
-            throw new InvalidOperationException("The config backup index could not be read.", ex);
+            throw new InvalidOperationException(ManagerLocalization.Lookup("Ui.ConfigFile.BackupIndexReadFailed"), ex);
         }
     }
 
@@ -20700,7 +21435,7 @@ internal sealed partial class MainForm : Form
     {
         if (_document is null)
         {
-            MessageBox.Show(this, "Open the current Foothold Config.lua first.", "Restore Defaults", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, ManagerLocalization.Translate("Open the current Foothold Config.lua first."), ManagerLocalization.Translate("Restore Defaults"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
 
@@ -20711,7 +21446,7 @@ internal sealed partial class MainForm : Form
 
         if (HasChanges())
         {
-            MessageBox.Show(this, "Save or reload pending changes before restoring config defaults.", "Restore Defaults", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, ManagerLocalization.Translate("Save or reload pending changes before restoring config defaults."), ManagerLocalization.Translate("Restore Defaults"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
 
@@ -20734,7 +21469,7 @@ internal sealed partial class MainForm : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "Restore Defaults failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(this, ex.Message, ManagerLocalization.Translate("Restore Defaults failed"), MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -20765,25 +21500,18 @@ internal sealed partial class MainForm : Form
             out var activePresetName,
             out var presetSyncError);
         LoadConfig(currentDocument.Path);
-        SetStatus(
-            "Restored " +
-            selection.SelectedItems.Count.ToString(CultureInfo.InvariantCulture) +
-            " default item(s) from " +
-            FormatRestoreDefaultsSourceName(selection.Defaults) +
-            (!presetSynced || string.IsNullOrWhiteSpace(activePresetName)
-                ? "."
-                : " and updated preset " + activePresetName + "."));
+        var defaultsSource = FormatRestoreDefaultsSourceName(selection.Defaults);
+        SetStatus(!presetSynced || string.IsNullOrWhiteSpace(activePresetName)
+            ? ManagerLocalization.Lookup("Ui.RestoreDefaults.Succeeded", selection.SelectedItems.Count, defaultsSource)
+            : ManagerLocalization.Lookup("Ui.RestoreDefaults.SucceededWithPreset", selection.SelectedItems.Count, defaultsSource, activePresetName));
         if (!presetSynced)
         {
             using var modal = _loadingScreen?.SuspendForModal();
             MessageBox.Show(
                 this,
-                "The live config was restored, but the active preset " +
-                activePresetName +
-                " could not be updated:" +
-                Environment.NewLine +
-                presetSyncError,
-                "Preset restore failed",
+                ManagerLocalization.Translate("The live config was restored, but the active preset {0} could not be updated:\n{1}",
+                    activePresetName, presetSyncError).ReplaceLineEndings(Environment.NewLine),
+                ManagerLocalization.Translate("Preset restore failed"),
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Warning);
         }
@@ -20802,7 +21530,7 @@ internal sealed partial class MainForm : Form
 
             if (outputEntry is null)
             {
-                throw new InvalidOperationException(item.Label + " is not in the current config. Use Import MIZ Config first if you need to add new config options.");
+                throw new InvalidOperationException(ManagerLocalization.Lookup("Ui.ConfigFile.RestoreEntryMissing", ManagerLocalization.Translate(item.Label)));
             }
 
             outputEntry.ValueText = defaultEntry.ValueText;
@@ -20811,7 +21539,7 @@ internal sealed partial class MainForm : Form
 
         if (!outputDocument.ReplaceTableBlockFrom(defaultDocument, item.Key, includeAttachedComments: defaultDocument.HasTupleChoices(item.Key)))
         {
-            throw new InvalidOperationException(item.Label + " is not in the current config. Use Import MIZ Config first if you need to add new config tables.");
+            throw new InvalidOperationException(ManagerLocalization.Lookup("Ui.ConfigFile.RestoreTableMissing", ManagerLocalization.Translate(item.Label)));
         }
     }
 
@@ -20819,7 +21547,7 @@ internal sealed partial class MainForm : Form
     {
         using var dialog = new Form
         {
-            Text = "Restore Config Defaults",
+            Text = ManagerLocalization.Translate("Restore Config Defaults"),
             StartPosition = FormStartPosition.CenterParent,
             FormBorderStyle = FormBorderStyle.Sizable,
             MinimizeBox = false,
@@ -20847,7 +21575,7 @@ internal sealed partial class MainForm : Form
 
         panel.Controls.Add(new Label
         {
-            Text = "Select a defaults source, then choose the categories or entries to restore. Changed entries are selected by default.",
+            Text = ManagerLocalization.Translate("Select a defaults source, then choose the categories or entries to restore. Changed entries are selected by default."),
             Dock = DockStyle.Fill,
             TextAlign = ContentAlignment.MiddleLeft,
             BackColor = MainBackground,
@@ -20868,7 +21596,7 @@ internal sealed partial class MainForm : Form
         sourceRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         sourceRow.Controls.Add(new Label
         {
-            Text = "Default source",
+            Text = ManagerLocalization.Translate("Default source"),
             Dock = DockStyle.Fill,
             TextAlign = ContentAlignment.MiddleLeft,
             BackColor = MainBackground,
@@ -20881,8 +21609,8 @@ internal sealed partial class MainForm : Form
         };
         StyleInput(sourceBox);
         sourceRow.Controls.Add(sourceBox, 1, 0);
-        var browseSourceButton = new Button { Text = "Browse..." };
-        var removeSourceButton = new Button { Text = "Remove", Enabled = false };
+        var browseSourceButton = new Button { Text = ManagerLocalization.Translate("Browse...") };
+        var removeSourceButton = new Button { Text = ManagerLocalization.Translate("Remove"), Enabled = false };
         SizeDialogButton(browseSourceButton, 90);
         SizeDialogButton(removeSourceButton, 90);
         sourceRow.Controls.Add(browseSourceButton, 2, 0);
@@ -20927,11 +21655,11 @@ internal sealed partial class MainForm : Form
             WrapContents = false,
             BackColor = MainBackground
         };
-        var restoreButton = new Button { Text = "Restore Selected", DialogResult = DialogResult.OK, Enabled = false };
-        var cancelButton = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel };
-        var tickChangedButton = new Button { Text = "Tick changed only", Enabled = false };
-        var untickAllButton = new Button { Text = "Untick all" };
-        var tickAllButton = new Button { Text = "Tick all" };
+        var restoreButton = new Button { Text = ManagerLocalization.Translate("Restore Selected"), DialogResult = DialogResult.OK, Enabled = false };
+        var cancelButton = new Button { Text = ManagerLocalization.Translate("Cancel"), DialogResult = DialogResult.Cancel };
+        var tickChangedButton = new Button { Text = ManagerLocalization.Translate("Tick changed only"), Enabled = false };
+        var untickAllButton = new Button { Text = ManagerLocalization.Translate("Untick all") };
+        var tickAllButton = new Button { Text = ManagerLocalization.Translate("Tick all") };
         SizeDialogButton(restoreButton, 150);
         SizeDialogButton(cancelButton);
         SizeDialogButton(tickChangedButton, 150);
@@ -21007,8 +21735,8 @@ internal sealed partial class MainForm : Form
             var count = GetSelectedItems().Count;
             restoreButton.Enabled = count > 0;
             status.Text = count == 0
-                ? "No defaults selected."
-                : count.ToString(CultureInfo.InvariantCulture) + " default item(s) selected.";
+                ? ManagerLocalization.Translate("No defaults selected.")
+                : ManagerLocalization.Translate("{0} default item(s) selected.", count.ToString(CultureInfo.InvariantCulture));
         }
 
         void LoadSelectedDefaults()
@@ -21021,7 +21749,7 @@ internal sealed partial class MainForm : Form
                 removeSourceButton.Enabled = selectedSource is not null;
                 if (selectedSource is null)
                 {
-                    status.Text = "Choose a Foothold Config.lua or MIZ defaults source.";
+                    status.Text = ManagerLocalization.Translate("Choose a Foothold Config.lua or MIZ defaults source.");
                     restoreButton.Enabled = false;
                     tickChangedButton.Enabled = false;
                     return;
@@ -21032,7 +21760,7 @@ internal sealed partial class MainForm : Form
                 var errors = defaultDocument.Validate();
                 if (errors.Count > 0)
                 {
-                    status.Text = "Defaults source failed validation: " + errors[0];
+                    status.Text = ManagerLocalization.Translate("Defaults source failed validation: {0}", LocalizeTableValidationIssue(errors[0]));
                     restoreButton.Enabled = false;
                     tickChangedButton.Enabled = false;
                     return;
@@ -21055,7 +21783,7 @@ internal sealed partial class MainForm : Form
             catch (Exception ex)
             {
                 tree.Nodes.Clear();
-                status.Text = "Could not load defaults source: " + ex.Message;
+                status.Text = ManagerLocalization.Translate("Could not load defaults source: {0}", ex.Message);
                 restoreButton.Enabled = false;
                 tickChangedButton.Enabled = false;
             }
@@ -21160,8 +21888,11 @@ internal sealed partial class MainForm : Form
         {
             using var fileDialog = new OpenFileDialog
             {
-                Title = "Select restore defaults source",
-                Filter = "Foothold config or MIZ (*.lua;*.miz)|*.lua;*.miz|Lua config (*.lua)|*.lua|DCS mission (*.miz)|*.miz|All files (*.*)|*.*",
+                Title = ManagerLocalization.Translate("Select restore defaults source"),
+                Filter = ManagerLocalization.Translate("Foothold config or MIZ (*.lua;*.miz)") + "|*.lua;*.miz|" +
+                    ManagerLocalization.Translate("Lua config (*.lua)") + "|*.lua|" +
+                    ManagerLocalization.Translate("DCS mission (*.miz)") + "|*.miz|" +
+                    ManagerLocalization.Translate("All files (*.*)") + "|*.*",
                 FileName = GetCurrentConfigFileName(currentDocument),
                 InitialDirectory = Path.GetDirectoryName(currentDocument.Path)
             };
@@ -21184,7 +21915,7 @@ internal sealed partial class MainForm : Form
             }
             catch (Exception ex)
             {
-                MessageBox.Show(dialog, ex.Message, "Select Defaults Source failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(dialog, ex.Message, ManagerLocalization.Translate("Select Defaults Source failed"), MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         };
 
@@ -21198,9 +21929,9 @@ internal sealed partial class MainForm : Form
 
             if (MessageBox.Show(
                     dialog,
-                    "Remove this defaults source from the list?" + Environment.NewLine +
-                    "The original MIZ/config file will not be deleted.",
-                    "Remove Defaults Source",
+                    ManagerLocalization.Translate("Remove this defaults source from the list?\nThe original MIZ/config file will not be deleted.")
+                        .ReplaceLineEndings(Environment.NewLine),
+                    ManagerLocalization.Translate("Remove Defaults Source"),
                     MessageBoxButtons.YesNo,
                     MessageBoxIcon.Question) != DialogResult.Yes)
             {
@@ -21283,10 +22014,10 @@ internal sealed partial class MainForm : Form
             var currentEntry = currentDocument.Entries.FirstOrDefault(entry => entry.DisplayKey.Equals(defaultEntry.DisplayKey, StringComparison.Ordinal));
             var isChanged = currentEntry is null || !StringComparer.Ordinal.Equals(currentEntry.ValueText, defaultEntry.ValueText);
             var summary = currentEntry is null
-                ? "not in current config"
+                ? ManagerLocalization.Lookup("Ui.Preview.MissingCurrent")
                 : isChanged
                     ? PreviewCopyValue(currentEntry.ValueText) + " -> " + PreviewCopyValue(defaultEntry.ValueText)
-                    : "already matches";
+                    : ManagerLocalization.Lookup("Ui.Preview.AlreadyMatches");
             items.Add(new RestoreDefaultItem(
                 CopyChangeKind.Entry,
                 defaultEntry.DisplayKey,
@@ -21320,8 +22051,8 @@ internal sealed partial class MainForm : Form
         var currentHasTable = currentDocument.TryGetTableBlockText(key, out var currentText);
         var isChanged = !currentHasTable || !NormalizeCopyText(defaultText).Equals(NormalizeCopyText(currentText), StringComparison.Ordinal);
         var summary = currentHasTable
-            ? isChanged ? "table changed" : "already matches"
-            : "not in current config";
+            ? ManagerLocalization.Lookup(isChanged ? "Ui.Preview.TableChanged" : "Ui.Preview.AlreadyMatches")
+            : ManagerLocalization.Lookup("Ui.Preview.MissingCurrent");
         items.Add(new RestoreDefaultItem(CopyChangeKind.Table, key, label, category, summary, order, isChanged));
     }
 
@@ -21332,7 +22063,7 @@ internal sealed partial class MainForm : Form
                      .OrderBy(group => group.Min(item => item.Order)))
         {
             var categoryName = string.IsNullOrWhiteSpace(group.Key) ? "Uncategorized" : group.Key;
-            var categoryLabel = GetCategoryDisplayName(categoryName);
+            var categoryLabel = GetLocalizedCategoryDisplayName(categoryName);
             var category = new TreeNode(categoryLabel)
             {
                 Tag = new RestoreCategoryTag(categoryLabel)
@@ -21341,8 +22072,8 @@ internal sealed partial class MainForm : Form
             foreach (var item in group.OrderBy(item => item.Order).ThenBy(item => item.Label, StringComparer.OrdinalIgnoreCase))
             {
                 hasChangedItems |= item.IsChanged;
-                var suffix = item.IsChanged ? "  -  " + item.Summary : "  -  already matches";
-                category.Nodes.Add(new TreeNode(item.Label + suffix)
+                var label = _localization.ConfigText(item.Key, "Label", item.Label);
+                category.Nodes.Add(new TreeNode(label + "  -  " + item.Summary)
                 {
                     Tag = item,
                     Checked = item.IsChanged
@@ -21397,8 +22128,8 @@ internal sealed partial class MainForm : Form
         category.Text = selectedCount switch
         {
             0 => tag.Label,
-            var count when count == category.Nodes.Count => tag.Label + " — all selected (" + count.ToString(CultureInfo.InvariantCulture) + ")",
-            _ => tag.Label + " — " + selectedCount.ToString(CultureInfo.InvariantCulture) + " of " + category.Nodes.Count.ToString(CultureInfo.InvariantCulture) + " selected"
+            var count when count == category.Nodes.Count => ManagerLocalization.Lookup("Ui.RestoreDefaults.AllSelected", tag.Label, count),
+            _ => ManagerLocalization.Lookup("Ui.RestoreDefaults.PartialSelection", tag.Label, selectedCount, category.Nodes.Count)
         };
     }
 
@@ -21406,7 +22137,7 @@ internal sealed partial class MainForm : Form
     {
         using var dialog = new Form
         {
-            Text = "Restore Config Defaults",
+            Text = ManagerLocalization.Translate("Restore Config Defaults"),
             StartPosition = FormStartPosition.CenterParent,
             FormBorderStyle = FormBorderStyle.FixedDialog,
             MinimizeBox = false,
@@ -21432,7 +22163,7 @@ internal sealed partial class MainForm : Form
 
         panel.Controls.Add(new Label
         {
-            Text = "Select stored MIZ defaults to restore from.",
+            Text = ManagerLocalization.Translate("Select stored MIZ defaults to restore from."),
             Dock = DockStyle.Fill,
             TextAlign = ContentAlignment.MiddleLeft,
             BackColor = MainBackground,
@@ -21465,8 +22196,8 @@ internal sealed partial class MainForm : Form
             Padding = new Padding(0, Zoomed(8), 0, 0),
             BackColor = MainBackground
         };
-        var restoreButton = new Button { Text = "Restore", DialogResult = DialogResult.OK };
-        var cancelButton = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel };
+        var restoreButton = new Button { Text = ManagerLocalization.Translate("Restore"), DialogResult = DialogResult.OK };
+        var cancelButton = new Button { Text = ManagerLocalization.Translate("Cancel"), DialogResult = DialogResult.Cancel };
         SizeDialogButton(restoreButton);
         SizeDialogButton(cancelButton);
         buttons.Controls.Add(restoreButton);
@@ -21488,10 +22219,10 @@ internal sealed partial class MainForm : Form
     private static string FormatStoredMizDefaults(StoredMizDefaultsInfo info)
     {
         var configName = !string.IsNullOrWhiteSpace(info.ConfigFileName) && IsSupportedConfigFileName(info.ConfigFileName)
-            ? " - " + GetConfigVariantLabel(info.ConfigFileName)
+            ? " - " + GetLocalizedConfigVariantLabel(info.ConfigFileName)
             : "";
         var suffix = info.SourceKind.Equals("config", StringComparison.OrdinalIgnoreCase)
-            ? "  (config file" + configName + ")"
+            ? "  (" + ManagerLocalization.Lookup("Ui.Common.ConfigFile") + configName + ")"
             : "  (MIZ" + configName + ")";
         return FormatRestoreDefaultsSourceName(info) + suffix;
     }
@@ -21511,7 +22242,7 @@ internal sealed partial class MainForm : Form
             return info.MizName;
         }
 
-        return "selected source";
+        return ManagerLocalization.Lookup("Ui.RestoreDefaults.SelectedSource");
     }
 
     private const string InstallPolicyKeepTable = "keepTable";
@@ -22848,9 +23579,9 @@ internal sealed partial class MainForm : Form
     {
         return preview.KeptTableBlocks
             .Select(table => new SelectableValueChoice(
-                table.Key + " (full table)",
-                table.CurrentItemCount.ToString(CultureInfo.InvariantCulture) + " parsed item(s), " + selectedTableLabel,
-                table.NewDefaultItemCount.ToString(CultureInfo.InvariantCulture) + " parsed item(s), " + otherTableLabel,
+                table.Key + FullTableChoiceSuffix,
+                ManagerLocalization.Lookup("Ui.UpdateConfig.ParsedTableItems", table.CurrentItemCount, selectedTableLabel),
+                ManagerLocalization.Lookup("Ui.UpdateConfig.ParsedTableItems", table.NewDefaultItemCount, otherTableLabel),
                 "Raw table text differs, including commented-out rows."))
             .ToList();
     }
@@ -22912,14 +23643,15 @@ internal sealed partial class MainForm : Form
 
         if (HasChanges())
         {
-            MessageBox.Show(this, "Save or reload pending changes before importing another config file.", "Import Config File", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, ManagerLocalization.Translate("Save or reload pending changes before importing another config file."), ManagerLocalization.Translate("Import Config File"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
 
         using var dialog = new OpenFileDialog
         {
-            Title = "Select Foothold Config.lua",
-            Filter = "Lua config (*.lua)|*.lua|All files (*.*)|*.*",
+            Title = ManagerLocalization.Translate("Select Foothold Config.lua"),
+            Filter = ManagerLocalization.Translate("Lua config (*.lua)") + "|*.lua|" +
+                ManagerLocalization.Translate("All files (*.*)") + "|*.*",
             FileName = GetCurrentConfigFileName(_document),
             InitialDirectory = GetExistingInitialDirectory(_settings.LastImportConfigDirectory) ?? Path.GetDirectoryName(_document.Path)
         };
@@ -22947,14 +23679,14 @@ internal sealed partial class MainForm : Form
             if (string.Equals(currentPath, sourcePath, StringComparison.OrdinalIgnoreCase))
             {
                 using var modal = _loadingScreen?.SuspendForModal();
-                MessageBox.Show(this, "Select another config file, not the config that is already open.", "Import Config File", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(this, ManagerLocalization.Translate("Select another config file, not the config that is already open."), ManagerLocalization.Translate("Import Config File"), MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
 
             var currentDocument = _document;
             var sourceDocument = ConfigDocument.Load(sourcePath);
             sourceDocument.RepairStringListSeparators();
-            progress.Report(new LoadingProgress("Reading selected configuration…"));
+            progress.Report(new LoadingProgress(ManagerLocalization.Lookup("Ui.UpdateConfig.ReadingConfig")));
             await Task.Yield();
             token.ThrowIfCancellationRequested();
             if (!ValidateMergeDocument(sourceDocument, "Import Config File validation failed", "The selected config", new List<string>()))
@@ -22977,22 +23709,23 @@ internal sealed partial class MainForm : Form
             if (preview.KeptValues.Count == 0 && preview.UnchangedCount == 0)
             {
                 using var modal = _loadingScreen?.SuspendForModal();
-                MessageBox.Show(this, "No matching config keys were found in the selected config.", "Import Config File", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(this, ManagerLocalization.Translate("No matching config keys were found in the selected config."), ManagerLocalization.Translate("Import Config File"), MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
 
             var previewText = BuildImportMergePreviewText(sourcePath, currentPath, preview);
-            progress.Report(new LoadingProgress("Preparing update preview…"));
+            progress.Report(new LoadingProgress(ManagerLocalization.Lookup("Ui.UpdateConfig.PreparingPreview")));
             await Task.Yield();
             token.ThrowIfCancellationRequested();
             var valueChoices = preview.KeptValues
                 .Select(item => new SelectableValueChoice(item.Key, item.CurrentValue, item.NewDefault, item.Entry.EffectiveDescription))
                 .ToList();
-            var tableChoices = BuildKeptTableChoices(preview, "current table text", "selected config table text");
+            var tableChoices = BuildKeptTableChoices(preview,
+                ManagerLocalization.Translate("current table text"), ManagerLocalization.Lookup("Ui.UpdateConfig.SelectedConfigTableText"));
             var choices = valueChoices.Concat(tableChoices).ToList();
             var presetTargets = GetOtherPresetUpdateTargets(currentPath);
             var currentPlan = new InstanceImportPlan(
-                FindInstanceProfileForConfig(currentPath)?.Name ?? "Current config",
+                FindInstanceProfileForConfig(currentPath)?.Name ?? ManagerLocalization.Lookup("Ui.UpdateConfig.CurrentConfig"),
                 currentDocument, outputDocument, previousCleanDocument, preview, valueChoices, tableChoices);
             var importScope = new InstanceImportScope(this, currentPlan, sourceDocument);
             bool accepted;
@@ -23002,7 +23735,7 @@ internal sealed partial class MainForm : Form
                         previewText,
                         "Import Config File Preview",
                         AppendActivePresetUpdateNotice(
-                            "Tick rows to keep your current values. Untick rows to use the selected config defaults.",
+                            ManagerLocalization.Translate("Tick rows to keep your current values. Untick rows to use the selected config defaults."),
                             currentPath),
                         "Import",
                         "Your current value",
@@ -23062,12 +23795,10 @@ internal sealed partial class MainForm : Form
                     previousCleanDocument);
             LoadConfig(currentPath);
             ApplyImportedNewMarkers(importedNewMarkers);
-            SetStatus(
-                "Imported merged config from " +
-                FormatRestoreDefaultsSourceName(storedDefaults) +
-                (presetUpdateResult.UpdatedNames.Count == 0
-                    ? "."
-                    : ". Updated presets: " + string.Join(", ", presetUpdateResult.UpdatedNames) + "."));
+            var importedStatus = ManagerLocalization.Lookup("Ui.UpdateConfig.ImportedConfig", FormatRestoreDefaultsSourceName(storedDefaults));
+            if (presetUpdateResult.UpdatedNames.Count > 0)
+                importedStatus += " " + ManagerLocalization.Lookup("Ui.Common.UpdatedPresets0", string.Join(", ", presetUpdateResult.UpdatedNames)) + ".";
+            SetStatus(importedStatus);
             if (!presetSynced)
             {
                 ShowActivePresetSyncWarning("config-file update", activePresetName, activePresetError);
@@ -23080,7 +23811,7 @@ internal sealed partial class MainForm : Form
         catch (Exception ex)
         {
             using var modal = _loadingScreen?.SuspendForModal();
-            MessageBox.Show(this, ex.Message, "Import Config File failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(this, ex.Message, ManagerLocalization.Translate("Import Config File failed"), MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
         }, cancellationToken);
     }
@@ -23145,7 +23876,7 @@ internal sealed partial class MainForm : Form
         };
         var cancelButton = new Button
         {
-            Text = "Cancel",
+            Text = ManagerLocalization.Translate("Cancel"),
             DialogResult = DialogResult.Cancel
         };
         SizeDialogButton(importButton);
@@ -23175,7 +23906,7 @@ internal sealed partial class MainForm : Form
     {
         using var dialog = new Form
         {
-            Text = title,
+            Text = ManagerLocalization.Translate(title),
             StartPosition = FormStartPosition.CenterParent,
             FormBorderStyle = FormBorderStyle.Sizable,
             MinimizeBox = false,
@@ -23186,6 +23917,8 @@ internal sealed partial class MainForm : Form
             BackColor = MainBackground,
             ForeColor = PrimaryTextColor
         };
+        selectedActionLabel = ManagerLocalization.Translate(selectedActionLabel);
+        otherActionLabel = ManagerLocalization.Translate(otherActionLabel);
 
         var panel = new TableLayoutPanel
         {
@@ -23289,10 +24022,15 @@ internal sealed partial class MainForm : Form
 
         string GetChoiceConfigKey(SelectableValueChoice choice)
         {
-            const string fullTableSuffix = " (full table)";
-            return choice.Key.EndsWith(fullTableSuffix, StringComparison.Ordinal)
-                ? choice.Key[..^fullTableSuffix.Length]
+            return choice.Key.EndsWith(FullTableChoiceSuffix, StringComparison.Ordinal)
+                ? choice.Key[..^FullTableChoiceSuffix.Length]
                 : choice.Key;
+        }
+
+        string GetChoiceDisplayKey(SelectableValueChoice choice)
+        {
+            var key = GetChoiceConfigKey(choice);
+            return key == choice.Key ? key : ManagerLocalization.Lookup("Ui.UpdateConfig.FullTableChoice", key);
         }
 
         (int CategoryIndex, string CategoryName, string CategoryLabel, int ItemIndex) ResolveChoicePosition(SelectableValueChoice choice)
@@ -23381,7 +24119,7 @@ internal sealed partial class MainForm : Form
             {
                 choiceControl = new Label
                 {
-                    Text = "No changed matching values need a checkbox decision.",
+                    Text = ManagerLocalization.Translate("No changed matching values need a checkbox decision."),
                     Dock = DockStyle.Fill,
                     TextAlign = ContentAlignment.MiddleLeft,
                     BackColor = MainBackground,
@@ -23392,7 +24130,7 @@ internal sealed partial class MainForm : Form
             {
                 var groupName = plan?.Name ?? (_instanceBox.SelectedItem is InstanceItem instanceItem
                     ? instanceItem.Profile.Name
-                    : "Current config");
+                    : ManagerLocalization.Lookup("Ui.UpdateConfig.CurrentConfig"));
                 var choicePanel = new TableLayoutPanel
                 {
                     Dock = plan is null ? DockStyle.Fill : DockStyle.Top,
@@ -23459,18 +24197,22 @@ internal sealed partial class MainForm : Form
                 {
                     if (groupChoices.Count == 0)
                     {
-                        return newRows.Count > 0 ? Plural(newRows.Count, "new item", "new items") : "No changed values";
+                        return newRows.Count > 0
+                            ? ManagerLocalization.IsEnglish ? Plural(newRows.Count, "new item", "new items")
+                                : ManagerLocalization.Translate("{0} new item(s)", newRows.Count)
+                            : ManagerLocalization.Translate("No changed values");
                     }
 
                     var selectedCount = groupChoices.Count(choice => choice.Selected);
                     if (selectedCount == 0)
                     {
-                        return "Not selected";
+                        return ManagerLocalization.Lookup("Ui.UpdateConfig.ChoiceNotSelected");
                     }
 
                     return selectedCount == groupChoices.Count
-                        ? groupChoices.Count.ToString(CultureInfo.InvariantCulture) + " changes"
-                        : selectedCount.ToString(CultureInfo.InvariantCulture) + " of " + groupChoices.Count.ToString(CultureInfo.InvariantCulture) + " changes selected";
+                        ? ManagerLocalization.IsEnglish ? Plural(groupChoices.Count, "change", "changes")
+                            : ManagerLocalization.Translate("{0} change(s)", groupChoices.Count)
+                        : ManagerLocalization.Lookup("Ui.UpdateConfig.SelectedChanges", selectedCount, groupChoices.Count);
                 }
 
                 static CheckState GetSelectionState(IReadOnlyCollection<SelectableValueChoice> groupChoices)
@@ -23632,7 +24374,7 @@ internal sealed partial class MainForm : Form
 
                         RefreshSelectionUi();
                     };
-                    var categoryRow = MakeImportRow(48, categoryCheck, group.CategoryLabel, BuildGroupSummary(groupChoices));
+                    var categoryRow = MakeImportRow(48, categoryCheck, ManagerLocalization.Translate(group.CategoryLabel), BuildGroupSummary(groupChoices));
                     BoldImportRow(categoryRow);
                     categoryChecks[group.CategoryName] = categoryCheck;
                     var categorySummaryLabel = categoryRow.Controls.OfType<Label>().LastOrDefault();
@@ -23656,13 +24398,15 @@ internal sealed partial class MainForm : Form
                             RefreshSelectionUi();
                         };
                         childChecks.Add(changeCheck);
-                        AddRow(MakeImportRow(88, changeCheck, choice.Key, BuildChangeSummary(choice)));
+                        AddRow(MakeImportRow(88, changeCheck, GetChoiceDisplayKey(choice), BuildChangeSummary(choice)));
                     }
                 }
 
                 if (newRows.Count > 0)
                 {
-                    var newItemsRow = MakeImportRow(48, null, "New items", Plural(newRows.Count, "new item", "new items"));
+                    var newItemsRow = MakeImportRow(48, null, ManagerLocalization.Translate("New items"),
+                        ManagerLocalization.IsEnglish ? Plural(newRows.Count, "new item", "new items")
+                            : ManagerLocalization.Translate("{0} new item(s)", newRows.Count));
                     BoldImportRow(newItemsRow);
                     AddRow(newItemsRow);
                     foreach (var newRow in newRows.OrderBy(row => row.Label, StringComparer.OrdinalIgnoreCase))
@@ -23707,22 +24451,30 @@ internal sealed partial class MainForm : Form
             var parts = new List<string>();
             if (activePlans is not null)
             {
-                parts.Add(Plural(activePlans.Count, "instance", "instances") + " (" +
-                    GetConfigVariantLabel(importScope!.Current.Current.Path) + ")");
+                var variant = GetLocalizedConfigVariantLabel(importScope!.Current.Current.Path);
+                parts.Add(ManagerLocalization.IsEnglish
+                    ? Plural(activePlans.Count, "instance", "instances") + " (" + variant + ")"
+                    : ManagerLocalization.Translate("{0} instance(s) ({1})", activePlans.Count, variant));
             }
             if (changeCount > 0)
             {
-                parts.Add(Plural(changeCount, "change", "changes"));
+                parts.Add(ManagerLocalization.IsEnglish ? Plural(changeCount, "change", "changes")
+                    : ManagerLocalization.Translate("{0} change(s)", changeCount));
                 if (activePlans is not null)
-                    parts.Add(Plural(activePlans.Sum(plan => plan.Choices.Count(choice => choice.Selected)), "value kept", "values kept"));
+                {
+                    var kept = activePlans.Sum(plan => plan.Choices.Count(choice => choice.Selected));
+                    parts.Add(ManagerLocalization.IsEnglish ? Plural(kept, "value kept", "values kept")
+                        : ManagerLocalization.Translate("{0} value(s) kept", kept));
+                }
             }
             if (newCount > 0)
             {
-                parts.Add(Plural(newCount, "new item", "new items"));
+                parts.Add(ManagerLocalization.IsEnglish ? Plural(newCount, "new item", "new items")
+                    : ManagerLocalization.Translate("{0} new item(s)", newCount));
             }
 
             return parts.Count == 0
-                ? "No changed values need a checkbox decision."
+                ? ManagerLocalization.Translate("No changed values need a checkbox decision.")
                 : string.Join(", ", parts) + ".";
         }
 
@@ -23742,15 +24494,17 @@ internal sealed partial class MainForm : Form
 
         var currentScopeButton = new RadioButton
         {
-            Text = "Current instance",
+            Text = ManagerLocalization.Translate("Current instance"),
             Checked = true,
             AutoSize = true,
             Margin = new Padding(Zoomed(2), Zoomed(4), Zoomed(18), Zoomed(4))
         };
         var allScopeButton = new RadioButton
         {
-            Text = "All instances" + (importScope is null ? "" : " (" + importScope.TargetCount + " " +
-                GetConfigVariantLabel(importScope.Current.Current.Path) + ")"),
+            Text = importScope is null
+                ? ManagerLocalization.Translate("All instances")
+                : ManagerLocalization.Translate("All instances ({0} {1})", importScope.TargetCount,
+                    GetLocalizedConfigVariantLabel(importScope.Current.Current.Path)),
             AutoSize = true,
             Margin = new Padding(Zoomed(2), Zoomed(4), Zoomed(2), Zoomed(4))
         };
@@ -23785,7 +24539,7 @@ internal sealed partial class MainForm : Form
             presetTargetPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             presetTargetPanel.Controls.Add(new Label
             {
-                Text = "Also update other presets (optional):",
+                Text = ManagerLocalization.Translate("Also update other presets (optional):"),
                 Dock = DockStyle.Fill,
                 TextAlign = ContentAlignment.MiddleLeft,
                 BackColor = MainBackground,
@@ -23845,7 +24599,7 @@ internal sealed partial class MainForm : Form
                     compactPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
                     compactPanel.Controls.Add(new Label
                     {
-                        Text = "A summary preview is used for this selection. The buttons below apply to every selected instance.",
+                        Text = ManagerLocalization.Translate("A summary preview is used for this selection. The buttons below apply to every selected instance."),
                         AutoSize = true,
                         Dock = DockStyle.Top,
                         Padding = new Padding(0, Zoomed(8), 0, Zoomed(8)),
@@ -23954,11 +24708,12 @@ internal sealed partial class MainForm : Form
 
         var previewTabText = new Dictionary<Button, string>();
 
-        Button AddPreviewTab(string tabTitle, string tabText)
+        Button AddPreviewTab(string tabTitle, string tabText, string? captionKey = null)
         {
             var button = new Button
             {
-                Text = tabTitle,
+                Text = captionKey is null ? ManagerLocalization.Translate(tabTitle) : ManagerLocalization.Lookup(captionKey),
+                Tag = tabTitle,
                 Margin = new Padding(0, 0, Zoomed(6), 0)
             };
             SizeDialogButton(button, 90);
@@ -23980,7 +24735,10 @@ internal sealed partial class MainForm : Form
         void SelectPreviewTab(Button selectedButton)
         {
             RefreshPreviewChrome();
-            previewBox.Text = previewTabText[selectedButton];
+            var body = previewTabText[selectedButton];
+            previewBox.Text = ManagerLocalization.IsEnglish ? body :
+                Regex.Replace(body, @"(?m)^([ \t]*)NEW  ([^\r\n]*)", match =>
+                    match.Groups[1].Value + ManagerLocalization.Translate("NEW  {0}", match.Groups[2].Value));
             foreach (var button in previewTabText.Keys)
             {
                 StyleButton(button);
@@ -24015,25 +24773,25 @@ internal sealed partial class MainForm : Form
         };
         var confirmButton = new Button
         {
-            Text = confirmText,
+            Text = ManagerLocalization.Translate(confirmText),
             DialogResult = DialogResult.OK
         };
         var cancelButton = new Button
         {
-            Text = "Cancel",
+            Text = ManagerLocalization.Translate("Cancel"),
             DialogResult = DialogResult.Cancel
         };
         var detailsDirty = false;
         var detailsButton = new Button
         {
-            Text = "Show details"
+            Text = ManagerLocalization.Translate("Show details")
         };
         detailsButton.Click += (_, _) =>
         {
             previewFrame.Visible = !previewFrame.Visible;
             if (previewFrame.Visible && detailsDirty) refreshScopeSummary?.Invoke();
             detailsRowStyle.Height = previewFrame.Visible ? Math.Min(Zoomed(220), Math.Max(Zoomed(100), panel.ClientSize.Height / 3)) : 0;
-            detailsButton.Text = previewFrame.Visible ? "Hide details" : "Show details";
+            detailsButton.Text = previewFrame.Visible ? ManagerLocalization.Translate("Hide details") : ManagerLocalization.Translate("Show details");
             panel.PerformLayout();
         };
         SizeDialogButton(confirmButton);
@@ -24045,7 +24803,7 @@ internal sealed partial class MainForm : Form
         panel.Controls.Add(buttons, 0, buttonsRow);
 
         var sourceHeading = string.Join(Environment.NewLine, previewText.Replace("\r\n", "\n", StringComparison.Ordinal)
-            .Split('\n').TakeWhile(line => !line.StartsWith("Current config", StringComparison.OrdinalIgnoreCase))).TrimEnd();
+            .Split('\n').TakeWhile(line => !string.IsNullOrWhiteSpace(line)));
 
         void RefreshScopeText(bool rebuildTabs = false)
         {
@@ -24054,23 +24812,27 @@ internal sealed partial class MainForm : Form
             var compactSummary = BuildCompactSummary();
             summaryLabel.Text = compactSummary + Environment.NewLine +
                 (importScope.AllInstances
-                    ? "Tick rows to keep each instance's current values. Untick rows to use the source defaults." +
-                        Environment.NewLine + "Each updated config receives its own backup."
+                    ? ManagerLocalization.Translate("Tick rows to keep each instance's current values. Untick rows to use the source defaults.\nEach updated config receives its own backup.")
+                        .ReplaceLineEndings(Environment.NewLine)
                     : message);
-            confirmButton.Text = confirmText + " " + Plural(plans.Count, "instance", "instances");
+            confirmButton.Text = ManagerLocalization.IsEnglish ? confirmText + " " + Plural(plans.Count, "instance", "instances")
+                : ManagerLocalization.Translate("Import {0} instance(s)", plans.Count);
             SizeDialogButton(confirmButton);
-            allScopeButton.Text = "All instances (" + (importScope.AllInstances ? plans.Count : importScope.TargetCount) + " " +
-                GetConfigVariantLabel(importScope.Current.Current.Path) + ")";
+            allScopeButton.Text = ManagerLocalization.Translate("All instances ({0} {1})",
+                importScope.AllInstances ? plans.Count : importScope.TargetCount,
+                GetLocalizedConfigVariantLabel(importScope.Current.Current.Path));
             if (importScope is { AllInstances: true, TargetCount: > 3 })
             {
                 summaryLabel.Text = compactSummary + Environment.NewLine +
-                    "Keep each instance's current values, or use the selected config values for every instance." +
-                    Environment.NewLine + "Each updated config receives its own backup.";
+                    ManagerLocalization.Translate("Keep each instance's current values, or use the selected config values for every instance.\nEach updated config receives its own backup.")
+                        .ReplaceLineEndings(Environment.NewLine);
                 if (importScope.Skipped.Count > 0)
-                    summaryLabel.Text += Environment.NewLine + "Skipped: " + Plural(importScope.Skipped.Count, "instance", "instances") + ".";
+                    summaryLabel.Text += Environment.NewLine + (ManagerLocalization.IsEnglish
+                        ? "Skipped: " + Plural(importScope.Skipped.Count, "instance", "instances") + "."
+                        : ManagerLocalization.Translate("Skipped: {0} instance(s).", importScope.Skipped.Count));
                 previewFrame.Visible = false;
                 detailsRowStyle.Height = 0;
-                detailsButton.Text = "Show details";
+                detailsButton.Text = ManagerLocalization.Translate("Show details");
                 detailsButton.Enabled = false;
                 foreach (var button in previewTabText.Keys.ToList()) button.Dispose();
                 previewTabText.Clear();
@@ -24084,7 +24846,7 @@ internal sealed partial class MainForm : Form
                 detailsDirty = true;
                 return;
             }
-            var selectedTitle = previewTabText.Keys.FirstOrDefault(button => button.BackColor == SelectionBackground)?.Text ?? "Summary";
+            var selectedTitle = previewTabText.Keys.FirstOrDefault(button => button.BackColor == SelectionBackground)?.Tag as string ?? "Summary";
             if (rebuildTabs)
             {
                 foreach (var button in previewTabText.Keys.ToList()) button.Dispose();
@@ -24099,13 +24861,18 @@ internal sealed partial class MainForm : Form
                 summaryLines.Add("");
                 summaryLines.Add(plan.Name);
                 summaryLines.Add(plan.Current.Path);
-                summaryLines.Add(Plural(plan.Choices.Count, "checkbox decision", "checkbox decisions") + "; " +
-                    Plural(plan.Choices.Count(choice => choice.Selected), "current value kept", "current values kept") + "; " +
-                    Plural(GetPlanPreviewInfo(plan).NewCount, "new item", "new items") + "; " +
-                    Plural(plan.Preview.UnchangedCount, "unchanged value", "unchanged values") + ".");
-                var choiceRows = plan.Choices.Select(choice => choice.Key + ": " + PreviewValue(choice.SelectedValue) + " -> " +
+                var kept = plan.Choices.Count(choice => choice.Selected);
+                var added = GetPlanPreviewInfo(plan).NewCount;
+                summaryLines.Add(ManagerLocalization.IsEnglish
+                    ? Plural(plan.Choices.Count, "checkbox decision", "checkbox decisions") + "; " +
+                        Plural(kept, "current value kept", "current values kept") + "; " +
+                        Plural(added, "new item", "new items") + "; " +
+                        Plural(plan.Preview.UnchangedCount, "unchanged value", "unchanged values") + "."
+                    : ManagerLocalization.Translate("{0} checkbox decision(s); {1} current value(s) kept; {2} new item(s); {3} unchanged value(s).",
+                        plan.Choices.Count, kept, added, plan.Preview.UnchangedCount));
+                var choiceRows = plan.Choices.Select(choice => GetChoiceDisplayKey(choice) + ": " + PreviewValue(choice.SelectedValue) + " -> " +
                     PreviewValue(choice.Selected ? choice.SelectedValue : choice.OtherValue) +
-                    (choice.Selected ? " (keep current)" : " (use source default)")).ToList();
+                    " " + (choice.Selected ? ManagerLocalization.Translate("(keep current)") : ManagerLocalization.Translate("(use source default)"))).ToList();
                 var staticTabs = rebuildTabs ? GetPlanPreviewInfo(plan).Tabs
                     : Array.Empty<(string Title, IReadOnlyList<string> Rows)>();
                 var tabs = staticTabs.Concat(new[]
@@ -24122,14 +24889,14 @@ internal sealed partial class MainForm : Form
                     if (tab.Rows.Count > 0) nonEmptyDetailTabs.Add(tab.Title);
                     lines.Add(plan.Name);
                     lines.Add(plan.Current.Path);
-                    lines.AddRange(tab.Rows.Count == 0 ? new[] { "None." } : tab.Rows);
+                    lines.AddRange(tab.Rows.Count == 0 ? new[] { ManagerLocalization.Lookup("Ui.UpdateConfig.NoEntries") } : tab.Rows);
                     lines.Add("");
                 }
             }
             if (importScope.AllInstances && importScope.Skipped.Count > 0)
             {
                 summaryLines.Add("");
-                summaryLines.Add("Skipped instances:");
+                summaryLines.Add(ManagerLocalization.Lookup("Ui.UpdateConfig.SkippedInstancesHeading"));
                 summaryLines.AddRange(importScope.Skipped);
                 if (rebuildTabs) detailGroups["Skipped Instances"] = importScope.Skipped.ToList();
             }
@@ -24141,17 +24908,18 @@ internal sealed partial class MainForm : Form
                 {
                     // Keep empty instance sections in tabs that contain information for another target.
                     if (nonEmptyDetailTabs.Contains(group.Key) || group.Key == "Choices" || group.Key == "Skipped Instances")
-                        AddPreviewTab(group.Key, string.Join(Environment.NewLine, group.Value));
+                        AddPreviewTab(group.Key, string.Join(Environment.NewLine, group.Value),
+                            group.Key == "Skipped Instances" ? "Ui.UpdateConfig.SkippedInstancesTab" : null);
                 }
             }
             else
             {
                 previewTabText[summaryButton] = summaryText;
-                var choicesButton = previewTabText.Keys.FirstOrDefault(button => button.Text == "Choices");
+                var choicesButton = previewTabText.Keys.FirstOrDefault(button => Equals(button.Tag, "Choices"));
                 if (choicesButton is not null)
                     previewTabText[choicesButton] = string.Join(Environment.NewLine, detailGroups["Choices"]);
             }
-            SelectPreviewTab(previewTabText.Keys.FirstOrDefault(button => button.Text == selectedTitle) ?? summaryButton);
+            SelectPreviewTab(previewTabText.Keys.FirstOrDefault(button => Equals(button.Tag, selectedTitle)) ?? summaryButton);
             detailsDirty = false;
         }
 
@@ -24168,12 +24936,12 @@ internal sealed partial class MainForm : Form
             choiceHost.Enabled = false;
             previewFrame.Visible = false;
             detailsRowStyle.Height = 0;
-            detailsButton.Text = "Show details";
+            detailsButton.Text = ManagerLocalization.Translate("Show details");
             choiceControl?.Dispose();
             choiceHost.Controls.Clear();
             choiceControl = new Label
             {
-                Text = "Preparing instance previews...",
+                Text = ManagerLocalization.Translate("Preparing instance previews..."),
                 Dock = DockStyle.Top,
                 AutoSize = true,
                 Padding = new Padding(0, Zoomed(8), 0, Zoomed(8)),
@@ -24181,7 +24949,7 @@ internal sealed partial class MainForm : Form
                 ForeColor = PrimaryTextColor
             };
             choiceHost.Controls.Add(choiceControl);
-            summaryLabel.Text = "Preparing instance previews...";
+            summaryLabel.Text = ManagerLocalization.Translate("Preparing instance previews...");
             panel.PerformLayout();
             try
             {
@@ -24208,7 +24976,7 @@ internal sealed partial class MainForm : Form
             catch (Exception ex)
             {
                 if (!dialog.IsDisposed && !dialog.Disposing && dialog.Visible && dialog.DialogResult == DialogResult.None)
-                    summaryLabel.Text = "Could not prepare instance previews: " + ex.Message;
+                    summaryLabel.Text = ManagerLocalization.Translate("Could not prepare instance previews: {0}", ex.Message);
             }
             finally
             {
@@ -24334,20 +25102,20 @@ internal sealed partial class MainForm : Form
         var newRows = GetNewRowEntries(preview);
         var lines = new List<string>
         {
-            "Selected config:",
+            ManagerLocalization.Translate("Selected config:"),
             importedPath,
             "",
-            "Current config to update:",
+            ManagerLocalization.Translate("Current config to update:"),
             currentConfigPath,
             "",
-            "Matching values kept from current config: " + preview.KeptValues.Count.ToString(CultureInfo.InvariantCulture),
-            "Matching values already the same: " + preview.UnchangedCount.ToString(CultureInfo.InvariantCulture),
-            "New options from selected config kept: " + newOptions.Count.ToString(CultureInfo.InvariantCulture),
-            "New rows from selected config kept: " + newRows.Count.ToString(CultureInfo.InvariantCulture),
-            "Current full lists kept: " + preview.KeptStringListTables.Count.ToString(CultureInfo.InvariantCulture),
-            "Current table rows preserved: " + preview.PreservedTableRows.Count.ToString(CultureInfo.InvariantCulture),
-            "Current list items preserved: " + preview.PreservedListItems.Count.ToString(CultureInfo.InvariantCulture),
-            "Current values skipped: " + preview.SkippedOldValues.Count.ToString(CultureInfo.InvariantCulture)
+            ManagerLocalization.Translate("Matching values kept from current config: {0}", preview.KeptValues.Count.ToString(CultureInfo.InvariantCulture)),
+            ManagerLocalization.Translate("Matching values already the same: {0}", preview.UnchangedCount.ToString(CultureInfo.InvariantCulture)),
+            ManagerLocalization.Translate("New options from selected config kept: {0}", newOptions.Count.ToString(CultureInfo.InvariantCulture)),
+            ManagerLocalization.Translate("New rows from selected config kept: {0}", newRows.Count.ToString(CultureInfo.InvariantCulture)),
+            ManagerLocalization.Translate("Current full lists kept: {0}", preview.KeptStringListTables.Count.ToString(CultureInfo.InvariantCulture)),
+            ManagerLocalization.Translate("Current table rows preserved: {0}", preview.PreservedTableRows.Count.ToString(CultureInfo.InvariantCulture)),
+            ManagerLocalization.Translate("Current list items preserved: {0}", preview.PreservedListItems.Count.ToString(CultureInfo.InvariantCulture)),
+            ManagerLocalization.Translate("Current values skipped: {0}", preview.SkippedOldValues.Count.ToString(CultureInfo.InvariantCulture))
         };
 
         AddPreviewSection(
@@ -24361,7 +25129,7 @@ internal sealed partial class MainForm : Form
             "Current full lists kept",
             preview.KeptStringListTables
                 .OrderBy(item => item.Table, StringComparer.OrdinalIgnoreCase)
-                .Select(item => item.Table + ": " + item.ItemCount.ToString(CultureInfo.InvariantCulture) + " item(s)"));
+                .Select(item => ManagerLocalization.Translate("{0}: {1} item(s)", item.Table, item.ItemCount.ToString(CultureInfo.InvariantCulture))));
         AddPreviewSection(
             lines,
             "Current table rows preserved",
@@ -24461,20 +25229,20 @@ internal sealed partial class MainForm : Form
         var newRows = GetNewRowEntries(preview);
         var lines = new List<string>
         {
-            "MIZ:",
+            ManagerLocalization.Translate("MIZ:"),
             mizPath,
             "",
-            "Current config to replace:",
+            ManagerLocalization.Translate("Current config to replace:"),
             currentConfigPath,
             "",
-            "Matching values kept from current config: " + preview.KeptValues.Count.ToString(CultureInfo.InvariantCulture),
-            "Matching values already the same: " + preview.UnchangedCount.ToString(CultureInfo.InvariantCulture),
-            "New options from MIZ kept: " + newOptions.Count.ToString(CultureInfo.InvariantCulture),
-            "New rows from MIZ kept: " + newRows.Count.ToString(CultureInfo.InvariantCulture),
-            "Current full lists kept: " + preview.KeptStringListTables.Count.ToString(CultureInfo.InvariantCulture),
-            "Current table rows preserved: " + preview.PreservedTableRows.Count.ToString(CultureInfo.InvariantCulture),
-            "Current list items preserved: " + preview.PreservedListItems.Count.ToString(CultureInfo.InvariantCulture),
-            "Old values skipped: " + preview.SkippedOldValues.Count.ToString(CultureInfo.InvariantCulture)
+            ManagerLocalization.Translate("Matching values kept from current config: {0}", preview.KeptValues.Count.ToString(CultureInfo.InvariantCulture)),
+            ManagerLocalization.Translate("Matching values already the same: {0}", preview.UnchangedCount.ToString(CultureInfo.InvariantCulture)),
+            ManagerLocalization.Translate("New options from MIZ kept: {0}", newOptions.Count.ToString(CultureInfo.InvariantCulture)),
+            ManagerLocalization.Translate("New rows from MIZ kept: {0}", newRows.Count.ToString(CultureInfo.InvariantCulture)),
+            ManagerLocalization.Translate("Current full lists kept: {0}", preview.KeptStringListTables.Count.ToString(CultureInfo.InvariantCulture)),
+            ManagerLocalization.Translate("Current table rows preserved: {0}", preview.PreservedTableRows.Count.ToString(CultureInfo.InvariantCulture)),
+            ManagerLocalization.Translate("Current list items preserved: {0}", preview.PreservedListItems.Count.ToString(CultureInfo.InvariantCulture)),
+            ManagerLocalization.Translate("Old values skipped: {0}", preview.SkippedOldValues.Count.ToString(CultureInfo.InvariantCulture))
         };
 
         AddPreviewSection(
@@ -24488,7 +25256,7 @@ internal sealed partial class MainForm : Form
             "Current full lists kept",
             preview.KeptStringListTables
                 .OrderBy(item => item.Table, StringComparer.OrdinalIgnoreCase)
-                .Select(item => item.Table + ": " + item.ItemCount.ToString(CultureInfo.InvariantCulture) + " item(s)"));
+                .Select(item => ManagerLocalization.Translate("{0}: {1} item(s)", item.Table, item.ItemCount.ToString(CultureInfo.InvariantCulture))));
         AddPreviewSection(
             lines,
             "Current table rows preserved",
@@ -24535,7 +25303,7 @@ internal sealed partial class MainForm : Form
                 .ToList()),
             ("Kept Lists", preview.KeptStringListTables
                 .OrderBy(item => item.Table, StringComparer.OrdinalIgnoreCase)
-                .Select(item => item.Table + ": " + item.ItemCount.ToString(CultureInfo.InvariantCulture) + " item(s)")
+                .Select(item => ManagerLocalization.Translate("{0}: {1} item(s)", item.Table, item.ItemCount.ToString(CultureInfo.InvariantCulture)))
                 .ToList()),
             ("Preserved Rows", preview.PreservedTableRows
                 .OrderBy(item => item.Key, StringComparer.OrdinalIgnoreCase)
@@ -24595,7 +25363,7 @@ internal sealed partial class MainForm : Form
         {
             "NEW  " + FormatEntryAssignment(entry)
         };
-        var help = entry.EffectiveDescription.Trim();
+        var help = ManagerLocalization.Translate(entry.EffectiveDescription.Trim());
         if (!string.IsNullOrWhiteSpace(help))
         {
             lines.AddRange(help
@@ -24617,7 +25385,7 @@ internal sealed partial class MainForm : Form
         }
 
         lines.Add("");
-        lines.Add(title + ":");
+        lines.Add(ManagerLocalization.Translate(title + ":"));
         foreach (var row in listedRows.Take(limit))
         {
             lines.Add("  " + row);
@@ -24625,7 +25393,7 @@ internal sealed partial class MainForm : Form
 
         if (listedRows.Count > limit)
         {
-            lines.Add("  ...more not shown");
+            lines.Add("  " + ManagerLocalization.Translate("...more not shown"));
         }
     }
 
@@ -24658,10 +25426,10 @@ internal sealed partial class MainForm : Form
             return null;
         }
 
-        return "These player-modified values could not be preserved, so the clean defaults were used:" +
+        return ManagerLocalization.Translate("These player-modified values could not be preserved, so the clean defaults were used:") +
                Environment.NewLine + Environment.NewLine +
                string.Join(Environment.NewLine, defaultedValues.Select(value =>
-                   "  " + value.Table + "." + value.Key + "  (player value: " + PreviewValue(value.PlayerValue) + ")"));
+                   "  " + ManagerLocalization.Translate("{0}.{1}  (player value: {2})", value.Table, value.Key, PreviewValue(value.PlayerValue))));
     }
 
     private void ShowDefaultedPlayerValuesWarning(IEnumerable<DefaultedPlayerValue> values)
@@ -24676,7 +25444,7 @@ internal sealed partial class MainForm : Form
         MessageBox.Show(
             this,
             message,
-            "Some config values used defaults",
+            ManagerLocalization.Translate("Some config values used defaults"),
             MessageBoxButtons.OK,
             MessageBoxIcon.Warning);
     }
@@ -24768,7 +25536,7 @@ internal sealed partial class MainForm : Form
         if (!HasChanges() && duplicateTables.Count == 0)
         {
             var requirementErrors = _document.ValidateRequiredValues();
-            if (requirementErrors.Count > 0) { SetStatus(string.Join(" ", requirementErrors)); return; }
+            if (requirementErrors.Count > 0) { SetStatus(string.Join(" ", requirementErrors.Select(LocalizeTableValidationIssue))); return; }
             UpdateEditActionButtonStates();
             SetStatus(_undoStack.Count > 0 ? "No changes to save. Undo is still available." : "No changes to save.");
             _lastConfigSaveSucceeded = true;
@@ -24787,6 +25555,7 @@ internal sealed partial class MainForm : Form
             else
             {
                 _document.SavePrepared();
+                ClearSavedGridChanges();
             }
 
             foreach (var change in confirmedAircraft) change.Saved = true;
@@ -24799,7 +25568,7 @@ internal sealed partial class MainForm : Form
             {
                 ReloadCategoriesPreservingSelection();
                 pendingNewItemWarning =
-                    "The config was saved, but resolved NEW review markers could not be saved: " + ex.Message;
+                    ManagerLocalization.Lookup("Ui.NewReview.SaveAfterConfigFailed", ex.Message);
             }
 
             var presetSynced = TrySyncActivePresetFromLive(
@@ -24832,22 +25601,19 @@ internal sealed partial class MainForm : Form
                 ShowPendingNewItemWarning(pendingNewItemWarning);
                 MessageBox.Show(
                     this,
-                    "The live config was saved, but the active preset " +
-                    activePresetName +
-                    " could not be updated:" +
-                    Environment.NewLine +
-                    presetSyncError,
-                    "Preset save failed",
+                    ManagerLocalization.Translate("The live config was saved, but the active preset {0} could not be updated:\n{1}",
+                        activePresetName, presetSyncError).ReplaceLineEndings(Environment.NewLine),
+                    ManagerLocalization.Translate("Preset save failed"),
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Warning);
                 return;
             }
 
             var savedTarget = string.IsNullOrWhiteSpace(activePresetName)
-                ? "Saved config."
-                : "Saved config and preset " + activePresetName + ".";
+                ? _localization.Text("SavedConfig")
+                : ManagerLocalization.Translate("Saved config and preset {0}.", activePresetName);
             _lastConfigSaveSucceeded = string.IsNullOrWhiteSpace(pendingNewItemWarning);
-            SetStatus(_undoStack.Count > 0 ? savedTarget + " Undo is still available." : savedTarget);
+            SetStatus(_undoStack.Count > 0 ? savedTarget + " " + ManagerLocalization.Translate("Undo is still available.") : savedTarget);
             ShowPendingNewItemWarning(pendingNewItemWarning);
         }
         catch (Exception ex)
@@ -24856,7 +25622,8 @@ internal sealed partial class MainForm : Form
             _pendingNewItemSession?.ResetResolved();
             ReloadCategoriesPreservingSelection();
             _categoryList.Invalidate();
-            MessageBox.Show(this, ex.Message, "Save failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            var details = string.Join(Environment.NewLine, ex.Message.ReplaceLineEndings("\n").Split('\n').Select(LocalizeTableValidationIssue));
+            MessageBox.Show(this, details, _localization.Text("SaveFailed"), MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -24870,7 +25637,7 @@ internal sealed partial class MainForm : Form
         var name = _presetBox.Text.Trim();
         if (string.IsNullOrWhiteSpace(name))
         {
-            MessageBox.Show(this, "Type a preset name first.", "Save preset", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, ManagerLocalization.Translate("Type a preset name first."), ManagerLocalization.Translate("Save preset"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
 
@@ -24919,12 +25686,12 @@ internal sealed partial class MainForm : Form
                 applied++;
             }
 
-            using var optionsTransition = BeginOptionsTransition("Preset " + name);
+            using var optionsTransition = BeginOptionsTransition(PresetCausePrefix + name);
             MarkAllCategoryPanelsDirty();
             AddOptionsDependencies(undoValues.Select(item => item.Entry));
             if (undoValues.Count > 0)
             {
-                SetUndoAction("apply preset", () =>
+                SetUndoAction(UndoDescription("Ui.Undo.ApplyPreset"), () =>
                 {
                     foreach (var item in undoValues)
                     {
@@ -24932,7 +25699,7 @@ internal sealed partial class MainForm : Form
                     }
                 }, () =>
                 {
-                    using var optionsUndo = BeginOptionsTransition("Undo preset " + name);
+                    using var optionsUndo = BeginOptionsTransition(UndoPresetCausePrefix + name);
                     MarkAllCategoryPanelsDirty();
                     AddOptionsDependencies(undoValues.Select(item => item.Entry));
                     ReloadCategoriesPreservingSelection(refreshSelectedCategory: true);
@@ -24940,11 +25707,12 @@ internal sealed partial class MainForm : Form
             }
 
             ReloadCategoriesPreservingSelection(refreshSelectedCategory: true);
-            SetStatus($"Applied {applied.ToString(CultureInfo.InvariantCulture)} preset values. Use Save to write the config.");
+            SetStatus(ManagerLocalization.Translate("Applied {0} preset values. Use Save to write the config.",
+                applied.ToString(CultureInfo.InvariantCulture)));
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "Apply preset failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(this, ex.Message, ManagerLocalization.Translate("Apply preset failed"), MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -24994,6 +25762,6 @@ internal sealed partial class MainForm : Form
 
     private void SetStatus(string message)
     {
-        _status.Text = message;
+        _status.Text = ManagerLocalization.Translate(message);
     }
 }

@@ -16,7 +16,7 @@ internal sealed class RadarLoadingForm : Form
     private Bitmap? _sweep;
     private Rectangle _radarBounds;
     private Rectangle _statusBounds;
-    private string _stage = "Loading…";
+    private string _stage = ManagerLocalization.Translate("Loading…");
     private bool _finishing;
     private int _closeRequested;
     private readonly Color _managerBackground;
@@ -82,7 +82,7 @@ internal sealed class RadarLoadingForm : Form
         _managerBackground = background;
         _motionEnabled = !SystemInformation.HighContrast && SystemParametersInfo(0x1042, 0, out var animate, 0) && animate;
         Name = "FootholdRadarLoading";
-        Text = "Loading · Foothold Config Manager";
+        Text = ManagerLocalization.Translate("Loading · Foothold Config Manager");
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.Manual;
         ShowInTaskbar = false;
@@ -91,7 +91,7 @@ internal sealed class RadarLoadingForm : Form
         ForeColor = background.GetBrightness() < .5f ? Color.White : Color.FromArgb(20, 26, 35);
         Font = _statusFont;
         KeyPreview = true;
-        AccessibleName = "Configuration loading";
+        AccessibleName = ManagerLocalization.Translate("Configuration loading");
         AccessibleRole = AccessibleRole.ProgressBar;
         Bounds = bounds;
         SizeChanged += (_, _) => ArrangeRadar();

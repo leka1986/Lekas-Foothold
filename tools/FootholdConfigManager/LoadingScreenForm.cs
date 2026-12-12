@@ -5,6 +5,7 @@ namespace FootholdConfigManager;
 internal sealed class LoadingScreenForm : Form
 {
     internal Image LoadingIcon => _icon;
+    internal RuntimeSettings StartupSettings { get; }
     private readonly Rectangle _startupWorkingArea;
     private readonly Image _photo;
     private readonly Image _icon;
@@ -14,6 +15,11 @@ internal sealed class LoadingScreenForm : Form
     internal event EventHandler? CancelRequested;
 
     public LoadingScreenForm(int pictureIndex)
+        : this(pictureIndex, null)
+    {
+    }
+
+    internal LoadingScreenForm(int pictureIndex, RuntimeSettings? verifiedSettings)
     {
         var names = new[] { "apache-sunset-source.jpg", "apache-action-source.png", "carrier-launch-source.jpg" };
         if (pictureIndex is < 0 or > 2) throw new ArgumentOutOfRangeException(nameof(pictureIndex));
@@ -23,12 +29,14 @@ internal sealed class LoadingScreenForm : Form
         Icon = windowIcon;
         var cropTop = pictureIndex == 0 ? 90 : pictureIndex == 1 ? 135 : 0;
         PhotoSourceBounds = new Rectangle(0, cropTop, _photo.Width, _photo.Height - cropTop);
-        Text = "Loading · Foothold Config Manager";
+        // Match the Manager's saved language and monitor before its window exists.
+        var settings = verifiedSettings ?? RuntimeSettings.Load();
+        StartupSettings = settings;
+        ManagerLocalization.Activate(ManagerLocalization.Load(settings.UiLanguage));
+        Text = ManagerLocalization.Translate("Loading · Foothold Config Manager");
         Name = "FootholdLoadingScreen";
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.Manual;
-        // Match the Manager's saved-monitor choice before its window exists.
-        var settings = RuntimeSettings.Load();
         var areas = Screen.AllScreens.Select(screen => screen.WorkingArea).ToArray();
         var monitor = settings.WindowWidth > 0 && settings.WindowHeight > 0
             && settings.WindowLeft.HasValue && settings.WindowTop.HasValue
@@ -48,7 +56,7 @@ internal sealed class LoadingScreenForm : Form
         header.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         header.Controls.Add(new PictureBox { Image = _icon, Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom }, 0, 0);
         var title = new Label { Text = "FOOTHOLD", AutoSize = true, Font = new Font("Segoe UI", 23, FontStyle.Bold), Margin = new Padding(10, 0, 0, 0) };
-        var subtitle = new Label { Text = "CONFIG MANAGER", AutoSize = true, ForeColor = Color.FromArgb(212, 223, 228), Margin = new Padding(13, 0, 0, 0) };
+        var subtitle = new Label { Text = ManagerLocalization.Translate("CONFIG MANAGER"), AutoSize = true, ForeColor = Color.FromArgb(212, 223, 228), Margin = new Padding(13, 0, 0, 0) };
         var titles = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, FlowDirection = FlowDirection.TopDown, WrapContents = false };
         titles.Controls.Add(title);
         titles.Controls.Add(subtitle);
@@ -58,10 +66,10 @@ internal sealed class LoadingScreenForm : Form
         footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         footer.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         footer.RowStyles.Add(new RowStyle(SizeType.Absolute, 5));
-        _status = new Label { Text = "Loading configuration…", Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
-        _progress = new LoadingIndicator { Dock = DockStyle.Fill, Margin = new Padding(0), AccessibleName = "Loading progress", AccessibleRole = AccessibleRole.ProgressBar };
+        _status = new Label { Text = ManagerLocalization.Translate("Loading configuration…"), Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
+        _progress = new LoadingIndicator { Dock = DockStyle.Fill, Margin = new Padding(0), AccessibleName = ManagerLocalization.Translate("Loading progress"), AccessibleRole = AccessibleRole.ProgressBar };
         footer.Controls.Add(_status, 0, 0);
-        footer.Controls.Add(new Label { Text = "By Leka", AutoSize = true, Anchor = AnchorStyles.Right | AnchorStyles.Bottom, ForeColor = Color.FromArgb(190, 202, 210), Margin = new Padding(18, 0, 0, 2) }, 1, 0);
+        footer.Controls.Add(new Label { Text = ManagerLocalization.Translate("By {0}", "Leka"), AutoSize = true, Anchor = AnchorStyles.Right | AnchorStyles.Bottom, ForeColor = Color.FromArgb(190, 202, 210), Margin = new Padding(18, 0, 0, 2) }, 1, 0);
         footer.Controls.Add(_progress, 0, 1);
         Controls.Add(header);
         Controls.Add(footer);
@@ -75,7 +83,7 @@ internal sealed class LoadingScreenForm : Form
     private static Image LoadAsset(string name)
     {
         using var stream = typeof(LoadingScreenForm).Assembly.GetManifestResourceStream("FootholdConfigManager.Splash." + name)
-            ?? throw new InvalidOperationException("Loading artwork is missing: " + name);
+            ?? throw new InvalidOperationException(ManagerLocalization.Translate("Loading artwork is missing: {0}", name));
         using var image = Image.FromStream(stream);
         return new Bitmap(image);
     }
@@ -129,7 +137,7 @@ internal sealed class LoadingScreenForm : Form
         {
             _total = progress.Total is > 0 ? progress.Total : null;
             _completed = _total is { } total ? Math.Clamp(progress.Completed, 0, total) : 0;
-            AccessibleDescription = _total is { } count ? _completed + " of " + count : "Working";
+            AccessibleDescription = _total is { } count ? ManagerLocalization.Translate("{0} of {1}", _completed, count) : ManagerLocalization.Translate("Working");
             _animation.Enabled = Visible && _total is null;
             Invalidate();
         }

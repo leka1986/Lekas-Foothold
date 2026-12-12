@@ -29,19 +29,27 @@ internal static class WeatherMizService
 
     internal static bool BotOriginalsAvailable(string inputPath, string? missionsDirectory)
     {
-        return HasOriginals(Path.GetDirectoryName(Path.GetFullPath(inputPath))) || HasOriginals(missionsDirectory);
-        static bool HasOriginals(string? directory)
+        return FindBotOriginalsDirectory(Path.GetDirectoryName(Path.GetFullPath(inputPath))) is not null
+            || FindBotOriginalsDirectory(missionsDirectory) is not null;
+    }
+
+    internal static string? FindBotOriginalsDirectory(string? directory)
+    {
+        if (directory is null) return null;
+        var selected = new DirectoryInfo(directory);
+        for (DirectoryInfo? current = selected; current is not null; current = current.Parent)
         {
-            if (directory is null) return false;
-            if (Directory.Exists(Path.Combine(directory, ".dcssb"))) return true;
-            for (var current = new DirectoryInfo(directory); current is not null; current = current.Parent)
-            {
-                if (current.Name.Equals(".dcssb", StringComparison.OrdinalIgnoreCase)) return current.Exists;
-                if (current.Name.Equals("Missions", StringComparison.OrdinalIgnoreCase))
-                    return Directory.Exists(Path.Combine(current.FullName, ".dcssb"));
-            }
-            return false;
+            if (current.Name.Equals(".dcssb", StringComparison.OrdinalIgnoreCase))
+                return current.Exists ? current.FullName : null;
+
+            var missionsRoot = current.Name.Equals("Missions", StringComparison.OrdinalIgnoreCase);
+            if (!ReferenceEquals(current, selected) && !missionsRoot) continue;
+
+            var originalDirectory = Path.Combine(current.FullName, ".dcssb");
+            if (Directory.Exists(originalDirectory)) return originalDirectory;
+            if (missionsRoot) break;
         }
+        return null;
     }
 
     internal static PreparedMissionInput GetPreparedMissionInput(PreparedMissionTemplate template,
@@ -60,26 +68,26 @@ internal static class WeatherMizService
     internal static MissionSettingsImport ReadSettings(string mizPath, bool includeWeatherAndTime, bool includeMissionOptions)
     {
         if (!includeWeatherAndTime && !includeMissionOptions)
-            throw new InvalidDataException("Choose Weather + date & time, Mission options, or both to import.");
+            throw new InvalidDataException(ManagerLocalization.Translate("Choose Weather + date & time, Mission options, or both to import."));
         mizPath = Path.GetFullPath(mizPath);
         if (!IsMissionInputPath(mizPath))
-            throw new InvalidDataException("Choose a .miz or .miz.orig mission file.");
+            throw new InvalidDataException(ManagerLocalization.Translate("Choose a .miz or .miz.orig mission file."));
         using var sourceFile = new FileStream(mizPath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
         using var source = new ZipArchive(sourceFile, ZipArchiveMode.Read);
         var missions = source.Entries.Where(entry => entry.FullName == "mission").ToArray();
-        if (missions.Length != 1) throw new InvalidDataException("The MIZ must contain exactly one root mission entry.");
+        if (missions.Length != 1) throw new InvalidDataException(ManagerLocalization.Translate("The MIZ must contain exactly one root mission entry."));
         var bytes = ReadBytes(missions[0]);
         var offset = bytes.AsSpan().StartsWith(new byte[] { 0xEF, 0xBB, 0xBF }) ? 3 : 0;
         string text;
         try { text = Utf8.GetString(bytes, offset, bytes.Length - offset); }
-        catch (DecoderFallbackException error) { throw new InvalidDataException("The mission entry is not valid UTF-8.", error); }
+        catch (DecoderFallbackException error) { throw new InvalidDataException(ManagerLocalization.Translate("The mission entry is not valid UTF-8."), error); }
         var root = WeatherLua.Parse(text);
         var assignments = root.Statements.Statements.OfType<AssignmentStatementSyntax>()
             .Where(statement => statement.Variables.Count == 1
                 && statement.Variables[0] is IdentifierNameSyntax name && name.Identifier.Text == "mission").ToArray();
         if (assignments.Length != 1 || assignments[0].EqualsValues.Values.Count != 1
             || assignments[0].EqualsValues.Values[0] is not TableConstructorExpressionSyntax mission)
-            throw new InvalidDataException("Expected one literal mission table.");
+            throw new InvalidDataException(ManagerLocalization.Translate("Expected one literal mission table."));
         WeatherSettings? weather = null;
         MissionDateTimeSettings? dateTime = null;
         if (includeWeatherAndTime)
@@ -91,9 +99,9 @@ internal static class WeatherMizService
                 dateTime = new MissionDateTimeSettings { ChangeDate = true,
                     MissionDate = new DateTime(ImportInteger(date, "Year"), ImportInteger(date, "Month"), ImportInteger(date, "Day")),
                     StartTimeSeconds = ReadRootValue("start_time") is double seconds ? seconds
-                        : throw new InvalidDataException("Mission start_time must be a literal number.") };
+                        : throw new InvalidDataException(ManagerLocalization.Translate("Mission start_time must be a literal number.")) };
             }
-            catch (ArgumentOutOfRangeException error) { throw new InvalidDataException("The selected MIZ contains an invalid mission date.", error); }
+            catch (ArgumentOutOfRangeException error) { throw new InvalidDataException(ManagerLocalization.Translate("The selected MIZ contains an invalid mission date."), error); }
             dateTime.Validate();
             weather.ChangeDateTime = weather.ChangeMissionDate = true;
             weather.MissionDate = dateTime.MissionDate;
@@ -107,8 +115,8 @@ internal static class WeatherMizService
         TableFieldSyntax? RootField(string key, bool optional = false)
         {
             var fields = mission.Fields.Where(field => MissionWeather.FieldName(field) == key).ToArray();
-            if (fields.Length > 1) throw new InvalidDataException("Duplicate mission field: " + key);
-            if (fields.Length == 0 && !optional) throw new InvalidDataException("The mission is missing " + key + ".");
+            if (fields.Length > 1) throw new InvalidDataException(ManagerLocalization.Translate("Duplicate mission field: {0}", key));
+            if (fields.Length == 0 && !optional) throw new InvalidDataException(ManagerLocalization.Translate("The mission is missing {0}.", key));
             return fields.SingleOrDefault();
         }
         LuaDataTable ReadRootTable(string key, bool optional = false)
@@ -116,7 +124,7 @@ internal static class WeatherMizService
             var field = RootField(key, optional);
             if (field is null) return new LuaDataTable();
             if (MissionWeather.FieldValue(field) is not TableConstructorExpressionSyntax table)
-                throw new InvalidDataException("Expected a literal " + key + " table in the selected MIZ.");
+                throw new InvalidDataException(ManagerLocalization.Translate("Expected a literal {0} table in the selected MIZ.", key));
             return WeatherLua.ReadTable(table, rejectDuplicates: true);
         }
     }
@@ -124,13 +132,13 @@ internal static class WeatherMizService
     private static WeatherSettings ReadImportedWeather(LuaDataTable weather)
     {
         if (ImportNumber(weather, "atmosphere_type", 0) != 0)
-            throw new InvalidDataException("This MIZ uses unsupported dynamic weather. Import Mission options only to leave its weather unchanged.");
+            throw new InvalidDataException(ManagerLocalization.Translate("This MIZ uses unsupported dynamic weather. Import Mission options only to leave its weather unchanged."));
         if (ImportNumber(weather, "type_weather", 0) != 0)
-            throw new InvalidDataException("This MIZ uses an unsupported weather type. Import Mission options only to leave its weather unchanged.");
+            throw new InvalidDataException(ManagerLocalization.Translate("This MIZ uses an unsupported weather type. Import Mission options only to leave its weather unchanged."));
         var clouds = ImportTable(weather, "clouds");
         var preset = ImportText(clouds, "preset");
         if (preset is not null && string.IsNullOrWhiteSpace(preset))
-            throw new InvalidDataException("The mission cloud preset must be a nonempty literal string.");
+            throw new InvalidDataException(ManagerLocalization.Translate("The mission cloud preset must be a nonempty literal string."));
         var density = ImportInteger(clouds, "density");
         var precipitation = ImportInteger(clouds, "iprecptns");
         var wind = ImportTable(weather, "wind");
@@ -153,7 +161,7 @@ internal static class WeatherMizService
         if (!settings.DustEnabled && settings.DustVisibilityMeters == 0) settings.DustVisibilityMeters = 300;
         ReadImportedFog(weather, settings);
         if (settings.DustEnabled && settings.FogMode != "off")
-            throw new InvalidDataException("DCS cannot enable fog and dust at the same time. The selected MIZ settings were not imported.");
+            throw new InvalidDataException(ManagerLocalization.Translate("DCS cannot enable fog and dust at the same time. The selected MIZ settings were not imported."));
         return settings;
 
         WeatherWind Wind(string key)
@@ -167,11 +175,11 @@ internal static class WeatherMizService
     {
         var fog = ImportTable(weather, "fog2", optional: true);
         if (!fog.Contains("mode") && ImportBoolean(weather, "enable_fog"))
-            throw new InvalidDataException("This MIZ uses unsupported legacy fog. Import Mission options only to leave its weather unchanged.");
+            throw new InvalidDataException(ManagerLocalization.Translate("This MIZ uses unsupported legacy fog. Import Mission options only to leave its weather unchanged."));
         settings.FogMode = ImportNumber(fog, "mode", 1) switch
         {
             1 => "off", 2 => "auto", 4 => "manual",
-            _ => throw new InvalidDataException("The mission uses an unsupported fog mode.")
+            _ => throw new InvalidDataException(ManagerLocalization.Translate("The mission uses an unsupported fog mode."))
         };
         if (settings.FogMode != "manual") return;
         var manual = ImportTable(fog, "manual");
@@ -180,7 +188,7 @@ internal static class WeatherMizService
         foreach (var pair in manual.Entries.Where(pair => pair.Key is double).OrderBy(pair => (double)pair.Key))
         {
             if ((double)pair.Key != nextIndex++ || pair.Value is not LuaDataTable frame)
-                throw new InvalidDataException("Manual fog must contain consecutive literal frames starting at 1.");
+                throw new InvalidDataException(ManagerLocalization.Translate("Manual fog must contain consecutive literal frames starting at 1."));
             settings.FogFrames.Add(new WeatherFogFrame { TimeSeconds = ImportNumber(frame, "time"),
                 VisibilityMeters = ImportNumber(frame, "visibility"), ThicknessMeters = ImportNumber(frame, "thickness") });
         }
@@ -226,7 +234,7 @@ internal static class WeatherMizService
             if (!table.Contains(key)) return;
             if (typeof(T) == typeof(int)) option.Value = (T)(object)ImportInteger(table, key);
             else if (table.Get(key) is T value) option.Value = value;
-            else throw new InvalidDataException("Mission option '" + key + "' has an invalid literal type.");
+            else throw new InvalidDataException(ManagerLocalization.Translate("Mission option '{0}' has an invalid literal type.", key));
             option.Enforce = true;
         }
     }
@@ -238,14 +246,14 @@ internal static class WeatherMizService
         {
             if (pair.Key is not double roleId || roleId != Math.Truncate(roleId) || roleId < 1 || roleId > 6
                 || pair.Value is not LuaDataTable role)
-                throw new InvalidDataException("Extended F10 must contain literal role tables numbered 1 through 6.");
+                throw new InvalidDataException(ManagerLocalization.Translate("Extended F10 must contain literal role tables numbered 1 through 6."));
             var options = settings.ExtendedF10[(int)roleId];
             options.View = ImportText(role, "f10ViewOption", options.View)!;
             var mask = ImportTable(role, "visibleUnitLayersMask", optional: true);
             foreach (var bit in mask.Entries)
             {
                 if (bit.Key is not double index || index != Math.Truncate(index) || index < 0 || index > 14 || bit.Value is not bool visible)
-                    throw new InvalidDataException("Extended F10 visibility layers must be true or false at indices 0 through 14.");
+                    throw new InvalidDataException(ManagerLocalization.Translate("Extended F10 visibility layers must be true or false at indices 0 through 14."));
                 options.VisibleUnitLayers[(int)index] = visible;
             }
         }
@@ -255,21 +263,21 @@ internal static class WeatherMizService
     {
         if (!table.Contains(key) && optional) return new LuaDataTable();
         return table.Get(key) is LuaDataTable value ? value
-            : throw new InvalidDataException("Mission setting '" + key + "' must be a literal table.");
+            : throw new InvalidDataException(ManagerLocalization.Translate("Mission setting '{0}' must be a literal table.", key));
     }
 
     private static double ImportNumber(LuaDataTable table, string key, double? fallback = null)
     {
         if (!table.Contains(key) && fallback.HasValue) return fallback.Value;
         return table.Get(key) is double value && double.IsFinite(value) ? value
-            : throw new InvalidDataException("Mission setting '" + key + "' must be a finite literal number.");
+            : throw new InvalidDataException(ManagerLocalization.Translate("Mission setting '{0}' must be a finite literal number.", key));
     }
 
     private static int ImportInteger(LuaDataTable table, string key)
     {
         var value = ImportNumber(table, key);
         if (value != Math.Truncate(value) || value < int.MinValue || value > int.MaxValue)
-            throw new InvalidDataException("Mission setting '" + key + "' must be a whole number.");
+            throw new InvalidDataException(ManagerLocalization.Translate("Mission setting '{0}' must be a whole number.", key));
         return (int)value;
     }
 
@@ -277,7 +285,7 @@ internal static class WeatherMizService
     {
         if (!table.Contains(key)) return fallback;
         return table.Get(key) is bool value ? value
-            : throw new InvalidDataException("Mission setting '" + key + "' must be true or false.");
+            : throw new InvalidDataException(ManagerLocalization.Translate("Mission setting '{0}' must be true or false.", key));
     }
 
     private static string? ImportText(LuaDataTable table, string key, string? fallback = null)
@@ -286,7 +294,7 @@ internal static class WeatherMizService
         var value = table.Get(key);
         if (value is string text) return text;
         if (value is null && fallback is null) return null;
-        throw new InvalidDataException("Mission setting '" + key + "' must be a literal string.");
+        throw new InvalidDataException(ManagerLocalization.Translate("Mission setting '{0}' must be a literal string.", key));
     }
 
     public static WeatherMizResult Apply(string mizPath, WeatherSettings settings, bool replaceOriginal)
@@ -326,17 +334,19 @@ internal static class WeatherMizService
     {
         token.ThrowIfCancellationRequested();
         var warehouseOnly = weather is null && options is null && warehouseCopy is not null;
-        if (warehouseOnly && configMembers.Count != 0) throw new InvalidDataException("Warehouse-only copying must preserve the release Config members.");
+        if (warehouseOnly && configMembers.Count != 0) throw new InvalidDataException(ManagerLocalization.Translate("Warehouse-only copying must preserve the release Config members."));
         if (warehouseCopy is not null && Convert.ToHexString(SHA256.HashData(warehouseCopy.Bytes)) != warehouseCopy.Sha256)
-            throw new InvalidDataException("The reviewed warehouse snapshot changed. Prepare and review again.");
+            throw new InvalidDataException(ManagerLocalization.Translate("The reviewed warehouse snapshot changed. Prepare and review again."));
         if (!warehouseOnly && (template.ConfigMembers.Count == 0 || configMembers.Count != template.ConfigMembers.Count
             || template.ConfigMembers.Any(member => !configMembers.ContainsKey(member.Name))
             || configMembers.Keys.Any(name => !template.ConfigMembers.Any(member => member.Name == name))))
-            throw new InvalidDataException("A matching destination Config snapshot is required for every Config member in this generated mission.");
+            throw new InvalidDataException(ManagerLocalization.Translate("A matching destination Config snapshot is required for every Config member in this generated mission."));
         if (!Path.IsPathFullyQualified(outputPath) || !Directory.Exists(Path.GetDirectoryName(outputPath)))
-            throw new DirectoryNotFoundException("The reviewed mission destination folder is unavailable.");
+            throw new DirectoryNotFoundException(ManagerLocalization.Translate("The reviewed mission destination folder is unavailable."));
         var directory = Path.GetDirectoryName(Path.GetFullPath(outputPath))!;
-        outputPath = Path.Combine(directory, WeatherExportNames.Normalize(Path.GetFileName(outputPath), template.SourcePath, directory, false));
+        var original = outputPath.EndsWith(".miz.orig", StringComparison.OrdinalIgnoreCase);
+        outputPath = Path.Combine(directory, WeatherExportNames.Normalize(Path.GetFileName(outputPath), template.SourcePath, directory,
+            keepBoth: false, original: original));
         return ApplySettingsCore(template.SourcePath, weather, options, false, null, keepBackup: false,
             prepared: template, configMembers: warehouseOnly ? null : configMembers, preparedOutputPath: outputPath,
             replacePreparedOutput: replaceExisting, cancellationToken: token, reviewedIdentity: reviewedIdentity, warehouseCopy: warehouseCopy, preparedInput: preparedInput)!.OutputPath;
@@ -351,15 +361,15 @@ internal static class WeatherMizService
     {
         mizPath = Path.GetFullPath(mizPath);
         if (!IsMissionInputPath(mizPath))
-            throw new InvalidDataException("Choose a .miz or .miz.orig mission file.");
-        if (settings is null && options is null && dateTime is null && warehouseCopy is null) throw new InvalidDataException("Choose Weather, Date & time, Mission options, or a combination to apply.");
+            throw new InvalidDataException(ManagerLocalization.Translate("Choose a .miz or .miz.orig mission file."));
+        if (settings is null && options is null && dateTime is null && warehouseCopy is null) throw new InvalidDataException(ManagerLocalization.Translate("Choose Weather, Date & time, Mission options, or a combination to apply."));
         var warehouseOnly = warehouseCopy is not null && settings is null && options is null && dateTime is null;
         settings?.Validate();
         options?.Validate();
         dateTime?.Validate();
-        if (settings?.DynamicWeather == true) throw new InvalidDataException("Only static weather editing is supported.");
+        if (settings?.DynamicWeather == true) throw new InvalidDataException(ManagerLocalization.Translate("Only static weather editing is supported."));
         if (settings is { DustEnabled: true, FogMode: not "off" })
-            throw new InvalidDataException("DCS cannot enable fog and dust at the same time. Turn one off before exporting.");
+            throw new InvalidDataException(ManagerLocalization.Translate("DCS cannot enable fog and dust at the same time. Turn one off before exporting."));
         using var sourceFile = new FileStream(mizPath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
         byte[] newMission;
         byte[]? newOptions = null;
@@ -372,7 +382,7 @@ internal static class WeatherMizService
         using (var source = new ZipArchive(sourceFile, ZipArchiveMode.Read, leaveOpen: true))
         {
             var missions = source.Entries.Where(entry => entry.FullName == "mission").ToArray();
-            if (missions.Length != 1) throw new InvalidDataException("The MIZ must contain exactly one root mission entry.");
+            if (missions.Length != 1) throw new InvalidDataException(ManagerLocalization.Translate("The MIZ must contain exactly one root mission entry."));
             var entry = missions[0];
             var bytes = prepared?.MissionBytes ?? ReadBytes(entry);
             if (warehouseOnly) newMission = bytes;
@@ -395,14 +405,14 @@ internal static class WeatherMizService
             if (options?.Labels.Enforce == true)
             {
                 var optionEntries = source.Entries.Where(item => item.FullName == "options").ToArray();
-                if (optionEntries.Length > 1) throw new InvalidDataException("The MIZ contains duplicate root options entries.");
+                if (optionEntries.Length > 1) throw new InvalidDataException(ManagerLocalization.Translate("The MIZ contains duplicate root options entries."));
                 var optionEntry = optionEntries.SingleOrDefault();
                 var optionBytes = prepared is not null ? prepared.OptionsBytes ?? Array.Empty<byte>()
                     : optionEntry is null ? Array.Empty<byte>() : ReadBytes(optionEntry);
                 var optionBom = optionBytes.AsSpan().StartsWith(new byte[] { 0xEF, 0xBB, 0xBF });
                 string optionText;
                 try { optionText = optionEntry is null ? "options = {}" : Utf8.GetString(optionBytes, optionBom ? 3 : 0, optionBytes.Length - (optionBom ? 3 : 0)); }
-                catch (DecoderFallbackException error) { throw new InvalidDataException("The options entry is not valid UTF-8.", error); }
+                catch (DecoderFallbackException error) { throw new InvalidDataException(ManagerLocalization.Translate("The options entry is not valid UTF-8."), error); }
                 var editedOptions = MissionOptions.ApplyEnforcedLabels(optionText, options.Labels.Value);
                 if (optionEntry is null || editedOptions != optionText)
                 {
@@ -441,11 +451,11 @@ internal static class WeatherMizService
                     {
                         choice = chooseDestination(new WeatherMizNamingContext(mizPath, sourceStartTime) { ExistingChoice = choice });
                         if (choice is null) return null;
-                        if (!Path.IsPathFullyQualified(choice.Directory)) throw new InvalidDataException("Choose a full mission destination folder.");
+                        if (!Path.IsPathFullyQualified(choice.Directory)) throw new InvalidDataException(ManagerLocalization.Translate("Choose a full mission destination folder."));
                         directory = Path.GetFullPath(choice.Directory);
-                        if (!Directory.Exists(directory)) throw new DirectoryNotFoundException("The selected mission destination folder is unavailable: " + directory);
+                        if (!Directory.Exists(directory)) throw new DirectoryNotFoundException(ManagerLocalization.Translate("The selected mission destination folder is unavailable: {0}", directory));
                         if (choice.SaveAsOriginal && !BotOriginalsAvailable(mizPath, choice.OriginalMissionsDirectory ?? directory))
-                            throw new InvalidDataException("DCSServerBot originals are available only for a detected bot mission folder.");
+                            throw new InvalidDataException(ManagerLocalization.Translate("DCSServerBot originals are available only for a detected bot mission folder."));
                         selectedName = WeatherExportNames.Normalize(choice.FileName, mizPath, directory,
                             choice.KeepBoth || choice.ReplacementIdentity is not null, choice.SaveAsOriginal);
                         if (choice.ReplacementIdentity is { } replacement)
@@ -453,14 +463,14 @@ internal static class WeatherMizService
                             var candidate = Path.GetFullPath(Path.Combine(directory, selectedName));
                             if (!choice.SaveAsOriginal || choice.KeepBoth || !replacement.Exists
                                 || !candidate.Equals(replacement.Path, StringComparison.OrdinalIgnoreCase))
-                                throw new InvalidDataException("Only a confirmed DCSServerBot original can be replaced here.");
+                                throw new InvalidDataException(ManagerLocalization.Translate("Only a confirmed DCSServerBot original can be replaced here."));
                             replacement.RequireUnchanged();
                             if (candidate.Equals(mizPath, StringComparison.OrdinalIgnoreCase))
                             {
                                 sourceFile.Position = 0;
                                 if (sourceFile.Length != replacement.Length
                                     || !Convert.ToHexString(SHA256.HashData(sourceFile)).Equals(replacement.Sha256, StringComparison.OrdinalIgnoreCase))
-                                    throw new InvalidDataException("The source original changed while settings were being prepared. Choose it again.");
+                                    throw new InvalidDataException(ManagerLocalization.Translate("The source original changed while settings were being prepared. Choose it again."));
                             }
                             reviewedIdentity = replacement;
                             preparedOutputPath = outputPath = candidate;
@@ -475,7 +485,7 @@ internal static class WeatherMizService
                         if (chooseDestination is not null && candidate.Equals(mizPath, StringComparison.OrdinalIgnoreCase))
                         {
                             if (choice!.KeepBoth) continue;
-                            throw new InvalidDataException("Choose a different output path to keep the original MIZ unchanged.");
+                            throw new InvalidDataException(ManagerLocalization.Translate("Choose a different output path to keep the original MIZ unchanged."));
                         }
                         try
                         {
@@ -527,7 +537,7 @@ internal static class WeatherMizService
                         {
                             cancellationToken.ThrowIfCancellationRequested();
                             var oldConfig = staged.GetEntry(replacement.Key)
-                                ?? throw new InvalidDataException("The prepared Config member is missing: " + replacement.Key);
+                                ?? throw new InvalidDataException(ManagerLocalization.Translate("The prepared Config member is missing: {0}", replacement.Key));
                             var timestamp = oldConfig.LastWriteTime;
                             var attributes = oldConfig.ExternalAttributes;
                             oldConfig.Delete();
@@ -541,7 +551,7 @@ internal static class WeatherMizService
                     {
                         cancellationToken.ThrowIfCancellationRequested();
                         var oldWarehouses = staged.GetEntry("warehouses")
-                            ?? throw new InvalidDataException("The new mission is missing its root warehouses member.");
+                            ?? throw new InvalidDataException(ManagerLocalization.Translate("The new mission is missing its root warehouses member."));
                         var timestamp = oldWarehouses.LastWriteTime;
                         var attributes = oldWarehouses.ExternalAttributes;
                         oldWarehouses.Delete();
@@ -558,34 +568,34 @@ internal static class WeatherMizService
                     {
                         var mission = check.Entries.Where(item => item.FullName == "mission").ToArray();
                         if (mission.Length != 1 || !ReadBytes(mission[0]).SequenceEqual(newMission))
-                            throw new InvalidDataException("The staged mission failed verification.");
+                            throw new InvalidDataException(ManagerLocalization.Translate("The staged mission failed verification."));
                     }
                     if (newOptions is not null)
                     {
                         var companion = check.Entries.Where(item => item.FullName == "options").ToArray();
                         if (companion.Length != 1 || !ReadBytes(companion[0]).SequenceEqual(newOptions))
-                            throw new InvalidDataException("The staged mission options failed verification.");
+                            throw new InvalidDataException(ManagerLocalization.Translate("The staged mission options failed verification."));
                     }
                     if (configMembers is not null)
                         foreach (var replacement in configMembers)
                         {
                             var configs = check.Entries.Where(item => item.FullName == replacement.Key).ToArray();
                             if (configs.Length != 1 || !ReadBytes(configs[0]).SequenceEqual(replacement.Value))
-                                throw new InvalidDataException("The staged Config failed verification: " + replacement.Key);
+                                throw new InvalidDataException(ManagerLocalization.Translate("The staged Config failed verification: {0}", replacement.Key));
                         }
                     if (warehouseCopy is not null)
                     {
                         var warehouses = check.Entries.Where(item => item.FullName == "warehouses").ToArray();
                         if (warehouses.Length != 1 || !ReadBytes(warehouses[0]).SequenceEqual(warehouseCopy.Bytes))
-                            throw new InvalidDataException("The staged warehouses failed verification.");
+                            throw new InvalidDataException(ManagerLocalization.Translate("The staged warehouses failed verification."));
                     }
                     var actual = check.Entries.Where(item => IsUnchanged(item.FullName)).Select(Fingerprint).ToArray();
                     if (actual.Length != unchanged.Count)
-                        throw new InvalidDataException("The staged MIZ changed its member list.");
+                        throw new InvalidDataException(ManagerLocalization.Translate("The staged MIZ changed its member list."));
                     for (var i = 0; i < actual.Length; i++)
                         if (actual[i].Name != unchanged[i].Name || actual[i].Length != unchanged[i].Length
                             || !actual[i].Hash.SequenceEqual(unchanged[i].Hash))
-                            throw new InvalidDataException("The staged MIZ changed an unrelated entry: " + unchanged[i].Name);
+                            throw new InvalidDataException(ManagerLocalization.Translate("The staged MIZ changed an unrelated entry: {0}", unchanged[i].Name));
                 }
                 cancellationToken.ThrowIfCancellationRequested();
                 publicationIdentity?.RequireUnchanged(reservation);

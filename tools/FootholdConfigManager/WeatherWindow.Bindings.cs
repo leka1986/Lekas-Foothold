@@ -1,20 +1,20 @@
-using System.Globalization;
-
 namespace FootholdConfigManager;
 
 internal sealed partial class WeatherWindow
 {
     private WeatherSettings? _legacyDynamicSettings;
 
-    internal WeatherSettings ReadSettings()
+    internal WeatherSettings ReadSettings() => CaptureSettings(commitMissionDate: true);
+
+    private WeatherSettings CaptureSettings(bool commitMissionDate)
     {
         if (_legacyDynamicSettings is not null)
-            throw new InvalidDataException("This saved profile uses dynamic weather. Choose a static profile, or turn off Apply Weather to edit mission options only.");
+            throw new InvalidDataException(ManagerLocalization.Translate("This saved profile uses dynamic weather. Choose a static profile, or turn off Apply Weather to edit mission options only."));
         if (_catalog is null || _cloudPreset.SelectedItem is not CloudChoice cloud)
-            throw new InvalidDataException("Choose a DCS installation and load its presets first.");
-        if (!_fogGrid.EndEdit())
-            throw new InvalidDataException("Finish editing the weather table before dropping a MIZ.");
-        CommitSelectedMissionDate();
+            throw new InvalidDataException(ManagerLocalization.Translate("Choose a DCS installation and load its presets first."));
+        if (_fogMode.SelectedIndex == 2 && !TryCommitFogInputs())
+            throw new InvalidDataException(_fogError.Text);
+        if (commitMissionDate) CommitSelectedMissionDate();
         var settings = new WeatherSettings
         {
             CloudMode = cloud.Mode, CloudPreset = cloud.Preset?.Id, CloudBaseMeters = _baseMeters,
@@ -34,12 +34,10 @@ internal sealed partial class WeatherWindow
             StartTimeSeconds = SelectedStartTime.TotalSeconds
         };
         if (settings.FogMode == "manual")
-            settings.FogFrames = _fogGrid.Rows.Cast<DataGridViewRow>().Where(row => !row.IsNewRow).Select(row =>
-                new WeatherFogFrame { TimeSeconds = FogSeconds(row.Cells[0].Value),
-                    VisibilityMeters = GridNumber(row.Cells[1].Value), ThicknessMeters = GridNumber(row.Cells[2].Value) }).ToList();
+            settings.FogFrames = _fogFrames.Select(CopyFogFrame).ToList();
         settings.Validate();
         if (settings.DustEnabled && settings.FogMode != "off")
-            throw new InvalidDataException("DCS cannot enable fog and dust at the same time. Turn one off before exporting.");
+            throw new InvalidDataException(ManagerLocalization.Translate("DCS cannot enable fog and dust at the same time. Turn one off before exporting."));
         return settings;
 
         WeatherWind Wind(int index) => new()
@@ -82,11 +80,7 @@ internal sealed partial class WeatherWindow
             Set(_visibility, settings.VisibilityMeters / 1000);
             Set(_turbulence, settings.TurbulenceMps / WeatherSettings.KnotsToMps);
             _fogMode.SelectedIndex = settings.FogMode == "off" ? 0 : settings.FogMode == "auto" ? 1 : 2;
-            _fogGrid.Rows.Clear();
-            foreach (var frame in settings.FogFrames)
-                _fogGrid.Rows.Add(((int)(frame.TimeSeconds / 3600)).ToString("D2") + ":" + ((int)(frame.TimeSeconds % 3600 / 60)).ToString("D2") + ":" + ((int)(frame.TimeSeconds % 60)).ToString("D2"),
-                    frame.VisibilityMeters, frame.ThicknessMeters);
-            if (_fogGrid.Rows.Count == 1) _fogGrid.Rows.Add("00:00", 1500d, 200d);
+            LoadFogFrames(settings.FogFrames);
             _haloMode.SelectedItem = _haloMode.Items.Cast<DcsHaloPreset>().FirstOrDefault(item => item.Id == settings.HaloMode)
                 ?? _haloMode.Items.Cast<DcsHaloPreset>().First(item => item.Id == "auto");
             _crystals.SelectedItem = _crystals.Items.Cast<DcsHaloPreset>().FirstOrDefault(item => item.Id == settings.HaloCrystalPreset);
@@ -115,8 +109,8 @@ internal sealed partial class WeatherWindow
         try
         {
             _haloMode.Items.Clear();
-            _haloMode.Items.Add(new DcsHaloPreset("off", "Off", null));
-            _haloMode.Items.Add(new DcsHaloPreset("auto", "Automatic", null));
+            _haloMode.Items.Add(DcsHaloPreset.Off);
+            _haloMode.Items.Add(DcsHaloPreset.Automatic);
             foreach (var mode in _catalog!.HaloPresets) _haloMode.Items.Add(mode);
             _crystals.Items.Clear();
             foreach (var preset in _catalog.CrystalPresets) _crystals.Items.Add(preset);
@@ -141,50 +135,41 @@ internal sealed partial class WeatherWindow
         if (_updating || _windSpeed[2] is null || _pressureUnit is null) return;
         if (_workspaceTabs.SelectedIndex == 2)
         {
-            _summary.Text = "Import selected settings into the editors; the source MIZ stays unchanged.";
+            _summary.Text = ManagerLocalization.Translate("Import selected settings into the editors; the source MIZ stays unchanged.");
             return;
         }
         var timeDescription = _changeTime.Checked || _changeDate.Checked
-            ? (_changeDate.Checked ? _date.DateDraftSummary : "Keep mission date") + " · " + (_changeTime.Checked ? SelectedStartTime.ToString(@"hh\:mm\:ss") : "Keep mission time")
-            : "Keep mission date & time";
+            ? ManagerLocalization.Translate("{0} · {1}", _changeDate.Checked ? _date.DateDraftSummary : ManagerLocalization.Translate("Keep mission date"), _changeTime.Checked ? SelectedStartTime.ToString(@"hh\:mm\:ss") : ManagerLocalization.Translate("Keep mission time"))
+            : ManagerLocalization.Translate("Keep mission date & time");
         if (!_applyWeather.Checked)
         {
-            _summary.Text = _changeTime.Checked || _changeDate.Checked ? timeDescription + (_applyMissionOptions.Checked ? " · Mission options included" : "")
-                : _applyMissionOptions.Checked ? "Mission options will be applied on drop." : "Select settings to apply.";
+            _summary.Text = _changeTime.Checked || _changeDate.Checked ? (_applyMissionOptions.Checked ? ManagerLocalization.Translate("{0} · Mission options included", timeDescription) : timeDescription)
+                : _applyMissionOptions.Checked ? ManagerLocalization.Translate("Mission options will be applied on drop.") : ManagerLocalization.Translate("Select settings to apply.");
             return;
         }
         if (_workspaceTabs.SelectedIndex == 1)
         {
-            _summary.Text = _applyMissionOptions.Checked ? "Mission options will be applied on drop." : "Mission options are not included in this export.";
+            _summary.Text = _applyMissionOptions.Checked ? ManagerLocalization.Translate("Mission options will be applied on drop.") : ManagerLocalization.Translate("Mission options are not included in this export.");
             return;
         }
-        if (_legacyDynamicSettings is not null) { _summary.Text = "Unsupported dynamic profile · choose a static profile, or apply mission options only."; return; }
-        if (_catalog is null) { _summary.Text = "Choose a DCS installation to prepare weather."; return; }
+        if (_legacyDynamicSettings is not null) { _summary.Text = ManagerLocalization.Translate("Unsupported dynamic profile · choose a static profile, or apply mission options only."); return; }
+        if (_catalog is null) { _summary.Text = ManagerLocalization.Translate("Choose a DCS installation to prepare weather."); return; }
         var cloud = _cloudPreset.SelectedItem as CloudChoice;
-        var weather = (cloud?.ToString() ?? "Clouds") + " · " + _base.Value.ToString("N0") + " " + (_baseUnit.SelectedIndex == 0 ? "ft" : "m") + " base";
-        _summary.Text = weather + " · ground wind " + _windSpeed[2].Value.ToString("0") + " kt · "
-            + _temperature.Value.ToString("0.#") + " °C · " + _pressure.Value.ToString("0.##") + " " + _pressureUnit.Text + " · "
-            + timeDescription;
+        _summary.Text = ManagerLocalization.Translate("{0} · {1:N0} {2} base · ground wind {3:0} kt · {4:0.#} °C · {5:0.##} {6} · {7}",
+            cloud?.ToString() ?? ManagerLocalization.Translate("Clouds"), _base.Value, _baseUnit.SelectedIndex == 0 ? "ft" : "m",
+            _windSpeed[2].Value, _temperature.Value, _pressure.Value, _pressureUnit.Text, timeDescription);
     }
 
-    private static double GridNumber(object? value)
+    private static double FogSeconds(string value)
     {
-        if (value is null || !double.TryParse(Convert.ToString(value, CultureInfo.CurrentCulture),
-                NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.CurrentCulture, out var number) || !double.IsFinite(number))
-            throw new InvalidDataException("Complete each numeric weather-table cell, or delete the unused row.");
-        return number;
-    }
-
-    private static double FogSeconds(object? value)
-    {
-        var parts = Convert.ToString(value, CultureInfo.InvariantCulture)?.Split(':');
-        if (parts is null || parts.Length is < 2 or > 3
+        var parts = value.Split(':');
+        if (parts.Length is < 2 or > 3
             || !int.TryParse(parts[0], out var hours) || !int.TryParse(parts[1], out var minutes)
             || hours < 0 || hours > 48 || minutes < 0 || minutes > 59)
-            throw new InvalidDataException("Enter time after mission start as HH:mm or HH:mm:ss (for example 00:15:30).");
+            throw new InvalidDataException(ManagerLocalization.Translate("Enter time after mission start as HH:mm or HH:mm:ss (for example 00:15:30)."));
         var seconds = 0;
         if (parts.Length == 3 && (!int.TryParse(parts[2], out seconds) || seconds < 0 || seconds > 59))
-            throw new InvalidDataException("Invalid fog time seconds.");
+            throw new InvalidDataException(ManagerLocalization.Translate("Invalid fog time seconds."));
         return hours * 3600 + minutes * 60 + seconds;
     }
 }

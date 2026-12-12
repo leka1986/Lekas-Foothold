@@ -27,7 +27,7 @@ internal static class MissionWeather
                 && statement.Variables[0] is IdentifierNameSyntax name && name.Identifier.Text == "mission").ToArray();
         if (assignments.Length != 1 || assignments[0].EqualsValues.Values.Count != 1
             || assignments[0].EqualsValues.Values[0] is not TableConstructorExpressionSyntax mission)
-            throw new InvalidDataException("Expected one literal mission table.");
+            throw new InvalidDataException(ManagerLocalization.Translate("Expected one literal mission table."));
         var sourceTimeField = mission.Fields.LastOrDefault(field => FieldName(field) == "start_time");
         if (sourceTimeField is not null)
         {
@@ -40,10 +40,10 @@ internal static class MissionWeather
         {
             var weatherFields = mission.Fields.Where(field => FieldName(field) == "weather").ToArray();
             if (weatherFields.Length != 1 || FieldValue(weatherFields[0]) is not TableConstructorExpressionSyntax weatherSyntax)
-                throw new InvalidDataException("Expected one literal weather table in the mission.");
+                throw new InvalidDataException(ManagerLocalization.Translate("Expected one literal weather table in the mission."));
             var weather = WeatherLua.ReadTable(weatherSyntax);
             if (!settings.DynamicWeather && weather.Get("atmosphere_type") is double atmosphere && atmosphere != 0)
-                throw new InvalidDataException("This mission uses dynamic weather. Turn off Apply Weather to edit only its mission options; dynamic weather is left unchanged.");
+                throw new InvalidDataException(ManagerLocalization.Translate("This mission uses dynamic weather. Turn off Apply Weather to edit only its mission options; dynamic weather is left unchanged."));
             settings.ApplyTo(weather);
             changes.Add((weatherSyntax.Span.Start, weatherSyntax.Span.Length, WeatherLua.Serialize(weather, 1, newLine)));
         }
@@ -53,7 +53,7 @@ internal static class MissionWeather
             if (dateTime.ChangeDate)
             {
                 var dateFields = mission.Fields.Where(field => FieldName(field) == "date").ToArray();
-                if (dateFields.Length > 1) throw new InvalidDataException("Duplicate mission date fields.");
+                if (dateFields.Length > 1) throw new InvalidDataException(ManagerLocalization.Translate("Duplicate mission date fields."));
                 var date = dateFields.Length == 1 && FieldValue(dateFields[0]) is TableConstructorExpressionSyntax dateSyntax
                     ? WeatherLua.ReadTable(dateSyntax) : new LuaDataTable();
                 date.Set("Year", (double)dateTime.MissionDate.Year);
@@ -78,7 +78,7 @@ internal static class MissionWeather
         void ChangeRootField(string name, object value, TableFieldSyntax[]? knownFields = null)
         {
             var fields = knownFields ?? mission.Fields.Where(field => FieldName(field) == name).ToArray();
-            if (fields.Length > 1) throw new InvalidDataException("Duplicate mission field: " + name);
+            if (fields.Length > 1) throw new InvalidDataException(ManagerLocalization.Translate("Duplicate mission field: {0}", name));
             var text = WeatherLua.Serialize(value, 1, newLine);
             if (fields.Length == 1)
             {
@@ -102,6 +102,6 @@ internal static class MissionWeather
         IdentifierKeyedTableFieldSyntax named => named.Value,
         ExpressionKeyedTableFieldSyntax keyed => keyed.Value,
         UnkeyedTableFieldSyntax unkeyed => unkeyed.Value,
-        _ => throw new InvalidDataException("Unsupported table field.")
+        _ => throw new InvalidDataException(ManagerLocalization.Translate("Unsupported table field."))
     };
 }

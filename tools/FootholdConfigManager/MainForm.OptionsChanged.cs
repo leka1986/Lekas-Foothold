@@ -14,14 +14,36 @@ internal sealed partial class MainForm
         HashSet<ConfigEntry> Rows, int Shown, int Hidden, int Locked, int Unlocked,
         Dictionary<string, AutomaticAircraftChange>? Aircraft = null)
     {
-        public string Cause => string.Join("; ", Causes.Values.Distinct(StringComparer.Ordinal));
-        public string Details => Aircraft is { Count: > 0 } ? Aircraft.Count.ToString(CultureInfo.InvariantCulture) + " aircraft activated for AI" : Rows.Count > 0 && Shown == 0 && Hidden == 0 && Locked == 0 && Unlocked == 0
-            ? Rows.Count.ToString(CultureInfo.InvariantCulture) + (Rows.Count == 1 ? " row updated" : " rows updated")
-            : $"{Shown} shown, {Hidden} hidden, {Locked} locked, {Unlocked} unlocked rows";
+        public string Cause => string.Join("; ", Causes.Values.Distinct(StringComparer.Ordinal)
+            .Select(DisplayCause));
+
+        private static string DisplayCause(string cause)
+        {
+            if (cause.StartsWith(PresetCausePrefix, StringComparison.Ordinal))
+                return ManagerLocalization.Lookup("Ui.Options.PresetApplied", cause[PresetCausePrefix.Length..]);
+            if (cause.StartsWith(UndoPresetCausePrefix, StringComparison.Ordinal))
+                return ManagerLocalization.Lookup("Ui.Options.PresetUndone", cause[UndoPresetCausePrefix.Length..]);
+
+            return ManagerLocalization.Translate(cause);
+        }
+        public string DisplayStatus => Status switch
+        {
+            "Shown" => ManagerLocalization.Translate("Shown"),
+            "Locked" => ManagerLocalization.Translate("Locked"),
+            "Unlocked" => ManagerLocalization.Translate("Unlocked"),
+            "Activated for AI" => ManagerLocalization.Translate("Activated for AI"),
+            "Changed" => ManagerLocalization.Translate("Changed"),
+            _ => Status
+        };
+        public string Details => Aircraft is { Count: > 0 } ? ManagerLocalization.Translate("{0} aircraft activated for AI", Aircraft.Count.ToString(CultureInfo.InvariantCulture))
+            : Rows.Count > 0 && Shown == 0 && Hidden == 0 && Locked == 0 && Unlocked == 0
+                ? Rows.Count == 1 ? ManagerLocalization.Translate("1 row updated") : ManagerLocalization.Translate("{0} rows updated", Rows.Count.ToString(CultureInfo.InvariantCulture))
+                : ManagerLocalization.Translate("{0} shown, {1} hidden, {2} locked, {3} unlocked rows", Shown, Hidden, Locked, Unlocked);
     }
     private sealed record OptionsMarkerTarget(Control Editor, FlowLayoutPanel Header, Label Title, Label Marker, ConfigEntry? Entry)
     {
         public int Number { get; set; }
+        public bool RailLocked { get; set; }
     }
     private ConfigDocument? _optionsDocument;
     private readonly Dictionary<string, Dictionary<string, OptionBlockState>> _optionsReviewed = new(StringComparer.OrdinalIgnoreCase);
@@ -30,13 +52,17 @@ internal sealed partial class MainForm
     private readonly HashSet<ConfigEntry> _optionsKnownEntries = new();
     private readonly HashSet<ConfigEntry> _optionsEraTemplateRows = new();
     private string? _optionsViewedCategory;
-    private string _optionsCause = "Config conditions changed";
+    private const string DefaultOptionsCause = "Config conditions changed";
+    private const string PresetCausePrefix = "Preset ";
+    private const string UndoPresetCausePrefix = "Undo preset ";
+    private string _optionsCause = DefaultOptionsCause;
     private int _optionsTransitionDepth;
     private HashSet<string>? _optionsAffected;
     // Synchronous mutation-only memo: native rendering and review consume the same facts.
     // It is discarded at the end of the operation, including exceptional exits.
     private Dictionary<string, TupleChoiceSnapshot?>? _optionsTupleChoices;
     private Dictionary<string, bool>? _optionsVisibilityFacts;
+    private Func<string, List<(string SourceKey, List<string> Values)>>? _optionsDependencyRuleParser;
     private Dictionary<string, (bool Locked, string Reason)>? _optionsLockFacts;
 
     private sealed class OptionsTransition : IDisposable
@@ -57,6 +83,24 @@ internal sealed partial class MainForm
             _optionsLockFacts = new(StringComparer.Ordinal);
         }
         return new OptionsTransition(this);
+    }
+
+    private Func<string, List<(string SourceKey, List<string> Values)>> GetOptionsDependencyRuleParser()
+    {
+        if (_optionsTransitionDepth == 0) return CreateParser();
+        return _optionsDependencyRuleParser ??= CreateParser();
+
+        static Func<string, List<(string SourceKey, List<string> Values)>> CreateParser()
+        {
+            Dictionary<string, List<(string SourceKey, List<string> Values)>>? parsedRules = null;
+            return text =>
+            {
+                parsedRules ??= new(StringComparer.Ordinal);
+                if (!parsedRules.TryGetValue(text, out var rules))
+                    parsedRules[text] = rules = ParseVisibleWhenRules(text);
+                return rules;
+            };
+        }
     }
 
     private bool ReadOptionsLockFact(string key, ConfigEntry? entry, out string reason)
@@ -84,21 +128,39 @@ internal sealed partial class MainForm
 
     private void AddOptionsDependencies(IEnumerable<ConfigEntry> entries)
     {
+        var changed = entries.ToArray();
+        if (changed.Length == 0) return;
+        var document = _document!;
+        var sourceKeys = new HashSet<string>(StringComparer.Ordinal);
+        var entryKeys = new HashSet<string>(StringComparer.Ordinal);
+        var parentKeys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in changed)
+        {
+            sourceKeys.Add(entry.DisplayKey);
+            entryKeys.Add(entry.Key);
+            parentKeys.Add(entry.ParentKey);
+        }
+        sourceKeys.UnionWith(entryKeys);
         RequiredValueSources? sources = null;
-        RequiredValueSources GetRequiredSources() => sources ??= new RequiredValueSources(_document!.Entries);
-        Dictionary<string, List<(string SourceKey, List<string> Values)>>? parsedRules = null;
-        List<(string SourceKey, List<string> Values)> GetParsedRules(string text)
-        {
-            parsedRules ??= new(StringComparer.Ordinal);
-            if (!parsedRules.TryGetValue(text, out var rules))
-                parsedRules[text] = rules = ParseVisibleWhenRules(text);
-            return rules;
-        }
-        foreach (var entry in entries)
-        {
-            _optionsAffected!.UnionWith(GetCategoriesContainingVisibleWhenSource(entry, GetParsedRules));
-            AddOptionsLockCategories(GetDependentEditorTargetKeysCore(entry, GetRequiredSources, GetParsedRules).ToHashSet(StringComparer.Ordinal));
-        }
+        RequiredValueSources GetRequiredSources() => sources ??= new RequiredValueSources(document.Entries);
+        var getParsedRules = GetOptionsDependencyRuleParser();
+        bool PresentationDependsOn(ConfigEntry source) =>
+            VisibleWhenDependsOn(source.GuiVisibleWhen, sourceKeys, getParsedRules, document) ||
+            VisibleWhenDependsOn(source.ParentGuiVisibleWhen, sourceKeys, getParsedRules, document);
+
+        _optionsAffected!.UnionWith(GetCategoriesContainingVisibleWhenSources(sourceKeys, getParsedRules));
+        var targetKeys = GetDirectEditorLockTargetKeys(sourceKeys, getParsedRules).ToHashSet(StringComparer.Ordinal);
+        Func<string, bool> matchesSource = sourceKeys.Contains;
+        Func<string, bool> matchesKey = entryKeys.Contains;
+        Func<string, bool> matchesParent = parentKeys.Contains;
+        foreach (var table in document.StringListTables)
+            if (table.RequiredValueRules.Count > 0 &&
+                document.RequiredValuesDependOn(table, matchesSource, matchesParent, PresentationDependsOn, GetRequiredSources))
+                targetKeys.Add(table.Key);
+        foreach (var key in document.TupleChoiceTargets)
+            if (document.TupleChoicesDependOn(key, matchesKey, matchesParent, getParsedRules))
+                targetKeys.Add(key);
+        if (targetKeys.Count != 0) AddOptionsLockCategories(targetKeys);
     }
 
     private void FinishOptionsTransition()
@@ -122,6 +184,7 @@ internal sealed partial class MainForm
             _optionsAffected = null;
             _optionsTupleChoices = null;
             _optionsVisibilityFacts = null;
+            _optionsDependencyRuleParser = null;
             _optionsLockFacts = null;
         }
     }
@@ -333,11 +396,14 @@ internal sealed partial class MainForm
             owner.Paint += PaintOptionsRails;
         }
         var header = editor.Tag is TableEditorBinding table ? table.Header :
+            editor is AiFlightEditor flights ? flights.Heading :
             (FlowLayoutPanel)((TableLayoutPanel)editor).GetControlFromPosition(0, 0)!;
         var title = (Label)header.Controls[0];
         var markerFont = new Font(Font, FontStyle.Bold);
         var marker = new Label { Name = "OptionsChangedMarker", AutoSize = true, Visible = false,
             Font = markerFont, Margin = new Padding(Zoomed(3), Zoomed(6), Zoomed(6), 0) };
+        if (editor is AiFlightEditor)
+            CenterEditorHeaderControl(marker);
         marker.Disposed += (_, _) => markerFont.Dispose();
         var titleBreak = header.GetFlowBreak(title);
         header.Controls.Add(marker);
@@ -366,6 +432,8 @@ internal sealed partial class MainForm
                 if (!requiredUseHighlighted && (target.Number == 0 || !target.Marker.Visible)) continue;
                 var editorBounds = new Rectangle(owner.PointToClient(target.Editor.PointToScreen(Point.Empty)), target.Editor.Size);
                 var railLeft = editorBounds.Left;
+                if (target.Editor is AiFlightEditor { Parent.Parent: WarehouseCard card })
+                    railLeft = owner.PointToClient(card.PointToScreen(Point.Empty)).X;
                 if (ContainingEditorSection(target.Editor) is { } containing)
                     railLeft = owner.PointToClient(containing.PointToScreen(Point.Empty)).X;
                 if (ContainingEditorSection(target.Editor) is { Collapsible: true, Expanded: false } section)
@@ -382,7 +450,7 @@ internal sealed partial class MainForm
                 var circle = new Rectangle(centerX - radius, centerY - radius, radius * 2, radius * 2);
                 var bottom = Math.Max(centerY + radius, editorBounds.Bottom - target.Editor.Padding.Bottom);
                 if (!args.ClipRectangle.IntersectsWith(Rectangle.FromLTRB(circle.Left, circle.Top, circle.Right, bottom))) continue;
-                var accent = target.Marker.Text == "Locked" ? LockedTextColor : BrandColor;
+                var accent = target.RailLocked ? LockedTextColor : BrandColor;
                 using var brush = new SolidBrush(accent);
                 using var pen = new Pen(accent, Math.Max(2, Zoomed(3)));
                 args.Graphics.DrawLine(pen, centerX, centerY, centerX, bottom);
@@ -400,6 +468,10 @@ internal sealed partial class MainForm
             if (!_categoryPanelCache.TryGetValue(category, out var panel) || panel.IsDisposed ||
                 panel.Tag is not Dictionary<string, OptionsMarkerTarget> targets) continue;
             var pending = _optionsPending.GetValueOrDefault(category);
+            if (panel.Controls[AiFlightRolesName] is AiFlightRoleView flights)
+                flights.UpdateRoleNotices(pending);
+            if (panel.Controls[DifficultyAdvancedViewName] is DifficultyAdvancedView difficulty)
+                difficulty.UpdateRoleNotices(pending);
             if (pending is null && TableChoiceAttentionCount(category) == 0 &&
                 targets.Values.All(target => target.Number == 0 && !target.Marker.Visible)) continue;
             panel.SuspendLayout();
@@ -412,25 +484,28 @@ internal sealed partial class MainForm
                     var attention = TableChoiceAttentionCount(category, target.Key);
                     var marker = target.Value.Marker;
                     target.Value.Number = notice is null ? 0 : ++number;
+                    target.Value.RailLocked = attention == 0 && notice?.Status == "Locked";
                     if (attention > 0)
                     {
-                        marker.Text = "ATTENTION";
+                        marker.Text = ManagerLocalization.Translate("ATTENTION");
                         marker.BackColor = GetAttentionBadgeBackColor();
                         marker.ForeColor = GetAttentionBadgeTextColor();
                         marker.Visible = true;
-                        _toolTip.SetToolTip(marker, attention.ToString(CultureInfo.InvariantCulture) +
-                            " unresolved choice(s). Select an enabled template or turn off the affected row." +
-                            (notice is null ? "" : Environment.NewLine + notice.Status + " · " + notice.Details));
+                        _toolTip.SetToolTip(marker, ManagerLocalization.Translate(
+                            "{0} unresolved choice(s). Select an enabled template or turn off the affected row.", attention.ToString(CultureInfo.InvariantCulture)) +
+                            (notice is null ? "" : Environment.NewLine + ManagerLocalization.Translate("{0} · {1}", notice.DisplayStatus, notice.Details)));
                     }
                     else if (notice is null) marker.Visible = false;
                     else
                     {
-                        marker.Text = notice.Status;
+                        marker.Text = notice.DisplayStatus;
                         marker.BackColor = target.Value.Header.BackColor;
                         marker.ForeColor = notice.Status == "Locked" ? LockedTextColor : IsDarkPalette() ? PrimaryTextColor : BrandColor;
                         marker.Visible = true;
-                        _toolTip.SetToolTip(marker, notice.Status + (notice.Status == "Changed" || notice.Aircraft is not null ? " · " + notice.Details : "") +
-                            Environment.NewLine + notice.Cause + (notice.Block.Reason.Length > 0 ? Environment.NewLine + notice.Block.Reason : ""));
+                        var status = notice.Status == "Changed" || notice.Aircraft is not null
+                            ? ManagerLocalization.Translate("{0} · {1}", notice.DisplayStatus, notice.Details) : notice.DisplayStatus;
+                        _toolTip.SetToolTip(marker, status + Environment.NewLine + notice.Cause +
+                            (notice.Block.Reason.Length > 0 ? Environment.NewLine + LocalizeLockReason(notice.Block.Reason, includePrefix: false) : ""));
                     }
                     if (target.Value.Editor.Tag is TableEditorBinding tableBinding)
                     {
@@ -441,6 +516,8 @@ internal sealed partial class MainForm
                         RefreshRequiredValueBinding(aircraftBinding, facts: aircraftBinding.Facts);
                         aircraftBinding.Active.Invalidate();
                     }
+                    if (target.Value.Header.Parent?.Parent is EditorSection { Parent.Parent: DifficultyAdvancedView })
+                        target.Value.Header.PerformLayout();
                 }
             }
             finally { panel.ResumeLayout(true); }

@@ -5,6 +5,52 @@ namespace FootholdConfigManager;
 
 internal sealed partial class MainForm
 {
+    private TableLayoutPanel? _editorDuringWindowResize;
+
+    private void HoldEditorWidthForWindowResize()
+    {
+        if (_editorDuringWindowResize is not null || _formHost.Controls.Count != 1 ||
+            _formHost.Controls[0] is not TableLayoutPanel { Name: "EditorContent", Dock: DockStyle.Top } editor) return;
+
+        _editorDuringWindowResize = editor;
+        var bounds = editor.Bounds;
+        _formHost.SuspendLayout();
+        editor.SuspendLayout();
+        try
+        {
+            // Leave the editor visible at its current width while the viewport follows the pointer.
+            editor.Dock = DockStyle.None;
+            editor.AutoSize = false;
+            editor.Bounds = bounds;
+        }
+        finally { _formHost.ResumeLayout(false); }
+    }
+
+    private void ReflowEditorAfterWindowResize()
+    {
+        if (_editorDuringWindowResize is not { } editor) return;
+        _editorDuringWindowResize = null;
+        if (editor.IsDisposed) return;
+        var scroll = _formHost.AutoScrollPosition;
+        var attached = ReferenceEquals(editor.Parent, _formHost);
+        _formHost.SuspendLayout();
+        try
+        {
+            editor.Dock = DockStyle.Top;
+            editor.AutoSize = true;
+        }
+        finally
+        {
+            editor.ResumeLayout(false);
+            _formHost.ResumeLayout(false);
+        }
+        if (!attached) return;
+        LayoutEditorContent(editor);
+        EditorSection.RunLayoutPass(_formHost.PerformLayout);
+        _formHost.AutoScrollPosition = new Point(-scroll.X, -scroll.Y);
+        WeatherScrollHost.SynchronizeParent(_formHost);
+    }
+
     private void ApplyInitialResponsiveZoom()
     {
         // Load runs after the restored target HWND has its monitor DPI, before startup view preparation.

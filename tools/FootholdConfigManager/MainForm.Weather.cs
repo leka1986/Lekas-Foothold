@@ -67,7 +67,7 @@ internal sealed partial class MainForm
                 path => { _settings.LastMizDirectory = Path.GetDirectoryName(path); _settings.Save(); });
             window.ConfigureExportDestination(() => FindCurrentInstanceProfile() is { } profile
                 ? RuntimeSettings.ResolveMissionsDirectory(profile) : null);
-            window.EmbedInManager(ShowConfigWorkspace);
+            window.EmbedInManager(() => ShowConfigWorkspace());
             _weatherWindow = window;
             window.NamedProfilesChanged += RefreshCachedMissionProfiles;
             _weatherWorkspace.Controls.Add(window);
@@ -79,14 +79,15 @@ internal sealed partial class MainForm
         cancellationToken.ThrowIfCancellationRequested();
         EnsureWeatherWindow();
         var window = _weatherWindow!;
+        if (window.ViewsPrepared) return;
         var wasVisible = window.Visible;
         var configWasVisible = _configWorkspace!.Visible;
         try
         {
-            progress.Report(new LoadingProgress("Loading Mission settings…"));
+            progress.Report(new LoadingProgress(ManagerLocalization.Translate("Loading Mission settings…")));
             window.ShowWorkspace();
             await window.PrepareViewsAsync(cancellationToken);
-            progress.Report(new LoadingProgress("Mission settings ready", 1, 1));
+            progress.Report(new LoadingProgress(ManagerLocalization.Translate("Mission settings ready"), 1, 1));
         }
         finally
         {
@@ -105,17 +106,28 @@ internal sealed partial class MainForm
         _weatherWindow.ApplyUiZoom(_uiZoomPercent / 100f, deferGalleryLayout: true);
     }
 
-    private void ShowConfigWorkspace()
+    [System.Runtime.InteropServices.DllImport("user32.dll", ExactSpelling = true)]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool RedrawWindow(IntPtr window, IntPtr updateRect, IntPtr updateRegion, uint flags);
+
+    private void ShowConfigWorkspace(bool presentImmediately = true)
     {
-        _weatherWindow!.Hide();
+        var config = _configWorkspace!;
         if (_configZoomRefreshPending)
         {
-            RefreshCurrentView();
+            RefreshCurrentView(invalidateCachedPanels: false);
             _configZoomRefreshPending = false;
         }
-        _configWorkspace!.Show();
+
+        EditorSection.RunLayoutPass(config.Show);
+        config.BringToFront();
+        _weatherWindow!.Hide();
         _previewCommentsButton!.Visible = false;
-        _configWorkspace.BringToFront();
         LayoutPreviewFooter();
+
+        // Present the cached controls together before returning to the message loop.
+        const uint allChildren = 0x0080, updateNow = 0x0100;
+        if (presentImmediately && config.IsHandleCreated)
+            RedrawWindow(config.Handle, IntPtr.Zero, IntPtr.Zero, allChildren | updateNow);
     }
 }

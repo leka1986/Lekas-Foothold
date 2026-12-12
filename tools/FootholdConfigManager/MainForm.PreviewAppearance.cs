@@ -7,6 +7,8 @@ internal sealed partial class MainForm
 {
 
     private static Color PrimaryActionColor => IsDarkPalette() ? Color.FromArgb(0, 102, 235) : BrandColor;
+    internal static Color InteractionHoverColor => SystemInformation.HighContrast ? SystemColors.Highlight : PreviewButton.EquipmentBlue;
+    internal const int InteractionHoverWidth = 2;
     private Button? _previewCommentsButton;
 
     private void LayoutPreviewFooter()
@@ -16,17 +18,31 @@ internal sealed partial class MainForm
         var missionSettings = _weatherWindow is { Visible: true };
         var wrapped = _previewCommentsButton.Visible && !missionSettings && ClientSize.Width < Zoomed(1070);
         footer.SuspendLayout();
-        var widths = new[] { 190, 0, 180, 42, 130, 60, 0, 0 };
-        for (var column = 0; column < widths.Length; column++)
-            if (column != 1) SetColumnWidth(footer, column, column == 3
-                ? Zoomed(40) + TextRenderer.MeasureText("Theme", _themeModeButton?.Font ?? Font).Width + Zoomed(12)
-                : column == 5
-                ? Math.Max(Zoomed(widths[column]), TextRenderer.MeasureText("About", Font, Size.Empty,
-                    TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width + 14 + Zoomed(2) * 2)
-                : widths[column] == 0 ? 0 : Zoomed(widths[column]));
-        SetRowHeight(footer, 0, Zoomed(40));
+        var toolbarButton = _fileMenuButton!;
+        var font = toolbarButton.Font;
+        var buttonHeight = toolbarButton.Height;
+        var buttonMargin = new Padding(Zoomed(2));
+        var rowHeight = buttonHeight + buttonMargin.Vertical;
+        SetColumnWidth(footer, 0, Zoomed(190));
+        SizeFooterControl(_dcsDesanitizeButton!, 2, 180);
+        SizeFooterControl(_themeModeButton!, 3, 72, withIcon: true);
+        SizeFooterControl(_zoomLabel, 4, 98);
+        SizeFooterControl(_languageButton!, 5, 105);
+        SizeFooterControl(footer.GetControlFromPosition(6, 0)!.Controls[0], 6, 60);
+        SetRowHeight(footer, 0, rowHeight);
         SetRowHeight(footer, 1, wrapped ? Zoomed(40) : 0);
-        SetRowHeight(_rootLayout, 2, Zoomed(wrapped ? 80 : 40));
+        SetRowHeight(_rootLayout, 2, rowHeight + (wrapped ? Zoomed(40) : 0));
+
+        void SizeFooterControl(Control control, int column, int minimumWidth, bool withIcon = false)
+        {
+            control.Font = font;
+            control.Margin = buttonMargin;
+            // Preview buttons reserve 18 pixels for an icon and 7 for the gap.
+            var padding = withIcon ? Math.Max(39, Zoomed(26)) : Math.Max(14, Zoomed(26));
+            var textWidth = TextRenderer.MeasureText(control.Text, font, Size.Empty,
+                TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width;
+            SetColumnWidth(footer, column, Math.Max(Zoomed(minimumWidth), textWidth + padding) + buttonMargin.Horizontal);
+        }
         footer.SetCellPosition(_previewCommentsButton, new TableLayoutPanelCellPosition(wrapped ? 0 : 7, wrapped ? 1 : 0));
         footer.ResumeLayout();
         ApplyConfigSearchBarSizing();
@@ -49,12 +65,12 @@ internal sealed partial class MainForm
 
     private void ShowPreviewComments()
     {
-        using var dialog = new Form { Text = "Comments · " + GetSelectedCategoryName(), Font = Font,
+        using var dialog = new Form { Text = ManagerLocalization.Translate("Comments · {0}", GetLocalizedCategoryDisplayName(GetSelectedCategoryName())), Font = Font,
             StartPosition = FormStartPosition.CenterParent, ClientSize = new Size(Zoomed(680), Zoomed(480)),
             MinimizeBox = false, MaximizeBox = false, Padding = new Padding(Zoomed(16)) };
         var content = new TextBox { Multiline = true, ReadOnly = true, WordWrap = true,
             ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill, Text = GetPreviewComments(), BorderStyle = BorderStyle.None };
-        var close = MakeButton("Close", () => dialog.Close());
+        var close = MakeButton(ManagerLocalization.Translate("Close"), () => dialog.Close());
         close.Dock = DockStyle.Bottom;
         close.Height = Zoomed(36);
         dialog.Controls.Add(content);
@@ -71,7 +87,7 @@ internal sealed partial class MainForm
         button.MinimumSize = Size.Empty;
         button.Padding = new Padding(S(14), S(7), S(14), S(7));
         button.Font = font;
-        var caption = button.Name == "MissionDownloadRefreshRelease" ? "Refresh release" : button.Text;
+        var caption = button.Name == "MissionDownloadRefreshRelease" ? ManagerLocalization.Translate("Refresh release") : button.Text;
         button.Size = new Size(TextRenderer.MeasureText(caption, font).Width + Math.Max(14, font.Height) + button.Padding.Horizontal + button.Padding.Top,
             Math.Max(S(40), font.Height + S(16)));
         button.FlatAppearance.BorderSize = 1;
@@ -90,11 +106,46 @@ internal sealed partial class MainForm
         internal bool KeyboardFocusOnly { get; set; } = true;
         internal bool AccentOutline { get; set; }
         internal bool TextAccentOnly { get; set; }
+        internal bool RedSelectionAccent { get; set; }
+        internal bool EquipmentNavigation { get; set; }
+        internal bool EquipmentTopTab { get; set; }
+        internal bool AiFlightPalette { get; set; }
+
+        internal static Color EquipmentBlue => IsDarkPalette() ? Color.FromArgb(0x8B, 0xC1, 0xFF) : Color.FromArgb(0x13, 0x5B, 0xB1);
+        internal static Color EquipmentBlueFill => IsDarkPalette() ? Color.FromArgb(0x20, 0x39, 0x59) : Color.FromArgb(0xDB, 0xEA, 0xFD);
         private bool _selectionEmphasis;
-        internal bool SelectionEmphasis { get => _selectionEmphasis; set { if (_selectionEmphasis != value) { _selectionEmphasis = value; Invalidate(); } } }
+        internal bool SelectionEmphasis
+        {
+            get => _selectionEmphasis;
+            set
+            {
+                if (_selectionEmphasis == value) return;
+                _selectionEmphasis = value;
+                if (EquipmentTopTab) UpdateOptionsTabDescription();
+                Invalidate();
+            }
+        }
+        private bool _optionsChangedIndicator;
+        internal bool OptionsChangedIndicator
+        {
+            get => _optionsChangedIndicator;
+            set
+            {
+                if (_optionsChangedIndicator == value) return;
+                _optionsChangedIndicator = value;
+                UpdateOptionsTabDescription();
+                Invalidate();
+            }
+        }
+        private void UpdateOptionsTabDescription() =>
+            AccessibleDescription = OptionsChangedIndicator
+                ? SelectionEmphasis ? ManagerLocalization.Translate("Selected. Options changed.") : ManagerLocalization.Translate("Options changed.")
+                : SelectionEmphasis ? ManagerLocalization.Translate("Selected") : null;
         private bool _actionEmphasis;
         internal bool ActionEmphasis { get => _actionEmphasis; set { if (_actionEmphasis != value) { _actionEmphasis = value; Invalidate(); } } }
         private bool _hasUpdateNotice;
+        internal string UpdateBadgeCaption { get; set; } = "NEW";
+
         internal bool HasUpdateNotice
         {
             get => _hasUpdateNotice;
@@ -115,20 +166,32 @@ internal sealed partial class MainForm
             e.Graphics.Clear(Parent?.BackColor ?? MainBackground);
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             var drawFocusCue = Focused && (!KeyboardFocusOnly || InputChrome.KeyboardInputActive);
+            if (EquipmentTopTab)
+            {
+                PaintEquipmentTab(e.Graphics, drawFocusCue);
+                return;
+            }
             var warehouseApply = Name == "ApplyWarehouseWeaponRules";
             var primary = (Text == "Add row" || warehouseApply) && !TextAccentOnly;
             var primaryFill = warehouseApply && IsDarkPalette() ? Color.FromArgb(39, 98, 152) : PrimaryActionColor;
             var updateNotice = HasUpdateNotice && Enabled;
             var highContrast = SystemInformation.HighContrast;
-            var backNavigation = Text == "Back" || Text.StartsWith("Back to ", StringComparison.Ordinal);
+            var backNavigation = Name is "MissionDownloadBack" or "MissionFilesBack" or "FilesUpdatesBack"
+                || Text == "Back" || Text.StartsWith("Back to ", StringComparison.Ordinal);
             var pageNavigation = backNavigation || Name is "MissionDownloadRefreshRelease" or "MissionDownloadChangelog" or "FilesUpdatesManagerAction";
             var outlined = (updateNotice || AccentOutline && Enabled) && !highContrast;
             var emphasized = !outlined && (HasUpdateNotice || ActionEmphasis || AccentOutline || SelectionEmphasis) && Enabled;
-            var noticeFill = highContrast ? SystemColors.Highlight : SelectionEmphasis
+            var noticeFill = highContrast ? SystemColors.Highlight : SelectionEmphasis && RedSelectionAccent
+                ? IsDarkPalette() ? Color.FromArgb(73, 42, 53) : Color.FromArgb(251, 230, 231)
+                : SelectionEmphasis && EquipmentNavigation ? EquipmentBlueFill
+                : SelectionEmphasis
                 ? IsDarkPalette() ? Color.FromArgb(32, 57, 76) : Color.FromArgb(221, 235, 249)
                 : Name == "FilesUpdatesCheckMissions" ? IsDarkPalette() ? Color.FromArgb(70, 212, 203) : Color.FromArgb(7, 95, 92)
                 : IsDarkPalette() ? Color.FromArgb(63, 223, 202) : Color.FromArgb(8, 122, 115);
-            var noticeText = highContrast ? SystemColors.HighlightText : SelectionEmphasis
+            var noticeText = highContrast ? SystemColors.HighlightText : SelectionEmphasis && RedSelectionAccent
+                ? IsDarkPalette() ? Color.FromArgb(255, 174, 175) : Color.FromArgb(150, 45, 54)
+                : SelectionEmphasis && EquipmentNavigation ? EquipmentBlue
+                : SelectionEmphasis
                 ? IsDarkPalette() ? Color.FromArgb(155, 205, 255) : Color.FromArgb(24, 82, 137)
                 : IsDarkPalette() ? Color.FromArgb(7, 46, 42) : Color.White;
             var fillColor = !Enabled ? BackColor : emphasized ? noticeFill : primary ? primaryFill
@@ -136,7 +199,8 @@ internal sealed partial class MainForm
             if (pageNavigation && Enabled && !highContrast && (_hover || _pressed))
                 fillColor = _pressed ? IsDarkPalette() ? Color.FromArgb(32, 57, 76) : Color.FromArgb(221, 235, 249)
                     : IsDarkPalette() ? Color.FromArgb(41, 64, 86) : Color.FromArgb(221, 234, 245);
-            var textColor = !Enabled ? HelpTextColor : TextAccentOnly && Text is "Add row" or "Easy"
+            var textColor = !Enabled ? AiFlightPalette ? ConfigSearchSurface.ColorBlend(AiFlightPanelColor, AiFlightMutedColor, .65f) : HelpTextColor
+                : TextAccentOnly && Text is "Add row" or "Easy"
                 ? highContrast ? SystemColors.ControlText : IsDarkPalette() ? Color.FromArgb(0x8B, 0xC4, 0xFF) : Color.FromArgb(7, 90, 169)
                 : outlined ? noticeFill : emphasized ? noticeText : primary ? Color.White : ForeColor;
             if (pageNavigation && Enabled && _hover && !highContrast)
@@ -144,28 +208,35 @@ internal sealed partial class MainForm
             using var shape = ConfigSearchSurface.RoundedRectangle(new RectangleF(0.5F, 0.5F, Width - 1, Height - 1), 5);
             using var fill = new SolidBrush(fillColor);
             e.Graphics.FillPath(fill, shape);
-            if (primary || emphasized || outlined || FlatAppearance.BorderSize > 0)
+            var blueHover = Enabled && _hover;
+            if (blueHover || primary || emphasized || outlined || FlatAppearance.BorderSize > 0)
             {
                 var borderColor = outlined ? Color.FromArgb((noticeFill.R + BorderColor.R) / 2,
                     (noticeFill.G + BorderColor.G) / 2, (noticeFill.B + BorderColor.B) / 2)
                     : emphasized ? noticeFill : primary ? primaryFill : FlatAppearance.BorderColor;
                 if (!highContrast && Name == "FilesUpdatesCheckMissions" && outlined) borderColor = IsDarkPalette() ? Color.FromArgb(56, 135, 141) : Color.FromArgb(75, 139, 136);
-                else if (!highContrast && SelectionEmphasis && emphasized) borderColor = IsDarkPalette() ? Color.FromArgb(69, 99, 125) : Color.FromArgb(95, 135, 171);
+                else if (!highContrast && SelectionEmphasis && emphasized) borderColor = RedSelectionAccent
+                    ? IsDarkPalette() ? Color.FromArgb(173, 102, 114) : Color.FromArgb(173, 87, 98)
+                    : IsDarkPalette() ? Color.FromArgb(69, 99, 125) : Color.FromArgb(95, 135, 171);
                 if (pageNavigation && Enabled && !highContrast) borderColor = _hover || drawFocusCue
                     ? IsDarkPalette() ? Color.FromArgb(116, 160, 199) : Color.FromArgb(83, 123, 155)
                     : IsDarkPalette() ? Color.FromArgb(69, 96, 120) : ControlBorderColor;
-                using var border = new Pen(borderColor, pageNavigation && drawFocusCue && Enabled && !highContrast ? 2
+                if (AiFlightPalette && !highContrast) borderColor = AiFlightEdgeColor;
+                if (blueHover)
+                    borderColor = InteractionHoverColor;
+                using var border = new Pen(borderColor, blueHover ? InteractionHoverWidth
+                    : pageNavigation && drawFocusCue && Enabled && !highContrast ? 2
                     : primary || emphasized || outlined ? 1 : FlatAppearance.BorderSize);
                 e.Graphics.DrawPath(border, shape);
             }
             if (updateNotice)
             {
-                var badgeSize = TextRenderer.MeasureText("NEW", Font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+                var badgeSize = TextRenderer.MeasureText(UpdateBadgeCaption, Font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
                 var badge = new Rectangle(Width - badgeSize.Width - 21, (Height - Font.Height - 6) / 2, badgeSize.Width + 12, Font.Height + 6);
                 using var badgeFill = new SolidBrush(noticeFill);
                 e.Graphics.FillRectangle(badgeFill, badge);
                 if (highContrast) e.Graphics.DrawRectangle(SystemPens.HighlightText, badge);
-                TextRenderer.DrawText(e.Graphics, "NEW", Font, badge, noticeText,
+                TextRenderer.DrawText(e.Graphics, UpdateBadgeCaption, Font, badge, noticeText,
                     TextFormatFlags.SingleLine | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
                 var updateIconSize = Math.Min(18, Math.Max(12, Height - 14));
                 DrawToolbarIcon(e.Graphics, ToolbarIconKind.Import, new Rectangle(9, (Height - updateIconSize) / 2, updateIconSize, updateIconSize), textColor);
@@ -195,11 +266,13 @@ internal sealed partial class MainForm
             {
                 "FilesUpdatesCheckMissions" => "Scan", "FilesUpdatesAutoScan" => SelectionEmphasis ? "Check" : "Auto scan", "FilesUpdatesSourcesToggle" => "Scan options",
                 "MissionDownloadChangelog" => "Document",
-                "MissionFilesDelete" => "Remove",
+                "FilesUpdatesManualDownload" => "Download",
+                "MissionDownloadRefreshRelease" => "Reload",
+                "MissionFilesDelete" or "WeatherFogRemove" => "Remove",
                 "WeatherExportUseOriginalName" => "Undo",
+                "ManagerTheme" => IsDarkPalette() ? "Moon" : "Sun",
                 _ => Text switch
             {
-                "Theme" => IsDarkPalette() ? "Moon" : "Sun",
                 "Add row" => "Add", "Remove selected" => "Remove", "Presets..." => "Presets",
                 "Refresh release" or "Refreshing…" => "Reload",
                 "Instance ▼" => "Mission options", "Copy To..." => "Copy", "Comments" => "Message Of The Day",
@@ -207,7 +280,9 @@ internal sealed partial class MainForm
                 }
             };
             var iconSize = scanToolbar || pageNavigation ? Math.Max(14, Font.Height) : Math.Min(18, Math.Max(12, Height - 14));
-            var textSize = TextRenderer.MeasureText(Text, Font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+            var textFlags = TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
+            if (!UseMnemonic) textFlags |= TextFormatFlags.NoPrefix;
+            var textSize = TextRenderer.MeasureText(Text, Font, Size.Empty, textFlags);
             var gap = iconName.Length == 0 ? 0 : iconSize + (scanToolbar || pageNavigation ? Padding.Top : 7);
             var left = Math.Max(7, (Width - textSize.Width - gap) / 2);
             if (iconName is "Reload" or "Undo") DrawToolbarIcon(e.Graphics, iconName == "Undo" ? ToolbarIconKind.Undo : ToolbarIconKind.Reload,
@@ -215,8 +290,48 @@ internal sealed partial class MainForm
             else if (gap > 0) DrawCategoryIcon(e.Graphics, iconName,
                 new Rectangle(left, (Height - iconSize) / 2, iconSize, iconSize), textColor);
             TextRenderer.DrawText(e.Graphics, Text, Font, new Rectangle(left + gap, 0, Math.Max(0, Width - left - gap - 7), Height),
-                textColor, TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+                textColor, textFlags | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
             if (drawFocusCue) ControlPaint.DrawFocusRectangle(e.Graphics, Rectangle.Inflate(ClientRectangle, -5, -5), textColor, fillColor);
+        }
+        private void PaintEquipmentTab(Graphics graphics, bool focus)
+        {
+            var highContrast = SystemInformation.HighContrast;
+            var selected = Enabled && SelectionEmphasis;
+            var accent = highContrast ? SystemColors.Highlight : EquipmentBlue;
+            var text = highContrast ? Enabled ? selected ? SystemColors.HighlightText : SystemColors.ControlText : SystemColors.GrayText
+                : selected ? accent : IsDarkPalette()
+                    ? (Enabled ? Color.FromArgb(0xA5, 0xB8, 0xCE) : Color.FromArgb(0x65, 0x76, 0x88))
+                    : (Enabled ? Color.FromArgb(0x46, 0x5D, 0x76) : SystemColors.GrayText);
+            if (selected || _hover && Enabled)
+            {
+                var fill = selected ? highContrast ? SystemColors.Highlight : EquipmentBlueFill : HeaderBackground;
+                var radius = Math.Max(4, Height / 7);
+                using var path = ConfigSearchSurface.RoundedRectangle(new RectangleF(0.5F, 0.5F, Width - 1, Height + radius), radius);
+                using var brush = new SolidBrush(fill);
+                graphics.FillPath(brush, path);
+                if (_hover && Enabled)
+                {
+                    using var outline = new Pen(InteractionHoverColor, InteractionHoverWidth);
+                    graphics.DrawPath(outline, path);
+                }
+            }
+            if (selected)
+            {
+                using var line = new SolidBrush(accent);
+                var height = Math.Max(2, Height / 17);
+                graphics.FillRectangle(line, 0, Height - height, Width, height);
+            }
+            var labelBounds = ClientRectangle;
+            if (OptionsChangedIndicator) labelBounds.Width -= Math.Max(5, Height / 6);
+            TextRenderer.DrawText(graphics, Text, Font, labelBounds, text,
+                TextFormatFlags.SingleLine | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            if (OptionsChangedIndicator)
+            {
+                var size = Math.Max(5, Height / 6);
+                using var indicator = new SolidBrush(highContrast ? text : EquipmentBlue);
+                graphics.FillEllipse(indicator, Width - size - Math.Max(4, Height / 9), (Height - size) / 2, size, size);
+            }
+            if (focus) ControlPaint.DrawFocusRectangle(graphics, Rectangle.Inflate(ClientRectangle, -3, -4));
         }
     }
 
@@ -236,7 +351,7 @@ internal sealed partial class MainForm
         {
             if (grid.Columns.Count == 2 && grid.Columns[1] is DataGridViewCheckBoxColumn)
             {
-                grid.Columns[0].HeaderText = "Template name";
+                grid.Columns[0].HeaderText = ManagerLocalization.Translate("Template name");
                 grid.Columns[1].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
             }
         }
@@ -264,6 +379,14 @@ internal sealed partial class MainForm
         {
             case "Back":
                 graphics.DrawLine(pen, 3, 10, 17, 10); Lines(new(9, 4), new(3, 10), new(9, 16)); break;
+            case "Book":
+                Lines(new(10, 5), new(6, 3), new(2, 3), new(2, 15), new(6, 15), new(10, 17),
+                    new(14, 15), new(18, 15), new(18, 3), new(14, 3), new(10, 5));
+                graphics.DrawLine(pen, 10, 5, 10, 17); break;
+            case "Download":
+                graphics.DrawLine(pen, 10, 2, 10, 13);
+                Lines(new(6, 9), new(10, 13), new(14, 9));
+                Lines(new(3, 13), new(3, 17), new(17, 17), new(17, 13)); break;
             case "Check":
                 Lines(new(4, 10), new(8, 14), new(16, 6)); break;
             case "Scan":

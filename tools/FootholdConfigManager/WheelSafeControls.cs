@@ -141,7 +141,7 @@ internal class WheelSafeNumericUpDown : NumericUpDown
         {
             e.Graphics.Clear(BackColor);
             MainForm.InputChrome.DrawNumberFrame(e.Graphics, ClientRectangle, BackColor,
-                Enabled && (ContainsFocus || _frameHover), DeviceDpi / 96f);
+                Enabled && ContainsFocus, Enabled && _frameHover, DeviceDpi / 96f);
         }
     }
 

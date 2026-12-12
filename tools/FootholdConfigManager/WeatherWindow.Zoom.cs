@@ -7,7 +7,24 @@ internal sealed partial class WeatherWindow
 
     private readonly Dictionary<Control, ZoomGeometry> _zoomGeometry = new();
     private sealed record ZoomGeometry(float Scale, bool WeatherContent, Padding Margin, Padding Padding, Size Minimum, Size Maximum,
-        Size Size, float FontSize, FontStyle FontStyle, string FontFamily, Size TabSize, float[] Columns, float[] Rows);
+        Size Size, float FontSize, float WeatherTextPoints, FontStyle FontStyle, string FontFamily, Size TabSize, float[] Columns, float[] Rows);
+
+    private const float WeatherHeadingPoints = 13.25f;
+    private const float WeatherLabelPoints = 12.5f;
+    private const float WeatherCaptionPoints = 11f;
+
+    private float WeatherTextPoints(Control control) => control switch
+    {
+        WeatherCloudCard => WeatherCaptionPoints,
+        Label { Font.Bold: true } => WeatherHeadingPoints,
+        Label label when ReferenceEquals(label.Font, _captionFont) ||
+            ReferenceEquals(label.Font, WeatherCaptionFont) => WeatherCaptionPoints,
+        Label or WeatherCheckBox => WeatherLabelPoints,
+        _ => 0
+    };
+
+    private Font WeatherCaptionFont =>
+        GetCachedZoomFont(Font.FontFamily.Name, WeatherCaptionPoints * _uiScale, FontStyle.Regular);
 
     // Called only by the manager's zoom transaction. Retain controls, native input
     // state, catalog and decoded pictures; absolute baselines prevent round-trip drift.
@@ -26,7 +43,8 @@ internal sealed partial class WeatherWindow
             {
                 var weatherContent = ReferenceEquals(control, _weatherBody) || control.Parent is { } parent && _zoomGeometry.TryGetValue(parent, out var parentGeometry) && parentGeometry.WeatherContent;
                 _zoomGeometry.Add(control, new(weatherContent ? _weatherUiScale : _uiScale, weatherContent, control.Margin, control.Padding, control.MinimumSize, control.MaximumSize,
-                    control.Size, control.Font.Size, control.Font.Style, control.Font.FontFamily.Name,
+                    control.Size, control.Font.Size, weatherContent ? WeatherTextPoints(control) : 0,
+                    control.Font.Style, control.Font.FontFamily.Name,
                     control is TabControl tabs ? tabs.ItemSize : Size.Empty,
                     control is TableLayoutPanel table ? table.ColumnStyles.Cast<ColumnStyle>().Select(s => s.SizeType == SizeType.Absolute ? s.Width : -1).ToArray() : Array.Empty<float>(),
                     control is TableLayoutPanel rows ? rows.RowStyles.Cast<RowStyle>().Select(s => s.SizeType == SizeType.Absolute ? s.Height : -1).ToArray() : Array.Empty<float>()));
@@ -60,17 +78,15 @@ internal sealed partial class WeatherWindow
                 control.MinimumSize = Size.Empty;
                 control.MaximumSize = SizeAt(baseline.Maximum);
                 control.MinimumSize = SizeAt(baseline.Minimum);
-                var valueText = control is ComboBox || control is WeatherCheckBox && control.AccessibleName?.EndsWith(" value", StringComparison.Ordinal) == true;
-                var fontSize = control is NumericUpDown or WeatherDateTimeInput
-                    ? (10f + MainForm.ValueFontPointsAtZoom(scale)) * scale
-                    : baseline.FontSize * factor + (valueText ? MainForm.ValueFontPointsAtZoom(scale) * scale : 0f);
+                var valueText = control is ComboBox || control is WeatherCheckBox { UseValueFont: true };
+                var fontSize = baseline.WeatherTextPoints > 0
+                    ? baseline.WeatherTextPoints * scale
+                    : control is NumericUpDown or WeatherDateTimeInput ||
+                        control is TextBox { Name: "WeatherFogElapsed" or "WeatherFogVisibility" or "WeatherFogThickness" } ||
+                        control is Button && _fogPanel.Contains(control)
+                        ? (10f + MainForm.ValueFontPointsAtZoom(scale)) * scale
+                        : baseline.FontSize * factor + (valueText ? MainForm.ValueFontPointsAtZoom(scale) * scale : 0f);
                 control.Font = GetCachedZoomFont(baseline.FontFamily, fontSize, baseline.FontStyle);
-                if (ReferenceEquals(control, _fogGrid))
-                {
-                    _fogGrid.DefaultCellStyle.Font = WeatherValueFont;
-                    if (_fogGrid.EditingControl is IDataGridViewEditingControl editor)
-                        editor.ApplyCellStyleToEditingControl(_fogGrid.CurrentCell.InheritedStyle);
-                }
                 if (!control.AutoSize && control != this && control is not WeatherCloudCard)
                 {
                     if (control.Dock == DockStyle.Top || control.Dock == DockStyle.Bottom) control.Height = Z(baseline.Size.Height);
@@ -80,8 +96,10 @@ internal sealed partial class WeatherWindow
                 if (control is TableLayoutPanel table)
                 {
                     for (var i=0; i<baseline.Columns.Length && i<table.ColumnStyles.Count; i++)
-                        if (baseline.Columns[i]>=0 && !(ReferenceEquals(table, _weatherBody) && i == 1) && !(ReferenceEquals(table, _windLayout) && i is 1 or 3)) table.ColumnStyles[i].Width=Z((int)Math.Round(baseline.Columns[i]));
-                    for (var i=0; i<baseline.Rows.Length && i<table.RowStyles.Count; i++)
+                        if (baseline.Columns[i]>=0 && !(ReferenceEquals(table, _weatherBody) && i == 1)
+                            && !(ReferenceEquals(table, _windLayout) && i is 1 or 3)
+                            && !(ReferenceEquals(table, _fogEditor) && i == 0)) table.ColumnStyles[i].Width=Z((int)Math.Round(baseline.Columns[i]));
+                    for (var i=0; !ReferenceEquals(table, _fogEditor) && i<baseline.Rows.Length && i<table.RowStyles.Count; i++)
                         if (baseline.Rows[i]>=0) table.RowStyles[i].Height=Z((int)Math.Round(baseline.Rows[i]));
                 }
                 if (control is TabControl tabs) tabs.ItemSize = SizeAt(baseline.TabSize);
@@ -116,6 +134,7 @@ internal sealed partial class WeatherWindow
                 _workspaceTabs.ItemSize = new Size(_workspaceTabs.ItemSize.Width, _close.Height + S(6));
             }
             LayoutWeatherColumns();
+            FitFogViewport();
             _zooming = false;
             LayoutWindColumns();
             _windLayout.PerformLayout();

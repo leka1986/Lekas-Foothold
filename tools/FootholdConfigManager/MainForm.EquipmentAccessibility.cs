@@ -8,6 +8,7 @@ internal sealed partial class MainForm
     internal sealed partial class SmoothDataGridView
     {
         internal Action<int>? ToggleEquipmentRow { get; set; }
+        internal Func<int, bool>? EquipmentRowToggleAvailable { get; set; }
         internal Func<DataGridView, int, string?>? EquipmentRowId { get; set; }
         internal Func<DataGridView, int, string?>? EquipmentRowChange { get; set; }
 
@@ -70,17 +71,26 @@ internal sealed partial class MainForm
 
                 private bool Available => list.IsDisplayed(row) && StringComparer.Ordinal.Equals(_id, list.GetId(row));
                 private bool Checked => Available && list.OwnerGrid[0, row].Value is true;
+                private bool CanToggle => Available && list.OwnerGrid.EquipmentRowToggleAvailable?.Invoke(row) != false;
 
                 public override AccessibleObject Parent => list;
                 public override string? Name { get => Available ? list.OwnerGrid[1, row].Value as string : _id; set { } }
                 public override string? Description => Available &&
                     list.OwnerGrid.EquipmentRowChange?.Invoke(list.OwnerGrid, row) is { } change
-                    ? string.IsNullOrEmpty(_id) ? change : _id + " · " + change
+                    ? string.IsNullOrEmpty(_id) ? ChangeCaption(change) : _id + " · " + ChangeCaption(change)
                     : _id;
-                public override string DefaultAction => Checked ? "Uncheck" : "Check";
+                public override string DefaultAction => !CanToggle ? "" : Checked ? ManagerLocalization.Translate("Uncheck") : ManagerLocalization.Translate("Check");
+
+                private static string ChangeCaption(string change) => change switch
+                {
+                    "ADDED" => ManagerLocalization.Translate("ADDED"),
+                    "REMOVED" => ManagerLocalization.Translate("REMOVED"),
+                    _ => change
+                };
                 public override AccessibleRole Role => AccessibleRole.CheckButton;
                 public override AccessibleStates State => Available
-                    ? AccessibleStates.Focusable | (Checked ? AccessibleStates.Checked : AccessibleStates.None) |
+                    ? AccessibleStates.Focusable | (!CanToggle ? AccessibleStates.Unavailable : AccessibleStates.None) |
+                      (Checked ? AccessibleStates.Checked : AccessibleStates.None) |
                       (list.OwnerGrid.Focused && list.OwnerGrid.CurrentCellAddress.Y == row ? AccessibleStates.Focused : AccessibleStates.None)
                     : AccessibleStates.Offscreen | AccessibleStates.Unavailable;
                 public override Rectangle Bounds => Available
@@ -96,7 +106,7 @@ internal sealed partial class MainForm
 
                 public override void DoDefaultAction()
                 {
-                    if (Available) list.OwnerGrid.ToggleEquipmentRow!(row);
+                    if (CanToggle) list.OwnerGrid.ToggleEquipmentRow!(row);
                 }
             }
 

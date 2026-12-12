@@ -31,7 +31,7 @@ internal sealed partial class DcsDedicatedServerPlatform : IDcsDedicatedServerPl
             || assignments[0].EqualsValues.Values.Count != 1
             || assignments[0].EqualsValues.Values[0] is not LiteralExpressionSyntax literal
             || WeatherLua.Read(literal) is not double port || port != Math.Truncate(port) || port < 1 || port > 65535)
-            throw new InvalidDataException("The dedicated server control port is not one unambiguous literal setting.");
+            throw new InvalidDataException(ManagerLocalization.Translate("The dedicated server control port is not one unambiguous literal setting."));
         return (int)port;
     }
 
@@ -88,7 +88,7 @@ internal sealed partial class DcsDedicatedServerPlatform : IDcsDedicatedServerPl
         if (!IsCurrent(identity)) return null;
         var autoexec = Path.Combine(profile, "Config", "autoexec.cfg");
         if (File.Exists(autoexec) && new FileInfo(autoexec).Length > 1024 * 1024)
-            throw new InvalidDataException("The server control settings are too large to verify.");
+            throw new InvalidDataException(ManagerLocalization.Translate("The server control settings are too large to verify."));
         var port = ReadWebGuiPort(File.Exists(autoexec) ? File.ReadAllText(autoexec) : null);
         token.ThrowIfCancellationRequested();
         return new(target, identity, new Uri("http://127.0.0.1:" + port + "/"), CanonicalPath(target.MissionsDirectory));
@@ -107,7 +107,7 @@ internal sealed partial class DcsDedicatedServerPlatform : IDcsDedicatedServerPl
 
     public string CanonicalPath(string path)
     {
-        if (!Path.IsPathFullyQualified(path)) throw new InvalidDataException("A server path must be absolute.");
+        if (!Path.IsPathFullyQualified(path)) throw new InvalidDataException(ManagerLocalization.Translate("A server path must be absolute."));
         using var handle = CreateFile(Path.GetFullPath(path), 0, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero);
         if (handle.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error());
         var buffer = new StringBuilder(32768);
@@ -122,18 +122,18 @@ internal sealed partial class DcsDedicatedServerPlatform : IDcsDedicatedServerPl
     private static (int Pid, long Start)[] LogOwners(string path)
     {
         var key = new StringBuilder(33);
-        if (RmStartSession(out var session, 0, key) != 0) throw new IOException("Could not verify the dedicated-server log owner.");
+        if (RmStartSession(out var session, 0, key) != 0) throw new IOException(ManagerLocalization.Translate("Could not verify the dedicated-server log owner."));
         try
         {
             if (RmRegisterResources(session, 1, [path], 0, null, 0, null) != 0)
-                throw new IOException("Could not inspect the dedicated-server log.");
+                throw new IOException(ManagerLocalization.Translate("Could not inspect the dedicated-server log."));
             uint count = 0, reason = 0;
             var status = RmGetList(session, out var needed, ref count, null, ref reason);
             if (status == 0 && needed == 0) return [];
-            if (status != 234 || needed > 64) throw new IOException("The server log owner is unavailable.");
+            if (status != 234 || needed > 64) throw new IOException(ManagerLocalization.Translate("The server log owner is unavailable."));
             var entries = new RmProcessInfo[needed]; count = needed;
             if (RmGetList(session, out needed, ref count, entries, ref reason) != 0)
-                throw new IOException("The server log owner changed during verification.");
+                throw new IOException(ManagerLocalization.Translate("The server log owner changed during verification."));
             return entries.Take((int)count).Select(p => (p.Process.Pid,
                 ((long)(uint)p.Process.Start.dwHighDateTime << 32) | (uint)p.Process.Start.dwLowDateTime)).ToArray();
         }

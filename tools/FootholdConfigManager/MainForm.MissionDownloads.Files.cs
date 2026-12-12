@@ -55,16 +55,16 @@ internal sealed partial class MainForm
                 var variant = RuntimeSettings.SupportedConfigFileNames.Single(v => v.Equals(Path.GetFileName(group.Key), StringComparison.OrdinalIgnoreCase));
                 var candidates = paths.Select(path => preparation.Compatible.TryGetValue(path, out var row)
                     ? row.Target.Replacements.Single(r => r.ConfigVariant == variant).BlobId
-                    : throw new InvalidDataException("Optional Config source is not an admitted selected mission."))
+                    : throw new InvalidDataException(ManagerLocalization.Translate("Optional Config source is not an admitted selected mission.")))
                     .Select(id =>
                     {
                         if (!genericDefaults.TryGetValue(id, out var bytes))
                             genericDefaults.Add(id, bytes = MissionVersionStamp.Remove(payload[id]));
                         return bytes;
                     }).DistinctBy(bytes => FilePatchEnvelope.Digest(bytes)).ToArray();
-                if (candidates.Length != 1) throw new InvalidDataException("Conflicting incoming defaults for this instance Config.");
+                if (candidates.Length != 1) throw new InvalidDataException(ManagerLocalization.Translate("Conflicting incoming defaults for this instance Config."));
                 var identity = MissionPathIdentity.Capture(group.Key);
-                if (!identity.Exists) throw new InvalidDataException("The optional instance Config is unavailable.");
+                if (!identity.Exists) throw new InvalidDataException(ManagerLocalization.Translate("The optional instance Config is unavailable."));
                 var sourceSha256 = FilePatchEnvelope.Digest(candidates[0]);
                 var sourceKey = variant + "|" + sourceSha256;
                 if (!incoming.TryGetValue(sourceKey, out var clean))
@@ -155,7 +155,7 @@ internal sealed partial class MainForm
         catch (Exception error)
         {
             if (!_updatesDisposed && !IsDisposed && !Disposing)
-            { _updatesError = "Could not check missions: " + error.Message; RefreshUpdatesPresentation(); }
+            { _updatesError = ManagerLocalization.Translate("Could not check missions: {0}", error.Message); RefreshUpdatesPresentation(); }
         }
         finally
         {
@@ -226,11 +226,11 @@ internal sealed partial class MainForm
     {
         try { _missionSourceFolders = MissionSourceFolderStore.Load(); }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Text.Json.JsonException)
-        { _missionSourceFoldersError = "Could not load mission source folders: " + error.Message; }
+        { _missionSourceFoldersError = ManagerLocalization.Translate("Could not load mission source folders: {0}", error.Message); }
     }
     private void ApplyMissionSourceFolders(IReadOnlyList<string> folders)
     {
-        if (_missionDownloadBusy) throw new InvalidOperationException("Wait for the current mission operation to finish before changing its source folders.");
+        if (_missionDownloadBusy) throw new InvalidOperationException(ManagerLocalization.Translate("Wait for the current mission operation to finish before changing its source folders."));
         _missionSourceFolders = MissionSourceFolderStore.Save(folders);
         _missionSourceFoldersError = null;
         ReconcileMissionSourceFolders();
@@ -268,7 +268,7 @@ internal sealed partial class MainForm
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             (_settings.MissionScanCustomSourcesOnly, _settings.AutomaticMissionScan) = previous;
-            _updatesError = "Could not save mission scan choices: " + error.Message;
+            _updatesError = ManagerLocalization.Translate("Could not save mission scan choices: {0}", error.Message);
             RefreshUpdatesPresentation();
         }
     }
@@ -280,16 +280,19 @@ internal sealed partial class MainForm
         {
             _missionFilesUpdatesAllSources!.Checked = !_settings.MissionScanCustomSourcesOnly;
             _missionFilesUpdatesCustomSources!.Checked = _settings.MissionScanCustomSourcesOnly;
-            _missionFilesUpdatesAutoScan!.Text = _settings.AutomaticMissionScan ? "Auto scan: On" : "Auto scan: Off";
+            _missionFilesUpdatesSourcesToggle!.Text = ManagerLocalization.Translate("Scan options {0}", _missionFilesUpdatesSourcesExpanded ? "▴" : "▾");
+            _missionFilesUpdatesAutoScan!.Text = _settings.AutomaticMissionScan
+                ? ManagerLocalization.Translate("Auto scan: On") : ManagerLocalization.Translate("Auto scan: Off");
             ((PreviewButton)_missionFilesUpdatesAutoScan).SelectionEmphasis = _settings.AutomaticMissionScan;
             _missionFilesUpdatesAutoScan.AccessibleDescription = _settings.AutomaticMissionScan
-                ? "On. Scan missions silently after startup. Updates reuses the results. This choice is remembered."
-                : "Off. Scan only when you choose Scan now. This choice is remembered.";
+                ? ManagerLocalization.Translate("On. Scan missions silently after startup. Updates reuses the results. This choice is remembered.")
+                : ManagerLocalization.Translate("Off. Scan only when you choose Scan now. This choice is remembered.");
             _missionFilesUpdatesScopeHint!.Text = _settings.MissionScanCustomSourcesOnly
-                ? "Default instance folders will not be scanned. Add the folders or MIZ files you want to check."
-                : "Scan all detected instance Missions folders, plus the custom sources below.";
+                ? ManagerLocalization.Translate("Default instance folders will not be scanned. Add the folders or MIZ files you want to check.")
+                : ManagerLocalization.Translate("Scan all detected instance Missions folders, plus the custom sources below.");
             _missionFilesUpdatesAutoHint!.Text = _settings.AutomaticMissionScan
-                ? "Scans silently after startup; Updates reuses the results." : "Scan only when you choose Scan now.";
+                ? ManagerLocalization.Translate("Scans silently after startup; Updates reuses the results.")
+                : ManagerLocalization.Translate("Scan only when you choose Scan now.");
             var available = !_updatesBusy && !_missionDownloadBusy && !_configLoadingOperation && !_updatesInstalling;
             _missionFilesUpdatesSourcesBody!.Enabled = _missionFilesUpdatesAutoScan.Enabled = available;
         }
@@ -306,7 +309,7 @@ internal sealed partial class MainForm
         var resolved = profiles.Select(profile => (Profile: profile, Directory: RuntimeSettings.ResolveInstanceMissionsDirectory(profile))).ToArray();
         var customOnly = scanSourcesOnly && _settings.MissionScanCustomSourcesOnly;
         _missionUnresolvedFolders = string.Join(Environment.NewLine, resolved.Where(item => !customOnly && item.Directory is null)
-            .Select(item => item.Profile.Name + ": Missions folder could not be determined. Add its mission folder to include it in this check."));
+            .Select(item => ManagerLocalization.Translate("{0}: Missions folder could not be determined. Add its mission folder to include it in this check.", item.Profile.Name)));
         return resolved.Where(item => !customOnly && item.Directory is not null)
             .Select(item => new MissionFilesRoot(item.Profile.Id, item.Profile.Name, item.Directory!))
             .Concat(_missionSourceFolders.Select(folder => {
@@ -348,14 +351,14 @@ internal sealed partial class MainForm
         _missionFilesApplied = null;
         _missionFilesResultGlyph!.Visible = false;
         _missionFilesOpenFolder!.Visible = _missionFilesDetails!.Visible = _missionFilesDetailsToggle!.Visible = false;
-        _missionFilesDetailsToggle.Text = "Show details";
+        _missionFilesDetailsToggle.Text = ManagerLocalization.Translate("Show details");
         _missionDownloadBusy = true;
         _missionFilesDcsServerBotOriginals!.Enabled = false;
         var generation = ++_missionFilesOperationGeneration;
         _missionDownloadCancellation = CancellationTokenSource.CreateLinkedTokenSource(_updatesLifetime.Token);
         var cancellation = _missionDownloadCancellation;
         RefreshUpdatesPresentation();
-        _missionFilesResult!.Text = "Checking your missions…";
+        _missionFilesResult!.Text = ManagerLocalization.Translate("Checking your missions…");
         try
         {
             await RunConfigLoadingAsync(async (progress, token) =>
@@ -365,22 +368,23 @@ internal sealed partial class MainForm
                     var prepared = await PrepareMissionFilesSharedAsync(release, envelope, roots, externalPaths,
                         new Progress<FileUpdateInspection>(row => {
                             if (!_updatesDisposed && generation == _missionFilesOperationGeneration)
-                                progress.Report(new LoadingProgress("Checking " + row.FriendlyName + "…"));
+                                progress.Report(new LoadingProgress(ManagerLocalization.Translate("Checking {0}…", row.FriendlyName)));
                         }), token, refreshInventory);
                     token.ThrowIfCancellationRequested();
                     if (_updatesDisposed || generation != _missionFilesOperationGeneration) return;
                     if (!TryAdoptMissionFilesPreparation(release, envelope, roots, externalPaths, prepared))
-                    { _missionFilesResult.Text = "The release or instances changed. Return to Updates to check again."; return; }
+                    { _missionFilesResult.Text = ManagerLocalization.Translate("The release or instances changed. Return to Updates to check again."); return; }
                     RefreshMissionFilesCompletionRows();
                     PresentMissionFilesRelease(release.Tag.TrimStart('v', 'V'));
-                    _missionFilesResult.Text = prepared.Rows.Count == 0 ? "No MIZ files found. Add MIZ files to check another folder."
-                        : _missionFilesState.Candidates.Values.Count(row => row.State == FileUpdateInspectionState.Compatible) + " compatible mission(s).";
+                    _missionFilesResult.Text = prepared.Rows.Count == 0 ? ManagerLocalization.Translate("No MIZ files found. Add MIZ files to check another folder.")
+                        : ManagerLocalization.Translate("{0} compatible mission(s).",
+                            _missionFilesState.Candidates.Values.Count(row => row.State == FileUpdateInspectionState.Compatible));
                     var unavailable = prepared.Groups.Where(group => group.Status != "No MIZ files" && !group.Status.EndsWith(" MIZ files", StringComparison.Ordinal));
                     foreach (var group in unavailable) _missionFilesResult.Text += Environment.NewLine + group.Name + ": " + group.Status;
                 }
-                catch (OperationCanceledException) { if (!_updatesDisposed) _missionFilesResult.Text = "Mission check cancelled. Return to try again."; }
-                catch (Exception error) { if (!_updatesDisposed) _missionFilesResult.Text = "Could not check missions: " + error.Message; }
-            }, cancellation.Token, "Checking existing missions…");
+                catch (OperationCanceledException) { if (!_updatesDisposed) _missionFilesResult.Text = ManagerLocalization.Translate("Mission check cancelled. Return to try again."); }
+                catch (Exception error) { if (!_updatesDisposed) _missionFilesResult.Text = ManagerLocalization.Translate("Could not check missions: {0}", error.Message); }
+            }, cancellation.Token, ManagerLocalization.Translate("Checking existing missions…"));
         }
         finally
         {
@@ -391,7 +395,7 @@ internal sealed partial class MainForm
             {
                 if (_missionFilesPreparation is null)
                     ReconcileMissionFileRows(_missionFilesState.Candidates.Values.Select(row => row with {
-                        State = FileUpdateInspectionState.Stale, Reason = "Check these missions again.", ProposedOutputName = null }).ToArray(), generation);
+                        State = FileUpdateInspectionState.Stale, Reason = ManagerLocalization.Translate("Check these missions again."), ProposedOutputName = null }).ToArray(), generation);
                 RefreshMissionFilesSelection();
                 RefreshUpdatesPresentation();
                 SetStatus(_missionFilesResult.Text);
@@ -437,19 +441,19 @@ internal sealed partial class MainForm
             string.Join(Environment.NewLine, group.Where(row => row.State == FileUpdateInspectionState.Compatible).Select(row => {
                 var facts = prepared.Compatible[Path.GetFullPath(row.Path)];
                 var versions = facts.SourceScriptVersions;
-                var version = versions.Count == 1 ? versions[0] : "Supported versions";
+                var version = versions.Count == 1 ? versions[0] : ManagerLocalization.Translate("Supported versions");
                 return (row.ObservedMap ?? MissionWarehouseService.GetMapVariant(facts.Target) ?? facts.Target.Theatre)
                     + " • " + version + " → " + facts.Target.TargetScriptVersion;
             }).Distinct(StringComparer.Ordinal)));
         _missionFilesPresentedPreparation = prepared with { Rows = projected.Select(row => row with {
             GroupSummary = row.IsCurrentVersion ? row.ObservedMap + " • " + row.ObservedMissionVersion
-                : summaries[row.GroupId].Length == 0 ? "Other missions" : summaries[row.GroupId] }).ToArray() };
+                : summaries[row.GroupId].Length == 0 ? ManagerLocalization.Translate("Other missions") : summaries[row.GroupId] }).ToArray() };
         if (_missionFilesPanel is not null) ReconcileMissionFileRows(_missionFilesPresentedPreparation.Rows, _missionFilesOperationGeneration);
     }
     private async Task AddMissionFilesAsync(bool showUpdater = true)
     {
         if (_missionDownloadBusy || _configLoadingOperation || _updatesDisposed) return;
-        using var picker = new OpenFileDialog { Title = "Add MIZ files", Filter = "DCS missions (*.miz)|*.miz", Multiselect = true };
+        using var picker = new OpenFileDialog { Title = ManagerLocalization.Translate("Add MIZ files"), Filter = ManagerLocalization.Translate("DCS missions (*.miz)") + "|*.miz", Multiselect = true };
         if (picker.ShowDialog(this) != DialogResult.OK) return;
         _missionFilesExternalPaths = _missionFilesExternalPaths.Concat(picker.FileNames.Select(Path.GetFullPath))
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
@@ -459,13 +463,13 @@ internal sealed partial class MainForm
     private async Task AddMissionSourceFolderAsync(bool showUpdater = true)
     {
         if (_missionDownloadBusy || _configLoadingOperation || _updatesDisposed) return;
-        using var picker = new FolderBrowserDialog { Description = "Choose a folder containing your mission files",
+        using var picker = new FolderBrowserDialog { Description = ManagerLocalization.Translate("Choose a folder containing your mission files"),
             SelectedPath = _missionSourceFolders.LastOrDefault() ?? RuntimeSettings.GetBestInitialDirectory() };
         if (picker.ShowDialog(this) != DialogResult.OK) return;
         try { ApplyMissionSourceFolders(_missionSourceFolders.Append(picker.SelectedPath).ToArray()); }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
-            _missionSourceFoldersError = "Could not remember mission source folders: " + error.Message;
+            _missionSourceFoldersError = ManagerLocalization.Translate("Could not remember mission source folders: {0}", error.Message);
             ReconcileMissionSourceFolders(); return;
         }
         if (!showUpdater && !_settings.AutomaticMissionScan) { RefreshUpdatesPresentation(); return; }
@@ -477,7 +481,7 @@ internal sealed partial class MainForm
         try { ApplyMissionSourceFolders(_missionSourceFolders.Where(path => !PathsEqual(path, folder)).ToArray()); }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
-            _missionSourceFoldersError = "Could not remember mission source folders: " + error.Message;
+            _missionSourceFoldersError = ManagerLocalization.Translate("Could not remember mission source folders: {0}", error.Message);
             ReconcileMissionSourceFolders(); return;
         }
         if (!showUpdater && !_settings.AutomaticMissionScan) { RefreshUpdatesPresentation(); return; }
@@ -493,16 +497,17 @@ internal sealed partial class MainForm
         _missionFilesResultGlyph!.Visible = false;
         var roots = CaptureMissionRoots(scanSourcesOnly: true);
         if (_updatesResult is not { } current || !HasCurrentMissionFilesPreparation(current, roots, CaptureMissionFilesExternalPaths()))
-        { _missionFilesResult!.Text = "The release or instances changed. Return to Updates and check these missions again."; return; }
+        { _missionFilesResult!.Text = ManagerLocalization.Translate("The release or instances changed. Return to Updates and check these missions again."); return; }
         string? outputDirectory;
         try { outputDirectory = CaptureCustomMissionOutputDirectory(); }
         catch (InvalidDataException error) { _missionFilesResult!.Text = error.Message; return; }
         var reinstallPaths = paths.Where(path => preparation.Compatible[path].IsCurrentVersion).ToArray();
         var allowReinstallation = reinstallPaths.Length > 0;
         if (reinstallPaths.Length > 0 && outputDirectory is null && MessageBox.Show(this,
-            "Reinstall release script files in these currently installed missions?\n\n" + string.Join("\n", reinstallPaths)
-            + "\n\nThese files will be replaced. Everything except the managed script files and embedded Config update stays the same.",
-            "Reinstall current scripts?", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            ManagerLocalization.Translate(
+                "Reinstall release script files in these currently installed missions?\n\n{0}\n\nThese files will be replaced. Everything except the managed script files and embedded Config update stays the same.",
+                string.Join("\n", reinstallPaths)),
+            ManagerLocalization.Translate("Reinstall current scripts?"), MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
         var targets = new List<(string SourcePath, MissionConfigTarget Target)>();
         var outcomes = new List<string>();
         var registrationTargets = registerServer ? CaptureFilesServerRegistrationTargets() : [];
@@ -521,10 +526,10 @@ internal sealed partial class MainForm
                 var owners = instanceOwners.Where(item => path.StartsWith(
                     Path.TrimEndingDirectorySeparator(item.Directory!) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)).ToArray();
                 if (row.GroupId == "external" || row.GroupId.StartsWith("source-folder:", StringComparison.Ordinal) || owners.Length != 1)
-                { configOutcomes["for " + path] = ("skipped", "no unambiguous instance owner."); continue; }
+                { configOutcomes["for " + path] = ("skipped", ManagerLocalization.Translate("no unambiguous instance owner.")); continue; }
                 var owner = owners[0].Profile;
                 if (string.IsNullOrEmpty(owner.ConfigPath))
-                { configOutcomes["for " + path] = ("skipped", "no instance Config selected."); continue; }
+                { configOutcomes["for " + path] = ("skipped", ManagerLocalization.Translate("no instance Config selected.")); continue; }
                 targets.Add((path, new MissionConfigTarget(owner.Name, owner.ConfigPath)));
                 configOutcomes.TryAdd(Path.GetFullPath(owner.ConfigPath), (string.Empty, string.Empty));
             }
@@ -532,7 +537,7 @@ internal sealed partial class MainForm
             {
                 HideCurrentGridSelectionHighlights();
                 if (HasChanges())
-                { _missionFilesResult!.Text = "Save or reload pending configuration changes before updating the active instance Config, or turn Also update instance Configs off."; return; }
+                { _missionFilesResult!.Text = ManagerLocalization.Translate("Save or reload pending configuration changes before updating the active instance Config, or turn Also update instance Configs off."); return; }
             }
         }
         EnsureMissionDownloadLifetime();
@@ -540,7 +545,7 @@ internal sealed partial class MainForm
         _missionFilesDcsServerBotOriginals!.Enabled = false;
         _missionFilesOpenFolder!.Visible = false;
         _missionFilesDetails!.Visible = _missionFilesDetailsToggle!.Visible = false;
-        _missionFilesDetailsToggle.Text = "Show details";
+        _missionFilesDetailsToggle.Text = ManagerLocalization.Translate("Show details");
         _missionFilesApplied = null;
         var generation = ++_missionFilesOperationGeneration;
         var activePath = _document?.Path;
@@ -549,7 +554,7 @@ internal sealed partial class MainForm
         _missionDownloadCancellation = CancellationTokenSource.CreateLinkedTokenSource(_updatesLifetime.Token);
         var cancellation = _missionDownloadCancellation;
         RefreshUpdatesPresentation();
-        _missionFilesResult!.Text = "Creating updated copies…";
+        _missionFilesResult!.Text = ManagerLocalization.Translate("Creating updated copies…");
         try
         {
             await RunConfigLoadingAsync(async (progress, token) =>
@@ -588,7 +593,7 @@ internal sealed partial class MainForm
                     var applied = await _missionFilesService!.ApplyWithOutputNamesAsync(preparation, paths, CreateMissionFilesConfigMerger(),
                         new Progress<MissionFilesApplyItem>(item => {
                             if (!_updatesDisposed && generation == _missionFilesOperationGeneration)
-                                progress.Report(new LoadingProgress("Creating " + Path.GetFileName(item.SourcePath) + "…"));
+                                progress.Report(new LoadingProgress(ManagerLocalization.Translate("Creating {0}…", Path.GetFileName(item.SourcePath))));
                         }), token, outputDirectory, outputNames, allowCurrentReinstallation: allowReinstallation);
                     _missionFilesApplied = applied;
                     committedMissions = applied;
@@ -601,7 +606,7 @@ internal sealed partial class MainForm
                     foreach (var plan in plans)
                     {
                         if (!plan.SourcePaths.Any(successes.Contains))
-                        { configOutcomes[plan.Path] = ("skipped", "No applicable mission copy succeeded."); continue; }
+                        { configOutcomes[plan.Path] = ("skipped", ManagerLocalization.Translate("No applicable mission copy succeeded.")); continue; }
                         if (plan.Error is not null) { configOutcomes[plan.Path] = ("failed", plan.Error); continue; }
                         token.ThrowIfCancellationRequested();
                         if (_updatesDisposed) return;
@@ -610,9 +615,9 @@ internal sealed partial class MainForm
                             var committed = await CommitInstanceImportPlans([plan.Plan!], plan.CleanSource!, plan.CleanSource!.Path,
                                 null, progress, token, recordRelease: false);
                             updated.AddRange(committed.Updated);
-                            configOutcomes[plan.Path] = committed.Updated.Count > 0 ? ("updated", "Saved instance Config.")
+                            configOutcomes[plan.Path] = committed.Updated.Count > 0 ? ("updated", ManagerLocalization.Translate("Saved instance Config."))
                                 : committed.Failed.Count > 0 ? ("failed", string.Join("; ", committed.Failed))
-                                : ("skipped", "No Config change was committed.");
+                                : ("skipped", ManagerLocalization.Translate("No Config change was committed."));
                             outcomes.AddRange(committed.Warnings);
                         }
                         catch (OperationCanceledException) { throw; }
@@ -620,14 +625,14 @@ internal sealed partial class MainForm
                     }
                 }
                 catch (OperationCanceledException) { cancelled = true; }
-                catch (Exception error) { outcomes.Add("Could not finish: " + error.Message); }
+                catch (Exception error) { outcomes.Add(ManagerLocalization.Translate("Could not finish: {0}", error.Message)); }
                 finally
                 {
                     var active = activePath is null ? null : updated.FirstOrDefault(plan => PathsEqual(plan.Current.Path, activePath));
                     if (active is not null && !_updatesDisposed && !IsDisposed && !Disposing)
                     {
                         try { LoadConfig(active.Current.Path); ApplyImportedNewMarkers(CaptureImportedNewMarkers(active.Preview)); }
-                        catch (Exception error) { outcomes.Add("The active Config was updated, but its view could not be reloaded: " + error.Message); }
+                        catch (Exception error) { outcomes.Add(ManagerLocalization.Translate("The active Config was updated, but its view could not be reloaded: {0}", error.Message)); }
                     }
                     if (_missionFilesApplied?.Items.Any(item => item.OutputPath is not null) == true && !_updatesDisposed)
                     {
@@ -638,7 +643,7 @@ internal sealed partial class MainForm
                             if (!_updatesDisposed) PresentUpdateResult(state);
                             if (state.PersistenceError is not null) outcomes.Add(state.PersistenceError);
                         }
-                        catch (Exception error) { outcomes.Add("Mission copies were created, but release history could not be saved: " + error.Message); }
+                        catch (Exception error) { outcomes.Add(ManagerLocalization.Translate("Mission copies were created, but release history could not be saved: {0}", error.Message)); }
                     }
                 }
                 if (registerServer && !cancelled && committedMissions is { Cancelled: false } completed
@@ -655,7 +660,8 @@ internal sealed partial class MainForm
                         CaptureMissionFilesExternalPaths(), null, token, refreshInventory: true);
                     TryAdoptMissionFilesPreparation(release, current.FilesEnvelope.Data!, roots, CaptureMissionFilesExternalPaths(), refreshed);
                 }
-            }, cancellation.Token, "Creating updated mission copies…", finishCommittedPreparation: true, errorTitle: "Update existing missions");
+            }, cancellation.Token, ManagerLocalization.Translate("Creating updated mission copies…"),
+                finishCommittedPreparation: true, errorTitle: ManagerLocalization.Translate("Update existing missions"));
         }
         finally
         {
@@ -679,8 +685,10 @@ internal sealed partial class MainForm
                     resultPanel.ScrollControlIntoView(_missionFilesResultRow!);
                     _missionFilesState.ScrollPosition = resultPanel.AutoScrollPosition;
                 }
-                SetStatus((cancelled ? "Cancelled · " : "") + count + (items.Any(item => item.OutputPath is not null && PathsEqual(item.SourcePath, item.OutputPath))
-                    ? " mission script operations completed." : " updated mission copies created."));
+                var status = items.Any(item => item.OutputPath is not null && PathsEqual(item.SourcePath, item.OutputPath))
+                    ? ManagerLocalization.Translate("{0} mission script operations completed.", count)
+                    : ManagerLocalization.Translate("{0} updated mission copies created.", count);
+                SetStatus(cancelled ? ManagerLocalization.Translate("Cancelled · {0}", status) : status);
             }
             if (_updatesDisposed) DisposeMissionDownloadState();
             if (_missionCloseRequested && !IsDisposed && !Disposing) { _missionCloseRequested = false; Close(); }
@@ -698,11 +706,12 @@ internal sealed partial class MainForm
         {
             if (items.TryGetValue(path, out var item))
             {
-                if (item.OutputPath is not null) { created++; if (PathsEqual(path, item.OutputPath)) reinstalled++; details.Add((PathsEqual(path, item.OutputPath) ? "Reinstalled: " : "Created: ") + path + " → " + item.OutputPath); }
-                else { failed++; details.Add("MIZ failed: " + path + " — " + item.Error); }
+                if (item.OutputPath is not null) { created++; if (PathsEqual(path, item.OutputPath)) reinstalled++; details.Add(PathsEqual(path, item.OutputPath) ? ManagerLocalization.Translate("Reinstalled: {0} → {1}", path, item.OutputPath)
+                        : ManagerLocalization.Translate("Created: {0} → {1}", path, item.OutputPath)); }
+                else { failed++; details.Add(ManagerLocalization.Translate("MIZ failed: {0} — {1}", path, item.Error)); }
             }
-            else if (cancelled) { cancelledCount++; details.Add("MIZ cancelled: " + path + " — Operation cancelled before this copy was committed."); }
-            else { skipped++; details.Add("MIZ skipped: " + path + " — Operation ended before this copy was attempted; see operation details."); }
+            else if (cancelled) { cancelledCount++; details.Add(ManagerLocalization.Translate("MIZ cancelled: {0} — Operation cancelled before this copy was committed.", path)); }
+            else { skipped++; details.Add(ManagerLocalization.Translate("MIZ skipped: {0} — Operation ended before this copy was attempted; see operation details.", path)); }
         }
         var configUpdated = 0; var configFailed = 0; var configCancelled = 0; var configSkipped = 0;
         foreach (var (path, recorded) in configOutcomes)
@@ -710,8 +719,8 @@ internal sealed partial class MainForm
             var (state, reason) = recorded;
             if (state.Length == 0)
                 (state, reason) = configPreparationError is not null ? ("failed", configPreparationError)
-                    : cancelled ? ("cancelled", "Operation cancelled before this target was committed.")
-                    : ("skipped", "Operation ended before this target was committed; see operation details.");
+                    : cancelled ? ("cancelled", ManagerLocalization.Translate("Operation cancelled before this target was committed."))
+                    : ("skipped", ManagerLocalization.Translate("Operation ended before this target was committed; see operation details."));
             switch (state)
             {
                 case "updated": configUpdated++; break;
@@ -719,13 +728,22 @@ internal sealed partial class MainForm
                 case "cancelled": configCancelled++; break;
                 case "skipped": configSkipped++; break;
             }
-            details.Add("Config " + state + ": " + path + " — " + reason);
+            details.Add(state switch
+            {
+                "updated" => ManagerLocalization.Translate("Config updated: {0} — {1}", path, reason),
+                "failed" => ManagerLocalization.Translate("Config failed: {0} — {1}", path, reason),
+                "cancelled" => ManagerLocalization.Translate("Config cancelled: {0} — {1}", path, reason),
+                _ => ManagerLocalization.Translate("Config skipped: {0} — {1}", path, reason)
+            });
         }
-        _missionFilesResult!.Text = (cancelled ? "Cancelled · " : "") + (created - reinstalled) + " updated copies created; "
-            + (reinstalled > 0 ? reinstalled + " missions reinstalled; " : "")
-            + failed + " failed; " + cancelledCount + " cancelled; " + skipped + " skipped." + (reinstalled == 0 ? " Your original missions were kept." : "")
-            + (configOutcomes.Count == 0 ? "" : " Instance Configs: " + configUpdated + " updated; " + configFailed
-                + " failed; " + configCancelled + " cancelled; " + configSkipped + " skipped.");
+        var summary = reinstalled > 0
+            ? ManagerLocalization.Translate("{0} updated copies created; {1} missions reinstalled; {2} failed; {3} cancelled; {4} skipped.",
+                created - reinstalled, reinstalled, failed, cancelledCount, skipped)
+            : ManagerLocalization.Translate("{0} updated copies created; {1} failed; {2} cancelled; {3} skipped. Your original missions were kept.",
+                created, failed, cancelledCount, skipped);
+        _missionFilesResult!.Text = (cancelled ? ManagerLocalization.Translate("Cancelled · {0}", summary) : summary)
+            + (configOutcomes.Count == 0 ? "" : " " + ManagerLocalization.Translate("Instance Configs: {0} updated; {1} failed; {2} cancelled; {3} skipped.",
+                configUpdated, configFailed, configCancelled, configSkipped));
         _missionFilesDetails!.Text = string.Join(Environment.NewLine, details.Concat(outcomes));
         _missionFilesDetailsToggle!.Visible = _missionFilesDetails.Text.Length > 0;
         _missionFilesResultGlyph!.Visible = created > 0 && !cancelled && failed == 0 && skipped == 0
@@ -793,6 +811,12 @@ internal sealed partial class MainForm
         ((PreviewButton)button).ActionEmphasis = emphasis;
         return button;
     }
+    private Label LocalizedMissionFilesLabel(string text, float scale = 1, FontStyle style = FontStyle.Regular) =>
+        BindMissionText(MissionFilesLabel("", scale, style), text);
+
+    private Button LocalizedMissionFilesButton(string name, string text, Action action, bool emphasis = false) =>
+        BindMissionText(MissionFilesButton(name, "", action, emphasis), text);
+
     private void ReconcileMissionSourceFolders()
     {
         if (_missionFilesSourceFolders is null) return;
@@ -850,17 +874,17 @@ internal sealed partial class MainForm
         var header = new TableLayoutPanel { Name = "MissionFilesHeader", AutoSize = true, Dock = DockStyle.Top, ColumnCount = 2, RowCount = 3, Margin = Padding.Empty };
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        var title = MissionFilesLabel("Update existing missions", 1.6f, FontStyle.Bold);
+        var title = LocalizedMissionFilesLabel("Update existing missions", 1.6f, FontStyle.Bold);
         header.Controls.Add(title, 0, 0);
         header.SetColumnSpan(title, 2);
-        header.Controls.Add(MissionFilesButton("MissionFilesBack", "Back to Updates", () => {
+        header.Controls.Add(LocalizedMissionFilesButton("MissionFilesBack", "Back to Updates", () => {
             _missionFilesState.ScrollPosition = _missionFilesPanel.AutoScrollPosition;
             PrepareUpdatesReveal();
             _missionFilesPanel.Hide(); _updatesContent!.Show(); _updatesPanel!.AutoScroll = true; LayoutUpdatesPanel();
         }), 1, 2);
         header.GetControlFromPosition(1, 2)!.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         AddMissionFilesControl(_missionFilesPage, header);
-        _missionFilesSubtitle = MissionFilesLabel("Files-only update", 1.2f, FontStyle.Bold);
+        _missionFilesSubtitle = MissionFilesLabel(ManagerLocalization.Translate("Files-only update"), 1.2f, FontStyle.Bold);
 
         _missionFilesColumns = new EditorLayoutPanel { AutoSize = true, Dock = DockStyle.Top, ColumnCount = 2, Margin = Padding.Empty };
         _missionFilesColumns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 61));
@@ -872,7 +896,8 @@ internal sealed partial class MainForm
             using var pen = new Pen(BorderColor);
             using var shape = ConfigSearchSurface.RoundedRectangle(new RectangleF(.5f, .5f, Math.Max(1, _missionFilesCard.Width - 1), Math.Max(1, _missionFilesCard.Height - 1)), 5);
             e.Graphics.DrawPath(pen, shape);
-            foreach (var label in _missionFilesCard.Controls.OfType<Label>().Where(label => label.Text is "What will change" or "Kept from your missions" or "Original MIZs stay untouched."))
+            foreach (var label in _missionFilesCard.Controls.OfType<Label>().Where(label => label.Name is "MissionFilesChangedHeading" or "MissionFilesKeptHeading"
+                || ReferenceEquals(label, _missionFilesOriginalsHint) && label.Text == ManagerLocalization.Translate("Original MIZs stay untouched.")))
                 e.Graphics.DrawLine(pen, _missionFilesCard.Padding.Left, label.Top - Zoomed(3), _missionFilesCard.Width - _missionFilesCard.Padding.Right, label.Top - Zoomed(3));
         };
         AddMissionFilesControl(_missionFilesRight, _missionFilesCard);
@@ -880,16 +905,16 @@ internal sealed partial class MainForm
         AddMissionFilesControl(_missionFilesPage, _missionFilesColumns);
         header.Controls.Add(_missionFilesSubtitle, 0, 1);
         header.SetColumnSpan(_missionFilesSubtitle, 2);
-        header.Controls.Add(MissionFilesLabel("Select your missions. New copies keep your existing mission setup."), 0, 2);
+        header.Controls.Add(LocalizedMissionFilesLabel("Select your missions. New copies keep your existing mission setup."), 0, 2);
         var selection = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Top, ColumnCount = 3, Margin = Padding.Empty };
         selection.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         selection.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); selection.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        selection.Controls.Add(MissionFilesLabel("Missions to update", 1.2f, FontStyle.Bold), 0, 0);
-        selection.Controls.Add(MissionFilesButton("MissionFilesSelectAll", "Select all", () => SelectMissionFiles(true)), 1, 0);
-        selection.Controls.Add(MissionFilesButton("MissionFilesClear", "Clear", () => SelectMissionFiles(false)), 2, 0);
+        selection.Controls.Add(LocalizedMissionFilesLabel("Missions to update", 1.2f, FontStyle.Bold), 0, 0);
+        selection.Controls.Add(LocalizedMissionFilesButton("MissionFilesSelectAll", "Select all", () => SelectMissionFiles(true)), 1, 0);
+        selection.Controls.Add(LocalizedMissionFilesButton("MissionFilesClear", "Clear", () => SelectMissionFiles(false)), 2, 0);
         AddMissionFilesControl(_missionFilesLeft, selection);
-        _missionFilesDcsServerBotOriginals = new WeatherCheckBox { Name = "MissionFilesDcsServerBotOriginals",
-            Text = "Include DCSServerBot originals", AutoSize = true, Dock = DockStyle.Top, Visible = false, Enabled = false };
+        _missionFilesDcsServerBotOriginals = BindMissionText(new WeatherCheckBox { Name = "MissionFilesDcsServerBotOriginals",
+            AutoSize = true, Dock = DockStyle.Top, Visible = false, Enabled = false }, "Include DCSServerBot originals");
         _missionFilesDcsServerBotOriginals.CheckedChanged += (_, _) =>
         {
             if (_missionFilesRendering) return;
@@ -900,10 +925,10 @@ internal sealed partial class MainForm
             _missionFilesIncludeDcsServerBotOriginals = _missionFilesDcsServerBotOriginals.Checked;
             _missionDownloadJob = OpenMissionFilesAsync(refreshInventory: true);
         };
-        _toolTip.SetToolTip(_missionFilesDcsServerBotOriginals,
+        _missionLanguage.Bind(text => _toolTip.SetToolTip(_missionFilesDcsServerBotOriginals, text),
             "Read .miz.orig backups from discovered .dcssb folders. New .miz copies save to the owning Missions folder unless Custom Folder is enabled.");
         AddMissionFilesControl(_missionFilesLeft, _missionFilesDcsServerBotOriginals);
-        _missionFilesOtherToggle = MissionFilesButton("MissionFilesOtherToggle", "› Show other missions (0)", () => {
+        _missionFilesOtherToggle = MissionFilesButton("MissionFilesOtherToggle", ManagerLocalization.Translate("› Show other missions ({0})", 0), () => {
             _missionFilesState.ShowOtherMissions = !_missionFilesState.ShowOtherMissions;
             RefreshMissionFilesSelection();
         });
@@ -911,7 +936,7 @@ internal sealed partial class MainForm
         AddMissionFilesControl(_missionFilesLeft, _missionFilesOtherToggle);
         _missionFilesGroups = MissionFilesColumn("MissionFilesGroups", cacheMeasurements: true);
         AddMissionFilesControl(_missionFilesLeft, _missionFilesGroups);
-        _missionFilesInstalledToggle = MissionFilesButton("MissionFilesInstalledToggle", "› Show currently installed (0)", () => {
+        _missionFilesInstalledToggle = MissionFilesButton("MissionFilesInstalledToggle", ManagerLocalization.Translate("› Show currently installed ({0})", 0), () => {
             _missionFilesState.ShowInstalled = !_missionFilesState.ShowInstalled;
             RefreshMissionFilesSelection();
         });
@@ -921,10 +946,10 @@ internal sealed partial class MainForm
         AddMissionFilesControl(_missionFilesLeft, _missionFilesInstalledGroups);
         _missionFilesSourcesActions = new FlowLayoutPanel { Name = "MissionFilesSourcesActions", AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Top, Margin = Padding.Empty, WrapContents = true };
-        _missionFilesSourcesActions.Controls.Add(MissionFilesButton("MissionFilesAdd", "Add MIZ files…", () => MissionFilesAddRequested?.Invoke()));
-        _missionFilesSourcesActions.Controls.Add(MissionFilesButton("MissionFilesAddSourceFolder", "Add source folder…",
+        _missionFilesSourcesActions.Controls.Add(LocalizedMissionFilesButton("MissionFilesAdd", "Add MIZ files…", () => MissionFilesAddRequested?.Invoke()));
+        _missionFilesSourcesActions.Controls.Add(LocalizedMissionFilesButton("MissionFilesAddSourceFolder", "Add source folder…",
             () => _missionDownloadJob = AddMissionSourceFolderAsync()));
-        _missionFilesSourcesActions.Controls.Add(MissionFilesButton("MissionFilesRefreshMissions", "Refresh missions",
+        _missionFilesSourcesActions.Controls.Add(LocalizedMissionFilesButton("MissionFilesRefreshMissions", "Refresh missions",
             () => _missionDownloadJob = OpenMissionFilesAsync(refreshInventory: true)));
         AddMissionFilesControl(_missionFilesLeft, _missionFilesSourcesActions);
         _missionFilesDeleteDivider = new Panel { Name = "MissionFilesDeleteDivider", Height = 1, Dock = DockStyle.Top, Margin = new Padding(0, Zoomed(12), 0, 0) };
@@ -932,32 +957,33 @@ internal sealed partial class MainForm
         _missionFilesDeleteRow = new TableLayoutPanel { Name = "MissionFilesDeleteRow", AutoSize = true, Dock = DockStyle.Top, ColumnCount = 2, Margin = Padding.Empty };
         _missionFilesDeleteRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         _missionFilesDeleteRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        _missionFilesDeleteCount = MissionFilesLabel("No missions selected", .92f);
-        _missionFilesDelete = MissionFilesButton("MissionFilesDelete", "Delete selected…", () => _missionDownloadJob = DeleteSelectedMissionFilesAsync());
+        _missionFilesDeleteCount = MissionFilesLabel(ManagerLocalization.Translate("No missions selected"), .92f);
+        _missionFilesDelete = LocalizedMissionFilesButton("MissionFilesDelete", "Delete selected…", () => _missionDownloadJob = DeleteSelectedMissionFilesAsync());
         _missionFilesDelete.Enabled = false;
         _missionFilesDelete.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-        _missionFilesDelete.AccessibleDescription = "Move selected source missions to the Recycle Bin after confirmation. Refuses deletion if recycling is unavailable.";
+        _missionLanguage.Bind(text => _missionFilesDelete.AccessibleDescription = text,
+            "Move selected source missions to the Recycle Bin after confirmation. Refuses deletion if recycling is unavailable.");
         _missionFilesDeleteRow.Controls.Add(_missionFilesDeleteCount, 0, 0);
         _missionFilesDeleteRow.Controls.Add(_missionFilesDelete, 1, 0);
         AddMissionFilesControl(_missionFilesLeft, _missionFilesDeleteRow);
-        AddMissionFilesControl(_missionFilesLeft, MissionFilesLabel("Moves selected source files to the Recycle Bin after confirmation.", .92f));
+        AddMissionFilesControl(_missionFilesLeft, LocalizedMissionFilesLabel("Moves selected source files to the Recycle Bin after confirmation.", .92f));
         _missionFilesSourceFolders = MissionFilesColumn("MissionFilesSourceFolders");
         AddMissionFilesControl(_missionFilesLeft, _missionFilesSourceFolders);
         _missionFilesSourceError = MissionFilesLabel("", .92f);
         _missionFilesSourceError.Visible = false;
         AddMissionFilesControl(_missionFilesLeft, _missionFilesSourceError);
-        AddMissionFilesControl(_missionFilesLeft, MissionFilesLabel("Other missions can be selected for deletion, but cannot receive script updates.", .92f));
-        AddMissionFilesControl(_missionFilesCard, MissionFilesLabel("Create updated copies", 1.2f, FontStyle.Bold));
-        AddMissionFilesControl(_missionFilesCard, MissionFilesLabel("Output location", 1, FontStyle.Bold));
-        AddMissionFilesControl(_missionFilesCard, MissionFilesLabel("Beside each original mission\nEach instance keeps its own Missions folder."));
-        _missionFilesCustomFolder = new WeatherCheckBox { Name = "MissionFilesCustomFolder", Text = "Custom Folder",
-            AutoSize = true, Dock = DockStyle.Top };
+        AddMissionFilesControl(_missionFilesLeft, LocalizedMissionFilesLabel("Other missions can be selected for deletion, but cannot receive script updates.", .92f));
+        AddMissionFilesControl(_missionFilesCard, LocalizedMissionFilesLabel("Create updated copies", 1.2f, FontStyle.Bold));
+        AddMissionFilesControl(_missionFilesCard, LocalizedMissionFilesLabel("Output location", 1, FontStyle.Bold));
+        AddMissionFilesControl(_missionFilesCard, LocalizedMissionFilesLabel("Beside each original mission\nEach instance keeps its own Missions folder."));
+        _missionFilesCustomFolder = BindMissionText(new WeatherCheckBox { Name = "MissionFilesCustomFolder",
+            AutoSize = true, Dock = DockStyle.Top }, "Custom Folder");
         _missionFilesCustomFolder.CheckedChanged += (_, _) => SetCustomMissionOutputMode(_missionFilesCustomFolder!.Checked);
         AddMissionFilesControl(_missionFilesCard, _missionFilesCustomFolder);
         _missionFilesCustomOutputPath = MissionFilesLabel("");
         _missionFilesCustomOutputPath.Name = "MissionFilesCustomOutputPath";
         AddMissionFilesControl(_missionFilesCard, _missionFilesCustomOutputPath);
-        _missionFilesChooseOutputFolder = MissionFilesButton("MissionFilesChooseOutputFolder", "Choose Folder…", ChooseCustomMissionOutputFolder);
+        _missionFilesChooseOutputFolder = LocalizedMissionFilesButton("MissionFilesChooseOutputFolder", "Choose Folder…", ChooseCustomMissionOutputFolder);
         _missionFilesChooseOutputFolder.Click += async (_, _) => await RefreshDedicatedRegistrationTargetsAsync();
         AddMissionFilesControl(_missionFilesCard, _missionFilesChooseOutputFolder);
         _missionFilesRegisterServer = CreateServerRegistrationChoice("MissionFilesRegisterServer");
@@ -965,27 +991,32 @@ internal sealed partial class MainForm
         _missionFilesServerHint = MissionFilesLabel("", .92f);
         _missionFilesServerHint.Name = "MissionFilesServerHint";
         AddMissionFilesControl(_missionFilesCard, _missionFilesServerHint);
-        AddMissionFilesControl(_missionFilesCard, MissionFilesLabel("What will change", 1, FontStyle.Bold));
-        AddMissionFilesControl(_missionFilesCard, MissionFilesLabel("•  Common and map setup scripts\n•  Embedded Config updated; current values kept\n•  Release version in the new filename"));
-        var configs = new WeatherCheckBox { Name = "MissionFilesUpdateConfigs", Text = "Also update instance Configs", AutoSize = true, Dock = DockStyle.Top };
+        var changedHeading = LocalizedMissionFilesLabel("What will change", 1, FontStyle.Bold);
+        changedHeading.Name = "MissionFilesChangedHeading";
+        AddMissionFilesControl(_missionFilesCard, changedHeading);
+        AddMissionFilesControl(_missionFilesCard, LocalizedMissionFilesLabel("•  Common and map setup scripts\n•  Embedded Config updated; current values kept\n•  Release version in the new filename"));
+        var configs = BindMissionText(new WeatherCheckBox { Name = "MissionFilesUpdateConfigs", AutoSize = true, Dock = DockStyle.Top },
+            "Also update instance Configs");
         configs.CheckedChanged += (_, _) => _missionFilesState.UpdateInstanceConfigs = configs.Checked;
         AddMissionFilesControl(_missionFilesCard, configs);
-        AddMissionFilesControl(_missionFilesCard, MissionFilesLabel("Selected instances only; keep current settings.", .92f));
-        AddMissionFilesControl(_missionFilesCard, MissionFilesLabel("Kept from your missions", 1, FontStyle.Bold));
-        var keptMissionDetails = MissionFilesLabel("•  Units • weather • date & time\n•  Mission options • warehouses");
+        AddMissionFilesControl(_missionFilesCard, LocalizedMissionFilesLabel("Selected instances only; keep current settings.", .92f));
+        var keptHeading = LocalizedMissionFilesLabel("Kept from your missions", 1, FontStyle.Bold);
+        keptHeading.Name = "MissionFilesKeptHeading";
+        AddMissionFilesControl(_missionFilesCard, keptHeading);
+        var keptMissionDetails = LocalizedMissionFilesLabel("•  Units • weather • date & time\n•  Mission options • warehouses");
         keptMissionDetails.UseMnemonic = false;
         AddMissionFilesControl(_missionFilesCard, keptMissionDetails);
-        _missionFilesOriginalsHint = MissionFilesLabel("Original MIZs stay untouched.");
+        _missionFilesOriginalsHint = MissionFilesLabel(ManagerLocalization.Translate("Original MIZs stay untouched."));
         AddMissionFilesControl(_missionFilesCard, _missionFilesOriginalsHint);
         var action = _missionFilesAction = new TableLayoutPanel { Name = "MissionFilesAction", AutoSize = true, Dock = DockStyle.Top, ColumnCount = 1 };
         action.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         var summary = _missionFilesSummaryArea = new Panel { Name = "MissionFilesSummaryArea", Dock = DockStyle.Top };
-        _missionFilesSummary = MissionFilesLabel("0 new mission copies", 1.05f, FontStyle.Bold);
+        _missionFilesSummary = MissionFilesLabel(ManagerLocalization.Translate("{0} new mission copies", 0), 1.05f, FontStyle.Bold);
         _missionFilesOutput = MissionFilesLabel("");
         _missionFilesSummary.AutoSize = _missionFilesOutput.AutoSize = false;
         _missionFilesSummary.Dock = _missionFilesOutput.Dock = DockStyle.None;
         summary.Controls.AddRange([_missionFilesSummary, _missionFilesOutput]);
-        _missionFilesCreate = MissionFilesButton("MissionFilesCreate", "Create updated copies", () => {
+        _missionFilesCreate = MissionFilesButton("MissionFilesCreate", ManagerLocalization.Translate("Create updated copies"), () => {
             if (_missionFilesState.Selected.Count > 0) createCopies();
         }, true);
         _missionFilesCreate.Enabled = false;
@@ -998,14 +1029,14 @@ internal sealed partial class MainForm
         _missionFilesResult = MissionFilesLabel("", .92f);
         _missionFilesResult.Name = "MissionFilesResult";
 
-        _missionFilesOpenFolder = MissionFilesButton("MissionFilesOpenFolder", "Open mission folder", () => {
+        _missionFilesOpenFolder = LocalizedMissionFilesButton("MissionFilesOpenFolder", "Open mission folder", () => {
             var path = _missionFilesApplied?.Items.FirstOrDefault(item => item.OutputPath is not null)?.OutputPath;
             if (path is null) return;
             try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Path.GetDirectoryName(path)!) { UseShellExecute = true }); }
             catch (Exception error)
             {
                 _missionFilesResultGlyph!.Visible = false;
-                _missionFilesResult.Text += Environment.NewLine + "Could not open mission folder: " + error.Message;
+                _missionFilesResult.Text += Environment.NewLine + ManagerLocalization.Translate("Could not open mission folder: {0}", error.Message);
             }
         });
         _missionFilesOpenFolder.Visible = false;
@@ -1016,9 +1047,10 @@ internal sealed partial class MainForm
         _missionFilesDetails = MissionFilesLabel("", .92f);
         _missionFilesDetails.Name = "MissionFilesDetails";
         _missionFilesDetails.Visible = false;
-        _missionFilesDetailsToggle = MissionFilesButton("MissionFilesDetailsToggle", "Show details", () => {
+        _missionFilesDetailsToggle = MissionFilesButton("MissionFilesDetailsToggle", ManagerLocalization.Translate("Show details"), () => {
             _missionFilesDetails.Visible = !_missionFilesDetails.Visible;
-            _missionFilesDetailsToggle!.Text = _missionFilesDetails.Visible ? "Hide details" : "Show details";
+            _missionFilesDetailsToggle!.Text = _missionFilesDetails.Visible
+                ? ManagerLocalization.Translate("Hide details") : ManagerLocalization.Translate("Show details");
         });
         _missionFilesDetailsToggle.Visible = false;
         AddMissionFilesControl(_missionFilesPage, _missionFilesDetailsToggle);
@@ -1052,7 +1084,8 @@ internal sealed partial class MainForm
         Disposed += (_, _) => { foreach (var font in _missionPresentationFonts.Values) font.Dispose(); _missionPresentationFonts.Clear(); };
     }
     private event Action? MissionFilesAddRequested;
-    private void PresentMissionFilesRelease(string release) => _missionFilesSubtitle!.Text = "Files-only update • Foothold " + release;
+    private void PresentMissionFilesRelease(string release) => _missionFilesSubtitle!.Text =
+        ManagerLocalization.Translate("Files-only update • Foothold {0}", release);
     private void ShowMissionFilesView()
     {
         var scroll = _missionFilesState.ScrollPosition;
@@ -1165,7 +1198,7 @@ internal sealed partial class MainForm
             row.Surface.SuspendLayout();
             try
             {
-                row.Name.Text = candidate.FriendlyName; row.File.Text = Path.GetFileName(path); row.Status.Text = candidate.IsCurrentVersion ? "Currently installed" : candidate.State == FileUpdateInspectionState.Updated ? "Already updated" : candidate.State.ToString();
+                row.Name.Text = candidate.FriendlyName; row.File.Text = Path.GetFileName(path); row.Status.Text = MissionFilesRowStatus(candidate);
                 _toolTip.SetToolTip(row.Status, candidate.Reason);
                 row.Check.Enabled = candidate.SourceIdentity is not null
                     || candidate.ProposedOutputName is not null && (candidate.IsCurrentVersion || candidate.State == FileUpdateInspectionState.Compatible);
@@ -1197,6 +1230,10 @@ internal sealed partial class MainForm
                     if (!layouts[index].IsDisposed) layouts[index].ResumeLayout(true);
         }
     }
+    private static string MissionFilesRowStatus(FileUpdateInspection candidate) => candidate.IsCurrentVersion
+        ? ManagerLocalization.Translate("Currently installed")
+        : candidate.State == FileUpdateInspectionState.Updated ? ManagerLocalization.Translate("Already updated") : MissionFilesStateCaption(candidate.State);
+
     private void SelectMissionFiles(bool selected, string? groupId = null)
     {
         foreach (var (path, candidate) in _missionFilesState.Candidates)
@@ -1258,32 +1295,39 @@ internal sealed partial class MainForm
                 if (group.Check.CheckState != state) group.Check.CheckState = state;
             }
             _missionFilesOtherToggle!.Visible = otherCount > 0;
-            var otherCaption = (_missionFilesState.ShowOtherMissions ? "⌄ Hide" : "› Show") + " other missions (" + otherCount + ")";
+            var showOther = ManagerLocalization.Translate("› Show other missions ({0})", otherCount);
+            var hideOther = ManagerLocalization.Translate("⌄ Hide other missions ({0})", otherCount);
+            var otherCaption = _missionFilesState.ShowOtherMissions ? hideOther : showOther;
             if (_missionFilesOtherToggle.Text != otherCaption)
             {
                 _missionFilesOtherToggle.Text = otherCaption;
                 _missionFilesOtherToggle.Width = Math.Max(
-                    TextRenderer.MeasureText("› Show other missions (" + otherCount + ")", _missionFilesOtherToggle.Font).Width,
-                    TextRenderer.MeasureText("⌄ Hide other missions (" + otherCount + ")", _missionFilesOtherToggle.Font).Width) + Zoomed(28);
+                    TextRenderer.MeasureText(showOther, _missionFilesOtherToggle.Font).Width,
+                    TextRenderer.MeasureText(hideOther, _missionFilesOtherToggle.Font).Width) + Zoomed(28);
             }
             _missionFilesInstalledToggle!.Visible = installedCount > 0;
-            var installedCaption = (_missionFilesState.ShowInstalled ? "⌄ Hide" : "› Show") + " currently installed (" + installedCount + ")";
+            var showInstalled = ManagerLocalization.Translate("› Show currently installed ({0})", installedCount);
+            var installedCaption = _missionFilesState.ShowInstalled
+                ? ManagerLocalization.Translate("⌄ Hide currently installed ({0})", installedCount) : showInstalled;
             if (_missionFilesInstalledToggle.Text != installedCaption)
             {
                 _missionFilesInstalledToggle.Text = installedCaption;
-                _missionFilesInstalledToggle.Width = TextRenderer.MeasureText("› Show currently installed (" + installedCount + ")", _missionFilesInstalledToggle.Font).Width + Zoomed(28);
+                _missionFilesInstalledToggle.Width = TextRenderer.MeasureText(showInstalled, _missionFilesInstalledToggle.Font).Width + Zoomed(28);
             }
             var updatePaths = _missionFilesState.Selected.Where(path => _missionFilesState.Candidates[path] is { ProposedOutputName: not null } candidate
                 && (candidate.IsCurrentVersion || candidate.State == FileUpdateInspectionState.Compatible)).ToArray();
             var reinstalls = updatePaths.Count(path => _missionFilesState.Candidates[path].IsCurrentVersion);
-            _missionFilesOriginalsHint!.Text = reinstalls > 0 ? "Reinstallation asks before replacing a current mission." : "Original MIZs stay untouched.";
-            _missionFilesSummary!.Text = reinstalls > 0 ? updatePaths.Length + " selected · " + reinstalls + " to reinstall" : updatePaths.Length + " new mission copies";
-            _missionFilesCreate!.Text = reinstalls > 0 ? "Apply selected scripts" : "Create updated copies";
+            _missionFilesOriginalsHint!.Text = reinstalls > 0 ? ManagerLocalization.Translate("Reinstallation asks before replacing a current mission.")
+                : ManagerLocalization.Translate("Original MIZs stay untouched.");
+            _missionFilesSummary!.Text = reinstalls > 0 ? ManagerLocalization.Translate("{0} selected · {1} to reinstall", updatePaths.Length, reinstalls)
+                : ManagerLocalization.Translate("{0} new mission copies", updatePaths.Length);
+            _missionFilesCreate!.Text = reinstalls > 0 ? ManagerLocalization.Translate("Apply selected scripts") : ManagerLocalization.Translate("Create updated copies");
             _missionFilesOutput!.Text = updatePaths.Select(path => _missionFilesState.Candidates[path].ProposedOutputName).FirstOrDefault() ?? "";
             _missionFilesCreate!.Enabled = updatePaths.Length > 0 && updatePaths.Length == _missionFilesState.Selected.Count
                 && !_missionDownloadBusy && !_configLoadingOperation;
-            _missionFilesDeleteCount!.Text = _missionFilesState.Selected.Count == 0 ? "No missions selected"
-                : _missionFilesState.Selected.Count + (_missionFilesState.Selected.Count == 1 ? " mission selected" : " missions selected");
+            _missionFilesDeleteCount!.Text = _missionFilesState.Selected.Count == 0 ? ManagerLocalization.Translate("No missions selected")
+                : _missionFilesState.Selected.Count == 1 ? ManagerLocalization.Translate("1 mission selected")
+                : ManagerLocalization.Translate("{0} missions selected", _missionFilesState.Selected.Count);
             _missionFilesDelete!.Enabled = _missionFilesState.Selected.Count > 0 && CanDeleteMissionFiles;
             _missionFilesSourcesActions!.Enabled = _missionFilesSourceFolders!.Enabled = !_missionDownloadBusy && !_configLoadingOperation;
         }
@@ -1423,7 +1467,10 @@ internal sealed partial class MainForm
     private FlowLayoutPanel? _missionFilesManagerActions, _missionFilesReleaseActions;
     private Label? _missionFilesReleaseDetail;
     private TableLayoutPanel? _missionFilesUpdatesDetails;
-    private TableLayoutPanel? _missionFilesDownloadsSection;
+    private TableLayoutPanel? _missionFilesDownloadsSection, _missionFilesUpdateOptions;
+    private Panel? _missionFilesUpdateDivider;
+    private Label? _missionFilesWarehouseHint;
+    private int _missionFilesUpdateActionWidth;
     private Label? _missionFilesUpdatesScanStatus;
     private TableLayoutPanel? _missionFilesPreservationCallout;
     private TableLayoutPanel? _missionFilesUpdatesSourcesBody;
@@ -1542,21 +1589,21 @@ internal sealed partial class MainForm
         _missionFilesUpdatesView.Padding = new Padding(Zoomed(24));
         var header = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Top, ColumnCount = 2 };
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        header.Controls.Add(MissionFilesLabel("Updates", 1.6f, FontStyle.Bold), 0, 0);
-        header.Controls.Add(MissionFilesButton("FilesUpdatesBack", "Back to configuration", back), 1, 0);
+        header.Controls.Add(LocalizedMissionFilesLabel("Updates", 1.6f, FontStyle.Bold), 0, 0);
+        header.Controls.Add(LocalizedMissionFilesButton("FilesUpdatesBack", "Back to configuration", back), 1, 0);
         AddMissionFilesControl(_missionFilesUpdatesView, header);
-        AddMissionFilesControl(_missionFilesUpdatesView, MissionFilesLabel("Foothold Config Manager", 1.2f, FontStyle.Bold));
+        AddMissionFilesControl(_missionFilesUpdatesView, LocalizedMissionFilesLabel("Foothold Config Manager", 1.2f, FontStyle.Bold));
         var manager = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Margin = new Padding(0, Zoomed(3), 0, Zoomed(20)) };
         _missionFilesManagerGlyph = new ManagerVerifiedGlyph { Name = "ManagerVerifiedCurrent", Size = new Size(Zoomed(22), Zoomed(22)), Visible = false };
-        _missionFilesManagerText = MissionFilesLabel("Update information has not been checked yet.");
+        _missionFilesManagerText = MissionFilesLabel(ManagerLocalization.Translate("Update information has not been checked yet."));
         manager.Controls.AddRange([_missionFilesManagerGlyph, _missionFilesManagerText]);
         AddMissionFilesControl(_missionFilesUpdatesView, manager);
         _missionFilesManagerActions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top };
         AddMissionFilesControl(_missionFilesUpdatesView, _missionFilesManagerActions);
         AddMissionFilesControl(_missionFilesUpdatesView, new Panel { Name = "FilesUpdatesManagerDivider", Height = 1, Dock = DockStyle.Top, Margin = new Padding(0, 0, 0, Zoomed(16)) });
         var release = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top };
-        _missionFilesReleaseTitle = MissionFilesLabel("Foothold mission releases", 1.4f, FontStyle.Bold);
-        _missionFilesBadge = MissionFilesLabel("FILES-ONLY UPDATE", .9f, FontStyle.Bold);
+        _missionFilesReleaseTitle = MissionFilesLabel(ManagerLocalization.Translate("Foothold mission releases"), 1.4f, FontStyle.Bold);
+        _missionFilesBadge = LocalizedMissionFilesLabel("FILES-ONLY UPDATE", .9f, FontStyle.Bold);
         _missionFilesBadge.Padding = new Padding(Zoomed(8), Zoomed(4), Zoomed(8), Zoomed(4));
         _missionFilesBadge.Dock = DockStyle.None; _missionFilesBadge.Anchor = AnchorStyles.Left;
         release.Controls.Add(_missionFilesReleaseTitle);
@@ -1565,127 +1612,172 @@ internal sealed partial class MainForm
         AddMissionFilesControl(_missionFilesUpdatesView, _missionFilesReleaseDetail);
         _missionFilesReleaseActions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top };
         AddMissionFilesControl(_missionFilesUpdatesView, _missionFilesReleaseActions);
+        _manualDownloadRow = BuildManualDownloadRow();
+        AddMissionFilesControl(_missionFilesUpdatesView, _manualDownloadRow);
         _missionFilesUpdatesDetails = MissionFilesColumn("MissionFilesUpdatesDetails", cacheMeasurements: true);
         _missionFilesUpdatesDetails.Visible = false;
         AddMissionFilesControl(_missionFilesUpdatesView, _missionFilesUpdatesDetails);
-        _missionFilesPreservationCallout = MissionFilesColumn("MissionFilesUpdateActionCard", cacheMeasurements: true);
-        _missionFilesPreservationCallout.Margin = new Padding(0, Zoomed(14), 0, Zoomed(10));
-        _missionFilesPreservationCallout.Padding = new Padding(Zoomed(18));
-        _missionFilesPreservationCallout.Paint += (_, e) => {
-            using var pen = new Pen(BorderColor);
-            using var shape = ConfigSearchSurface.RoundedRectangle(new RectangleF(.5f, .5f,
-                Math.Max(1, _missionFilesPreservationCallout.Width - 1), Math.Max(1, _missionFilesPreservationCallout.Height - 1)), 5);
-            e.Graphics.DrawPath(pen, shape);
-        };
-        var methodHeading = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top };
-        var methodTitle = MissionFilesLabel("Keep your mission setup", 1.2f, FontStyle.Bold);
-        methodTitle.Dock = DockStyle.None; methodTitle.Anchor = AnchorStyles.Left;
-        methodHeading.Controls.AddRange([methodTitle, _missionFilesBadge]);
-        AddMissionFilesControl(_missionFilesPreservationCallout, methodHeading);
-        AddMissionFilesControl(_missionFilesPreservationCallout,
-            MissionFilesLabel("Update the script files while keeping everything else the same."));
-        var actions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top, Margin = new Padding(0, Zoomed(6), 0, 0) };
-        _missionFilesUpdatesOpen = MissionFilesButton("FilesUpdatesOpen", "Update existing missions", openFiles);
-        ((PreviewButton)_missionFilesUpdatesOpen).AccentOutline = true;
-        _missionFilesUpdatesScanStatus = MissionFilesLabel("");
-        _missionFilesUpdatesScanStatus.Dock = DockStyle.None; _missionFilesUpdatesScanStatus.Anchor = AnchorStyles.Left;
-        _missionFilesUpdatesScanStatus.Margin = new Padding(Zoomed(12), Zoomed(8), 0, Zoomed(5));
-        actions.Controls.AddRange([_missionFilesUpdatesOpen, _missionFilesUpdatesScanStatus]);
-        AddMissionFilesControl(_missionFilesPreservationCallout, actions);
         _missionFilesUpdatesSourcesBody = MissionFilesColumn("MissionFilesUpdatesSourcesBody", cacheMeasurements: true);
         _missionFilesUpdatesSourcesBody.Visible = _missionFilesUpdatesSourcesExpanded;
-        _missionFilesUpdatesSourcesToggle = MissionFilesButton("FilesUpdatesSourcesToggle", "Scan options ▾", () => {
+        _missionFilesUpdatesSourcesToggle = MissionFilesButton("FilesUpdatesSourcesToggle",
+            ManagerLocalization.Translate("Scan options {0}", _missionFilesUpdatesSourcesExpanded ? "▴" : "▾"), () => {
             UpdateMissionFilesUpdatesLayout(() => {
                 _missionFilesUpdatesSourcesExpanded = !_missionFilesUpdatesSourcesExpanded;
                 _missionFilesUpdatesSourcesBody.Visible = _missionFilesUpdatesSourcesExpanded;
-                _missionFilesUpdatesSourcesToggle!.Text = _missionFilesUpdatesSourcesExpanded ? "Scan options ▴" : "Scan options ▾";
+                _missionFilesUpdatesSourcesToggle!.Text = ManagerLocalization.Translate("Scan options {0}", _missionFilesUpdatesSourcesExpanded ? "▴" : "▾");
             }, _missionFilesUpdatesSourcesToggle!, _missionFilesUpdatesSourcesBody!);
         });
-        _missionFilesUpdatesSourcesToggle.AccessibleName = "Scan options";
-        _missionFilesUpdatesSourcesToggle.AccessibleDescription = "Show or hide the retained mission scan details.";
-        AddMissionFilesControl(_missionFilesUpdatesDetails, MissionFilesLabel("Mission sources", 1f, FontStyle.Bold));
+        _missionLanguage.Bind(text => _missionFilesUpdatesSourcesToggle.AccessibleName = text, "Scan options");
+        _missionLanguage.Bind(text => _missionFilesUpdatesSourcesToggle.AccessibleDescription = text, "Show or hide the retained mission scan details.");
+        AddMissionFilesControl(_missionFilesUpdatesDetails, LocalizedMissionFilesLabel("Mission sources", 1f, FontStyle.Bold));
         var scanToolbar = new TableLayoutPanel { Name = "FilesUpdatesScanToolbar", AutoSize = true, Dock = DockStyle.Top, ColumnCount = 3, Margin = Padding.Empty };
         scanToolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         scanToolbar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); scanToolbar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        _missionFilesUpdatesCheckMissions = MissionFilesButton("FilesUpdatesCheckMissions", "Scan now",
+        _missionFilesUpdatesCheckMissions = LocalizedMissionFilesButton("FilesUpdatesCheckMissions", "Scan now",
             () => _missionDownloadJob = OpenMissionFilesAsync(refreshInventory: true, showUpdater: false));
         ((PreviewButton)_missionFilesUpdatesCheckMissions).AccentOutline = true;
-        _missionFilesUpdatesAutoScan = MissionFilesButton("FilesUpdatesAutoScan", "Auto scan: On",
+        _missionFilesUpdatesAutoScan = MissionFilesButton("FilesUpdatesAutoScan", ManagerLocalization.Translate("Auto scan: On"),
             () => ApplyMissionScanPreferences(!_settings.AutomaticMissionScan));
-        _missionFilesUpdatesAutoScan.AccessibleName = "Scan missions automatically when opening Updates";
+        _missionLanguage.Bind(text => _missionFilesUpdatesAutoScan.AccessibleName = text, "Scan missions automatically when opening Updates");
         scanToolbar.Controls.Add(_missionFilesUpdatesCheckMissions, 0, 0);
         scanToolbar.Controls.Add(_missionFilesUpdatesAutoScan, 1, 0); scanToolbar.Controls.Add(_missionFilesUpdatesSourcesToggle, 2, 0);
         AddMissionFilesControl(_missionFilesUpdatesDetails, scanToolbar);
         _missionFilesUpdatesAutoHint = MissionFilesLabel("", .92f);
         AddMissionFilesControl(_missionFilesUpdatesDetails, _missionFilesUpdatesAutoHint);
-        AddMissionFilesControl(_missionFilesUpdatesSourcesBody, MissionFilesLabel("Where to scan", 1f, FontStyle.Bold));
+        AddMissionFilesControl(_missionFilesUpdatesSourcesBody, LocalizedMissionFilesLabel("Where to scan", 1f, FontStyle.Bold));
         var scope = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top };
-        _missionFilesUpdatesAllSources = new WeatherRadioButton { Name = "FilesUpdatesAllSources", Text = "Instance Missions folders and custom sources", AutoSize = true,
-            Checked = !_settings.MissionScanCustomSourcesOnly };
-        _missionFilesUpdatesCustomSources = new WeatherRadioButton { Name = "FilesUpdatesCustomSources", Text = "Custom sources only", AutoSize = true,
-            Checked = _settings.MissionScanCustomSourcesOnly };
+        _missionFilesUpdatesAllSources = BindMissionText(new WeatherRadioButton { Name = "FilesUpdatesAllSources", AutoSize = true,
+            Checked = !_settings.MissionScanCustomSourcesOnly }, "Instance Missions folders and custom sources");
+        _missionFilesUpdatesCustomSources = BindMissionText(new WeatherRadioButton { Name = "FilesUpdatesCustomSources", AutoSize = true,
+            Checked = _settings.MissionScanCustomSourcesOnly }, "Custom sources only");
         scope.Controls.AddRange([_missionFilesUpdatesAllSources, _missionFilesUpdatesCustomSources]);
         AddMissionFilesControl(_missionFilesUpdatesSourcesBody, scope);
         _missionFilesUpdatesScopeHint = MissionFilesLabel("", .92f);
         AddMissionFilesControl(_missionFilesUpdatesSourcesBody, _missionFilesUpdatesScopeHint);
-        AddMissionFilesControl(_missionFilesUpdatesSourcesBody, MissionFilesLabel(
+        AddMissionFilesControl(_missionFilesUpdatesSourcesBody, LocalizedMissionFilesLabel(
             "Keep missions elsewhere? Add a mission folder or choose MIZ files to include them.", .92f));
         var sourceActions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top };
-        _missionFilesUpdatesAddFolder = MissionFilesButton("FilesUpdatesAddFolder", "Add mission folder…",
+        _missionFilesUpdatesAddFolder = LocalizedMissionFilesButton("FilesUpdatesAddFolder", "Add mission folder…",
             () => _missionDownloadJob = AddMissionSourceFolderAsync(showUpdater: false));
-        _missionFilesUpdatesAddMiz = MissionFilesButton("FilesUpdatesAddMiz", "Add MIZ files…",
+        _missionFilesUpdatesAddMiz = LocalizedMissionFilesButton("FilesUpdatesAddMiz", "Add MIZ files…",
             () => _missionDownloadJob = AddMissionFilesAsync(showUpdater: false));
         sourceActions.Controls.AddRange([_missionFilesUpdatesAddFolder, _missionFilesUpdatesAddMiz]);
         AddMissionFilesControl(_missionFilesUpdatesSourcesBody, sourceActions);
         _missionFilesUpdateInstances = MissionFilesColumn("MissionFilesUpdateInstances", cacheMeasurements: true);
         AddMissionFilesControl(_missionFilesUpdatesSourcesBody, _missionFilesUpdateInstances);
-        AddMissionFilesControl(_missionFilesUpdatesSourcesBody, MissionFilesLabel(
+        AddMissionFilesControl(_missionFilesUpdatesSourcesBody, LocalizedMissionFilesLabel(
             "Folder scans look for Foothold in the filename. Select renamed MIZ files directly.", .92f));
         AddMissionFilesControl(_missionFilesUpdatesDetails, _missionFilesUpdatesSourcesBody);
         _missionFilesUpdatesAllSources.CheckedChanged += (_, _) => { if (_missionFilesUpdatesAllSources.Checked) ApplyMissionScanPreferences(); };
         _missionFilesUpdatesCustomSources.CheckedChanged += (_, _) => { if (_missionFilesUpdatesCustomSources.Checked) ApplyMissionScanPreferences(); };
-        AddMissionFilesControl(_missionFilesUpdatesDetails, _missionFilesPreservationCallout);
-        _missionFilesDownloadsSection = MissionFilesColumn("MissionFilesDownloadsSection", cacheMeasurements: true);
-        AddMissionFilesControl(_missionFilesDownloadsSection, new Panel { Name = "FilesUpdatesDownloadsDivider",
-            Height = 1, Dock = DockStyle.Top, Margin = new Padding(0, Zoomed(12), 0, Zoomed(10)) });
-        AddMissionFilesControl(_missionFilesDownloadsSection, MissionFilesLabel("Update by downloading a full mission", 1.2f, FontStyle.Bold));
-        AddMissionFilesControl(_missionFilesDownloadsSection, MissionFilesLabel("Download the latest mission for your map."));
-        AddMissionFilesControl(_missionFilesDownloadsSection, BuildMissionUpdatesCallout("Bring your warehouse stock with you",
-            "Copy your warehouse from a compatible older mission, including modded items."));
-        var downloadActions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top };
-        downloadActions.Controls.AddRange([MissionFilesButton("FilesUpdatesDownload", "Download missions", download),
-            MissionFilesButton("FilesUpdatesNotes", "View release notes", notes)]);
-        AddMissionFilesControl(_missionFilesDownloadsSection, downloadActions);
-        AddMissionFilesControl(_missionFilesUpdatesView, _missionFilesDownloadsSection);
-        AddMissionFilesControl(_missionFilesUpdatesView, new Panel { Name = "FilesUpdatesFooterDivider", Height = 1, Dock = DockStyle.Top, Margin = new Padding(0, 0, 0, Zoomed(12)) });
+        AddMissionFilesControl(_missionFilesUpdatesDetails, BuildMissionUpdateOptions(openFiles, download, notes));
         var footer = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top };
         // MainForm.Updates binds this retained preference to the existing checker/store.
-        footer.Controls.Add(new WeatherCheckBox { Name = "FilesUpdatesAutomatic", Text = "Check for Manager updates on every startup", AutoSize = true });
-        footer.Controls.Add(MissionFilesButton("FilesUpdatesCheck", "Check again", checkAgain));
+        footer.Controls.Add(BindMissionText(new WeatherCheckBox { Name = "FilesUpdatesAutomatic", AutoSize = true }, "Check for Manager updates on every startup"));
+        footer.Controls.Add(LocalizedMissionFilesButton("FilesUpdatesCheck", "Check again", checkAgain));
         AddMissionFilesControl(_missionFilesUpdatesView, footer);
     }
-    private TableLayoutPanel BuildMissionUpdatesCallout(string title, string detail)
+    private TableLayoutPanel BuildMissionUpdateOptions(Action openFiles, Action download, Action notes)
     {
-        var callout = MissionFilesColumn("FilesUpdatesCallout", cacheMeasurements: true);
-        callout.Margin = new Padding(0, Zoomed(6), 0, Zoomed(6));
-        callout.Padding = new Padding(Zoomed(12), Zoomed(5), Zoomed(12), Zoomed(5));
-        callout.Paint += (_, e) =>
+        var card = _missionFilesUpdateOptions = MissionFilesColumn("MissionFilesUpdateActionCard", cacheMeasurements: true);
+        card.Paint += (_, e) =>
         {
-            using var accent = new SolidBrush(BrandColor);
-            e.Graphics.FillRectangle(accent, 0, 0, Zoomed(3), callout.Height);
+            using var pen = new Pen(BorderColor);
+            using var shape = ConfigSearchSurface.RoundedRectangle(new RectangleF(.5f, .5f,
+                Math.Max(1, card.Width - 1), Math.Max(1, card.Height - 1)), 5);
+            e.Graphics.DrawPath(pen, shape);
         };
-        AddMissionFilesControl(callout, MissionFilesLabel(title, 1.4f, FontStyle.Bold));
-        AddMissionFilesControl(callout, MissionFilesLabel(detail, 1.1f));
-        return callout;
+
+        var existing = MissionFilesColumn("FilesUpdatesExistingDescription", cacheMeasurements: true);
+        var methodHeading = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top, Margin = Padding.Empty };
+        var methodTitle = LocalizedMissionFilesLabel("Keep your mission setup", 1.2f, FontStyle.Bold);
+        methodTitle.Dock = DockStyle.None;
+        methodTitle.Anchor = AnchorStyles.Left;
+        methodHeading.Controls.AddRange([methodTitle, _missionFilesBadge!]);
+        AddMissionFilesControl(existing, methodHeading);
+        AddMissionFilesControl(existing, LocalizedMissionFilesLabel("Update the script files while keeping everything else the same."));
+        _missionFilesUpdatesScanStatus = MissionFilesLabel("", .9f);
+        AddMissionFilesControl(existing, _missionFilesUpdatesScanStatus);
+        _missionFilesUpdatesOpen = LocalizedMissionFilesButton("FilesUpdatesOpen", "Update existing missions", openFiles);
+        _missionFilesPreservationCallout = BuildMissionUpdateOption("FilesUpdatesExistingOption", existing, _missionFilesUpdatesOpen);
+        AddMissionFilesControl(card, _missionFilesPreservationCallout);
+
+        _missionFilesUpdateDivider = new Panel { Name = "FilesUpdatesOptionsDivider", Height = 1, Dock = DockStyle.Top, Margin = Padding.Empty };
+        AddMissionFilesControl(card, _missionFilesUpdateDivider);
+
+        var full = MissionFilesColumn("FilesUpdatesFullDescription", cacheMeasurements: true);
+        AddMissionFilesControl(full, LocalizedMissionFilesLabel("Download a full mission", 1.2f, FontStyle.Bold));
+        AddMissionFilesControl(full, LocalizedMissionFilesLabel("Download the latest mission for your map."));
+        _missionFilesWarehouseHint = LocalizedMissionFilesLabel("You can copy warehouse stock from a compatible older mission during installation.", .9f);
+        AddMissionFilesControl(full, _missionFilesWarehouseHint);
+        _missionFilesDownloadsSection = BuildMissionUpdateOption("MissionFilesDownloadsSection", full,
+            MissionFilesButton("FilesUpdatesDownload", ManagerLocalization.Translate("Download missions"), download),
+            LocalizedMissionFilesButton("FilesUpdatesNotes", "View release notes", notes));
+        AddMissionFilesControl(card, _missionFilesDownloadsSection);
+        return card;
+    }
+
+    private static TableLayoutPanel BuildMissionUpdateOption(string name, TableLayoutPanel description, params Control[] buttons)
+    {
+        var row = MissionFilesColumn(name, cacheMeasurements: true);
+        row.ColumnCount = 2;
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute));
+        row.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        row.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        row.RowCount = 2;
+        row.Controls.Add(description, 0, 0);
+        var actions = MissionFilesColumn(name + "Actions", cacheMeasurements: true);
+        foreach (var button in buttons)
+        {
+            button.Dock = DockStyle.Top;
+            button.Margin = Padding.Empty;
+            AddMissionFilesControl(actions, button);
+        }
+        row.Controls.Add(actions, 1, 0);
+        return row;
+    }
+
+    private void SizeMissionUpdateOptions(int width)
+    {
+        var card = _missionFilesUpdateOptions!;
+        card.Margin = new Padding(0, Zoomed(11), 0, Zoomed(12));
+        card.Padding = new Padding(Zoomed(14), 1, Zoomed(14), 1);
+        var inner = Math.Max(1, width - card.Padding.Horizontal);
+        var actionWidth = Math.Min(inner, Math.Max(Zoomed(196), _missionFilesUpdateActionWidth));
+        var gap = Zoomed(18);
+        var stacked = inner - actionWidth - gap < Zoomed(390);
+        foreach (var row in new[] { _missionFilesPreservationCallout!, _missionFilesDownloadsSection! })
+        {
+            var description = (TableLayoutPanel)row.Controls[0];
+            var actions = (TableLayoutPanel)row.Controls[1];
+            row.Padding = new Padding(0, Zoomed(13), 0, Zoomed(13));
+            row.ColumnStyles[1].Width = stacked ? 0 : actionWidth;
+            description.Margin = new Padding(0, 0, stacked ? 0 : gap, 0);
+            actions.Margin = new Padding(0, stacked ? Zoomed(6) : 0, 0, 0);
+            var stackedActionSize = stacked ? new Size(actionWidth, 0) : Size.Empty;
+            actions.MinimumSize = stackedActionSize;
+            actions.MaximumSize = stackedActionSize;
+            actions.Dock = stacked ? DockStyle.None : DockStyle.Top;
+            var cell = new TableLayoutPanelCellPosition(stacked ? 0 : 1, stacked ? 1 : 0);
+            if (row.GetCellPosition(actions) != cell) row.SetCellPosition(actions, cell);
+            var textWidth = new Size(stacked ? inner : inner - actionWidth - gap, 0);
+            foreach (var label in EnumerateChildControls<Label>(description))
+            {
+                if (label == _missionFilesBadge) continue;
+                label.Margin = new Padding(0, Zoomed(1), 0, Zoomed(2));
+                label.MaximumSize = textWidth;
+            }
+            if (description.Controls[0] is FlowLayoutPanel heading) heading.MaximumSize = textWidth;
+        }
     }
     private void PresentMissionFilesUpdates(MissionFilesUpdatesPresentation presentation)
     {
         _missionFilesManagerGlyph!.Visible = presentation.ManagerVerifiedCurrent;
-        _missionFilesManagerText!.Text = presentation.ManagerVerifiedCurrent ? "Your Manager is up to date" : presentation.ManagerStatus;
+        _missionFilesManagerText!.Text = presentation.ManagerVerifiedCurrent ? ManagerLocalization.Translate("Your Manager is up to date") : presentation.ManagerStatus;
         _missionFilesReleaseTitle!.Text = presentation.ReleaseTitle;
         _missionFilesBadge!.Visible = presentation.FilesOnlyAvailable;
         _missionFilesUpdatesScanStatus!.ForeColor = presentation.FilesOnlyAvailable && !SystemInformation.HighContrast
-            ? _darkMode ? Color.FromArgb(148, 213, 180) : Color.FromArgb(25, 113, 77) : PrimaryTextColor;
+            ? _darkMode ? Color.FromArgb(148, 213, 180) : Color.FromArgb(25, 113, 77) : HelpTextColor;
         var incoming = presentation.Instances.ToDictionary(instance => instance.Id, StringComparer.Ordinal);
         if (incoming.Count == 0) _missionFilesUpdateInstances!.Hide();
         var retained = _settings.ServerProfiles.Select(profile => profile.Id).Append(GetMissionDownloadFallback().Id)
@@ -1711,7 +1803,7 @@ internal sealed partial class MainForm
                 var nameLabel = MissionFilesLabel(name); var provenanceLabel = MissionFilesLabel(provenance);
                 row.Controls.Add(nameLabel, 0, 0); row.Controls.Add(provenanceLabel, 1, 0);
                 if (removable)
-                    row.Controls.Add(MissionFilesButton("FilesUpdatesRemoveSource-" + id, "Remove", () => {
+                    row.Controls.Add(MissionFilesButton("FilesUpdatesRemoveSource-" + id, ManagerLocalization.Translate("Remove"), () => {
                         if (id.StartsWith("source-folder:", StringComparison.Ordinal))
                             _missionDownloadJob = RemoveMissionSourceFolderAsync(name, showUpdater: false);
                         else
@@ -1760,13 +1852,15 @@ internal sealed partial class MainForm
             label.ForeColor = PrimaryTextColor;
             label.MaximumSize = new Size(Math.Max(100, _missionFilesUpdatesView.Width - Zoomed(60)), 0);
         }
-        _missionFilesPreservationCallout!.BackColor = EditorBackground;
-        foreach (var label in EnumerateChildControls<Label>(_missionFilesPreservationCallout)) label.BackColor = EditorBackground;
-        foreach (var row in EnumerateChildControls<FlowLayoutPanel>(_missionFilesPreservationCallout)) row.BackColor = EditorBackground;
+        _missionFilesUpdateOptions!.BackColor = EditorBackground;
+        _manualDownloadRow!.BackColor = EditorBackground;
+        _manualDownloadDetail!.ForeColor = HelpTextColor;
+        _missionFilesWarehouseHint!.ForeColor = HelpTextColor;
         _missionFilesUpdatesScanStatus.ForeColor = presentation.FilesOnlyAvailable && !SystemInformation.HighContrast
-            ? _darkMode ? Color.FromArgb(148, 213, 180) : Color.FromArgb(25, 113, 77) : PrimaryTextColor;
+            ? _darkMode ? Color.FromArgb(148, 213, 180) : Color.FromArgb(25, 113, 77) : HelpTextColor;
         _missionFilesBadge.BackColor = _darkMode ? Color.FromArgb(63, 223, 202) : Color.FromArgb(8, 122, 115);
         _missionFilesBadge.ForeColor = _darkMode ? Color.FromArgb(7, 46, 42) : Color.White;
+        _missionFilesUpdateActionWidth = 0;
         foreach (var button in EnumerateChildControls<Button>(_missionFilesUpdatesView))
         {
             button.Font = MissionPresentationFont(1f, button.Name == "FilesUpdatesNotes" ? FontStyle.Underline : FontStyle.Regular);
@@ -1799,17 +1893,18 @@ internal sealed partial class MainForm
             {
                 SizeMissionBackButton(button);
             }
-            else if (button.Name == "FilesUpdatesNotes")
-            { button.FlatAppearance.BorderSize = 0; button.BackColor = MainBackground; button.ForeColor = BrandColor; }
-        }
-        foreach (var callout in EnumerateChildControls<TableLayoutPanel>(_missionFilesUpdatesView).Where(panel => panel.Name == "FilesUpdatesCallout"))
-        {
-            callout.BackColor = EditorBackground;
-            foreach (Control label in callout.Controls)
+            else if (button == _manualDownloadAction)
             {
-                label.BackColor = EditorBackground;
-                ((Label)label).MaximumSize = new Size(Math.Max(100, _missionFilesUpdatesView.Width - Zoomed(84)), 0);
+                button.Width += Math.Min(18, Math.Max(12, button.Height - 14)) + 7;
             }
+            else if (button.Name == "FilesUpdatesNotes")
+            {
+                button.FlatAppearance.BorderSize = 0;
+                button.BackColor = EditorBackground;
+                button.ForeColor = BrandColor;
+            }
+            if (_missionFilesUpdateOptions.Contains(button))
+                _missionFilesUpdateActionWidth = Math.Max(_missionFilesUpdateActionWidth, button.Width);
         }
         foreach (var divider in EnumerateChildControls<Panel>(_missionFilesUpdatesView).Where(panel => panel.Name.EndsWith("Divider", StringComparison.Ordinal))) divider.BackColor = BorderColor;
         foreach (var check in EnumerateChildControls<WeatherCheckBox>(_missionFilesUpdatesView))

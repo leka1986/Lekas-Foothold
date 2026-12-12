@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Reflection;
 
 namespace FootholdConfigManager;
 
@@ -8,10 +9,10 @@ internal static class UserExeExporter
     {
         if (!ManagerBuildInfo.TryParseReleaseVersion(document.Metadata.FooterVersion, out var releaseVersion))
         {
-            throw new InvalidOperationException("Enter a numeric release version (for example 2.1.2 or 2.1.2.1) in the Designer before exporting.");
+            throw new InvalidOperationException(ManagerLocalization.Translate("Enter a numeric release version (for example 2.1.2 or 2.1.2.1) in the Designer before exporting."));
         }
         var projectDir = FindProjectDirectory() ??
-                         throw new InvalidOperationException("Could not find FootholdConfigManager.csproj. Export is available only from the admin/source copy of the tool.");
+                         throw new InvalidOperationException(ManagerLocalization.Translate("Could not find FootholdConfigManager.csproj. Export is available only from the admin/source copy of the tool."));
         var exportDir = Path.Combine(Path.GetTempPath(), "FootholdConfigManagerExport-" + Guid.NewGuid().ToString("N"));
         var buildDir = Path.Combine(exportDir, "source");
         var publishDir = Path.Combine(exportDir, "publish");
@@ -21,16 +22,17 @@ internal static class UserExeExporter
             PrepareBuildSource(projectDir, buildDir, document.Metadata.ToJson(), buildMode, releaseVersion);
 
             Directory.CreateDirectory(publishDir);
-            var result = RunDotnetPublish(buildDir, publishDir);
+            var adminSource = buildMode.Equals("admin", StringComparison.OrdinalIgnoreCase) ? projectDir : null;
+            var result = RunDotnetPublish(buildDir, publishDir, adminSource);
             if (result.ExitCode != 0)
             {
-                throw new InvalidOperationException("dotnet publish failed:" + Environment.NewLine + result.Output);
+                throw new InvalidOperationException(ManagerLocalization.Translate("dotnet publish failed:{0}{1}", Environment.NewLine, result.Output));
             }
 
             var builtExe = Path.Combine(publishDir, "FootholdConfigManager.exe");
             if (!File.Exists(builtExe))
             {
-                throw new FileNotFoundException("Published EXE was not found.", builtExe);
+                throw new FileNotFoundException(ManagerLocalization.Translate("Published EXE was not found."), builtExe);
             }
 
             Directory.CreateDirectory(Path.GetDirectoryName(outputPath) ?? ".");
@@ -65,7 +67,7 @@ internal static class UserExeExporter
         File.WriteAllText(Path.Combine(buildDirectory, "ManagerVersion.txt"), releaseVersion.ToString(4));
     }
 
-    private static (int ExitCode, string Output) RunDotnetPublish(string projectDir, string publishDir)
+    private static (int ExitCode, string Output) RunDotnetPublish(string projectDir, string publishDir, string? adminSource)
     {
         using var process = new Process();
         process.StartInfo.FileName = "dotnet";
@@ -74,6 +76,11 @@ internal static class UserExeExporter
         process.StartInfo.CreateNoWindow = true;
         process.StartInfo.RedirectStandardOutput = true;
         process.StartInfo.RedirectStandardError = true;
+        if (adminSource is not null)
+        {
+            process.StartInfo.Environment["FootholdAdminSourceDirectory"] = adminSource;
+        }
+
         process.StartInfo.ArgumentList.Add("publish");
         process.StartInfo.ArgumentList.Add("FootholdConfigManager.csproj");
         process.StartInfo.ArgumentList.Add("-c");
@@ -109,6 +116,16 @@ internal static class UserExeExporter
 
             dir = dir.Parent;
         }
+
+#if !FOOTHOLD_USER_BUILD
+        var linkedDirectory = typeof(UserExeExporter).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .FirstOrDefault(attribute => attribute.Key == "FootholdAdminSourceDirectory")?.Value;
+        if (linkedDirectory is not null &&
+            File.Exists(Path.Combine(linkedDirectory, "FootholdConfigManager.csproj")))
+        {
+            return linkedDirectory;
+        }
+#endif
 
         return null;
     }

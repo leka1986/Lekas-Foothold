@@ -11,7 +11,6 @@ internal sealed partial class MainForm
     internal sealed class InputChrome : NativeWindow
     {
         private static readonly ConditionalWeakTable<Control, InputChrome> Owners = new();
-        private static readonly ConditionalWeakTable<DataGridView, StrongBox<Point>> GridHover = new();
         internal static Color HoverSurface => HeaderBackground;
         internal static Color PressedSurface => SelectionBackground;
         internal static bool KeyboardInputActive => _choiceInputMode is { MouseInput: false };
@@ -27,7 +26,8 @@ internal sealed partial class MainForm
         private InputChrome(Control target, Control input)
         {
             _target = target; _input = input;
-            _weatherSlider = input is TrackBar { Name: "WeatherCloudBaseSlider" or "MissionBirdsSlider" };
+            _weatherSlider = input is TrackBar { Name: "WeatherCloudBaseSlider" or "MissionBirdsSlider"
+                or "WeatherFogVisibilitySlider" or "WeatherFogThicknessSlider" };
             target.HandleCreated += (_, _) => AssignHandle(target.Handle);
             target.HandleDestroyed += (_, _) => { _popupScrollbar?.Dispose(); ReleaseHandle(); };
             if (input is not NumericUpDown)
@@ -246,6 +246,11 @@ internal sealed partial class MainForm
             var radius=SliderThumbRadius;
             using var fill=new SolidBrush(slider.Enabled?BrandColor:HelpTextColor);
             graphics.FillEllipse(fill,x-radius,y-radius,radius*2,radius*2);
+            if (slider.Enabled && _hover)
+            {
+                using var hover = new Pen(InteractionHoverColor, InteractionHoverWidth);
+                graphics.DrawEllipse(hover, x - radius, y - radius, radius * 2, radius * 2);
+            }
             if (slider.Focused && _weatherSlider && !slider.Capture)
             {
                 using var focus = new Pen(BrandColor, scale);
@@ -255,35 +260,53 @@ internal sealed partial class MainForm
                 ControlPaint.DrawFocusRectangle(graphics,Rectangle.Inflate(slider.ClientRectangle,-2,-2),BrandColor,slider.BackColor);
         }
 
-        internal static void DrawNumberFrame(Graphics graphics, Rectangle bounds, Color surface, bool active, float scale) =>
-            DrawFrame(graphics, bounds, surface, active ? BrandColor : ControlBorderColor, scale);
+        internal static void DrawNumberFrame(Graphics graphics, Rectangle bounds, Color surface, bool focused, bool hover, float scale) =>
+            DrawFrame(graphics, bounds, surface, focused ? BrandColor : ControlBorderColor, scale, hover);
 
-        internal static void DrawFrame(Graphics graphics, Rectangle bounds, Color surface, Color line, float scale)
+        internal static void DrawFrame(Graphics graphics, Rectangle bounds, Color surface, Color line, float scale, bool hover = false)
         {
             graphics.SmoothingMode = SmoothingMode.AntiAlias;
             using var shape = ConfigSearchSurface.RoundedRectangle(new RectangleF(bounds.X + .5f, bounds.Y + .5f,
                 Math.Max(1,bounds.Width - 1), Math.Max(1,bounds.Height - 1)), 4 * scale);
-            using var fill = new SolidBrush(surface); using var pen = new Pen(line);
+            using var fill = new SolidBrush(surface); using var pen = new Pen(hover ? InteractionHoverColor : line, hover ? InteractionHoverWidth : 1);
             graphics.FillPath(fill,shape); graphics.DrawPath(pen,shape);
         }
 
+        private const TextFormatFlags ChoiceTextFlags = TextFormatFlags.Left | TextFormatFlags.VerticalCenter |
+            TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.PreserveGraphicsClipping;
+
+        private static int PreferredChoiceArrowWidth(float scale) => Math.Max(20, (int)(26 * scale));
+
+        private static int ChoiceTextInset(float scale) => Math.Max(4, (int)(7 * scale));
+
+        internal static int GetMinimumChoiceWidth(ComboBox choice, int dpi)
+        {
+            var longest = 0;
+            foreach (var item in choice.Items)
+                longest = Math.Max(longest, TextRenderer.MeasureText(choice.GetItemText(item), choice.Font,
+                    new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width);
+
+            var scale = dpi / 96f;
+            return longest + ChoiceTextInset(scale) + PreferredChoiceArrowWidth(scale) + 2;
+        }
+
         private static void DrawChoice(Graphics graphics, Rectangle bounds, string text, Font font, Color surface, Color foreground,
-            bool enabled, bool hover, bool focused, bool border, float scale)
+            bool enabled, bool hover, bool focused, bool border, float scale, bool hoverBorder = true)
         {
             using (var background = new SolidBrush(surface)) graphics.FillRectangle(background,bounds);
-            var line = focused && enabled ? BrandColor : hover && enabled ? HelpTextColor : ControlBorderColor;
-            if (border) DrawFrame(graphics,bounds,surface,line,scale);
-            var arrowWidth = Math.Min(Math.Max(20,(int)(26 * scale)),Math.Max(14,bounds.Width / 4));
+            var line = focused && enabled ? BrandColor : ControlBorderColor;
+            if (border) DrawFrame(graphics, bounds, surface, line, scale, enabled && hover && hoverBorder);
+            var arrowWidth = Math.Min(PreferredChoiceArrowWidth(scale), Math.Max(14, bounds.Width / 4));
             var arrow = new Rectangle(bounds.Right-arrowWidth,bounds.Top,arrowWidth,bounds.Height);
             if (enabled && (hover || focused))
             {
                 using var shape = ConfigSearchSurface.RoundedRectangle(RectangleF.Inflate(arrow,-2,-3),3*scale);
                 using var fill = new SolidBrush(focused ? SelectionBackground : HeaderBackground);graphics.FillPath(fill,shape);
             }
-            var inset = Math.Max(4,(int)(7*scale));
+            var inset = ChoiceTextInset(scale);
             TextRenderer.DrawText(graphics,text,font,new Rectangle(bounds.Left+inset,bounds.Top,
                 Math.Max(1,bounds.Width-arrowWidth-inset),bounds.Height),enabled?foreground:HelpTextColor,
-                TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding|TextFormatFlags.PreserveGraphicsClipping);
+                ChoiceTextFlags);
             Chevron(graphics,arrow,enabled?foreground:HelpTextColor,false,scale);
         }
 
@@ -295,22 +318,6 @@ internal sealed partial class MainForm
             using var pen=new Pen(color,Math.Max(1.2f,1.35f*scale)){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round};
             var sign=up?-1:1;
             graphics.DrawLines(pen,new[]{new PointF(x-half,y-sign*half/2),new PointF(x,y+sign*half/2),new PointF(x+half,y-sign*half/2)});
-        }
-
-        internal static void EnterGridChoice(object? sender, DataGridViewCellEventArgs e)
-        {
-            if (sender is not DataGridView grid || e.RowIndex < 0 || e.ColumnIndex < 0 ||
-                grid[e.ColumnIndex,e.RowIndex] is not DataGridViewComboBoxCell) return;
-            GridHover.GetValue(grid,_ => new StrongBox<Point>(new Point(-1,-1))).Value = new Point(e.ColumnIndex,e.RowIndex);
-            grid.InvalidateCell(e.ColumnIndex,e.RowIndex);
-        }
-
-        internal static void LeaveGridChoice(object? sender, DataGridViewCellEventArgs e)
-        {
-            if (sender is not DataGridView grid || !GridHover.TryGetValue(grid,out var hover) ||
-                hover.Value != new Point(e.ColumnIndex,e.RowIndex)) return;
-            hover.Value = new Point(-1,-1);
-            grid.InvalidateCell(e.ColumnIndex,e.RowIndex);
         }
 
         internal static void PaintGridChoice(object? sender, DataGridViewCellPaintingEventArgs e)
@@ -328,10 +335,10 @@ internal sealed partial class MainForm
             var surface=selected?e.CellStyle!.SelectionBackColor:e.CellStyle!.BackColor;
             var foreground=selected?e.CellStyle.SelectionForeColor:e.CellStyle.ForeColor;
             var cell = new Point(e.ColumnIndex,e.RowIndex);
-            var hot = GridHover.TryGetValue(grid,out var hover) && hover.Value == cell;
+            var hot = grid is SmoothDataGridView smooth && smooth.IsCellHovered(e.ColumnIndex, e.RowIndex);
             var focused = grid.CurrentCellAddress == cell && grid.ContainsFocus;
             DrawChoice(e.Graphics,bounds,e.FormattedValue?.ToString()??"",e.CellStyle.Font??grid.Font,surface,foreground,
-                grid.Enabled,hot,focused,true,grid.DeviceDpi/96f);
+                grid.Enabled, hot, focused, true, grid.DeviceDpi / 96f, hoverBorder: false);
             e.Paint(e.ClipBounds,e.PaintParts & (DataGridViewPaintParts.Focus | DataGridViewPaintParts.ErrorIcon));
             e.Handled=true;
             }

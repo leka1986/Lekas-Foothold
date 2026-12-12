@@ -6,7 +6,7 @@ internal sealed partial class MainForm
     private bool _deferCategoryPresentation;
     internal Control? LoadingForegroundSurface => _updatesPanel is { Visible: true } ? _updatesPanel : null;
 
-    private async Task RunConfigLoadingAsync(Func<IProgress<LoadingProgress>, CancellationToken, Task> work, CancellationToken cancellationToken, string stage = "Updating configuration…", bool finishCommittedPreparation = false, string errorTitle = "Update Config")
+    private async Task RunConfigLoadingAsync(Func<IProgress<LoadingProgress>, CancellationToken, Task> work, CancellationToken cancellationToken, string? stage = null, bool finishCommittedPreparation = false, string? errorTitle = null)
     {
         if (_configLoadingOperation) return;
         var document = _document;
@@ -21,7 +21,7 @@ internal sealed partial class MainForm
                 await admittedWork(new Progress<LoadingProgress>(), cancellationToken);
                 return;
             }
-            await _loadingScreen.RunAsync(this, stage, async (progress, token) =>
+            await _loadingScreen.RunAsync(this, stage ?? ManagerLocalization.Translate("Updating configuration…"), async (progress, token) =>
             {
                 await admittedWork(progress, token);
                 // Only a committed reload needs new views; picker/preview cancellation stays cheap.
@@ -32,13 +32,13 @@ internal sealed partial class MainForm
                 }
             }, cancellationToken);
         }
-        catch (OperationCanceledException) { SetStatus("Configuration preparation cancelled."); }
+        catch (OperationCanceledException) { SetStatus(ManagerLocalization.Translate("Configuration preparation cancelled.")); }
         catch (Exception error)
         {
             if (!IsDisposed && !Disposing)
             {
                 using var modal = _loadingScreen?.SuspendForModal();
-                MessageBox.Show(this, error.Message, errorTitle, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(this, error.Message, errorTitle ?? ManagerLocalization.Translate("Update Config"), MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
         finally

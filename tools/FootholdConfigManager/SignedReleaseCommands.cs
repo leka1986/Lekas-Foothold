@@ -41,7 +41,7 @@ internal sealed class SignedReleaseCommandRunner : ISignedReleaseCommandRunner
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!process.Start()) throw new IOException("Could not start the release command.");
+            if (!process.Start()) throw new IOException(ManagerLocalization.Translate("Could not start the release command."));
             var output = ReadBoundedAsync(process.StandardOutput, limit.Token);
             var error = ReadBoundedAsync(process.StandardError, limit.Token);
             if (input is not null) await process.StandardInput.WriteAsync(input.AsMemory(), limit.Token).ConfigureAwait(false);
@@ -53,7 +53,7 @@ internal sealed class SignedReleaseCommandRunner : ISignedReleaseCommandRunner
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new TimeoutException("The release command timed out. Check connectivity and Resume the saved job if it was submitted.");
+            throw new TimeoutException(ManagerLocalization.Translate("The release command timed out. Check connectivity and Resume the saved job if it was submitted."));
         }
         finally
         {
@@ -69,7 +69,7 @@ internal sealed class SignedReleaseCommandRunner : ISignedReleaseCommandRunner
         int length;
         while ((length = await reader.ReadAsync(buffer.AsMemory(), token).ConfigureAwait(false)) != 0)
         {
-            if (output.Length + length > 32 * 1024 * 1024) throw new InvalidDataException("The release command response exceeded its limit.");
+            if (output.Length + length > 32 * 1024 * 1024) throw new InvalidDataException(ManagerLocalization.Translate("The release command response exceeded its limit."));
             output.Append(buffer, 0, length);
         }
         return output.ToString();
@@ -84,7 +84,7 @@ internal sealed class SignedReleaseVerifier(ISignedReleaseCommandRunner runner) 
         var fileVersion = new Version(info.FileMajorPart, info.FileMinorPart, info.FileBuildPart, info.FilePrivatePart);
         var productVersion = new Version(info.ProductMajorPart, info.ProductMinorPart, info.ProductBuildPart, info.ProductPrivatePart);
         if (fileVersion != version || productVersion != version)
-            throw new InvalidDataException("The executable's file/product version does not match the requested release.");
+            throw new InvalidDataException(ManagerLocalization.Translate("The executable's file/product version does not match the requested release."));
         var directory = Path.Combine(Path.GetTempPath(), "FootholdSignatureCheck-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         try
@@ -103,12 +103,12 @@ internal sealed class SignedReleaseVerifier(ISignedReleaseCommandRunner runner) 
             var powershell = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe");
             var result = await runner.RunAsync(powershell, ["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
                 "-File", script, "-ExecutablePath", path], null, TimeSpan.FromSeconds(60), cancellationToken).ConfigureAwait(false);
-            if (result.ExitCode != 0) throw new InvalidDataException("Windows could not verify the release signature.");
+            if (result.ExitCode != 0) throw new InvalidDataException(ManagerLocalization.Translate("Windows could not verify the release signature."));
             using var parsed = JsonDocument.Parse(result.Output);
             var signature = parsed.RootElement;
             if (signature.GetProperty("status").GetString() != "Valid" || signature.GetProperty("type").GetString() != "Authenticode"
                 || signature.GetProperty("subject").GetString() != "SignPath Foundation")
-                throw new InvalidDataException("The release requires a valid, trusted embedded SignPath Foundation Authenticode signature.");
+                throw new InvalidDataException(ManagerLocalization.Translate("The release requires a valid, trusted embedded SignPath Foundation Authenticode signature."));
         }
         finally { Directory.Delete(directory, recursive: true); }
     }

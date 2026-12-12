@@ -15,6 +15,7 @@ internal sealed record ManagerSelfUpdateCandidate(string Name, string Version, s
 internal static partial class ManagerSelfUpdater
 {
     internal const string HelperArgument = "--manager-update-helper";
+    internal const string HelperLanguageArgument = "--manager-ui-language=";
     internal const long MaximumExecutableSize = 512L * 1024 * 1024;
     internal const string StagePrefix = ".FootholdManagerUpdate-";
     private const string RepositoryPath = "tools/FootholdConfigManager/";
@@ -28,14 +29,14 @@ internal static partial class ManagerSelfUpdater
         return Task.Run(async () =>
         {
             if (!AppMode.IsExportedUserBuild)
-                throw new InvalidOperationException("The admin/source Manager cannot install a public player update.");
+                throw new InvalidOperationException(ManagerLocalization.Translate("The admin/source Manager cannot install a public player update."));
             var version = ValidateCandidate(candidate);
             if (ManagerBuildInfo.ReleaseVersion is not { } localVersion || version <= localVersion)
-                throw new InvalidOperationException("Only a newer public Manager version can be installed.");
+                throw new InvalidOperationException(ManagerLocalization.Translate("Only a newer public Manager version can be installed."));
             cancellationToken.ThrowIfCancellationRequested();
-            var target = Path.GetFullPath(Environment.ProcessPath ?? throw new InvalidOperationException("The running Manager path is unavailable."));
+            var target = Path.GetFullPath(Environment.ProcessPath ?? throw new InvalidOperationException(ManagerLocalization.Translate("The running Manager path is unavailable.")));
             if (!target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || new Uri(target).IsUnc)
-                throw new InvalidOperationException("The running Manager must be a local executable.");
+                throw new InvalidOperationException(ManagerLocalization.Translate("The running Manager must be a local executable."));
             var directory = Path.GetDirectoryName(target)!;
             PreflightDestination(target, directory);
             var stageId = Guid.NewGuid().ToString("N");
@@ -82,11 +83,11 @@ internal static partial class ManagerSelfUpdater
                     entry.GetProperty("size").GetInt64() != candidate.Size ||
                     !Uri.TryCreate(entry.GetProperty("download_url").GetString(), UriKind.Absolute, out var returnedUri) ||
                     returnedUri != downloadUri)
-                    throw new InvalidDataException("The public Manager file changed. Check again before updating.");
+                    throw new InvalidDataException(ManagerLocalization.Translate("The public Manager file changed. Check again before updating."));
             }
             catch (Exception error) when (error is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
             {
-                throw new InvalidDataException("The public Manager metadata was invalid.", error);
+                throw new InvalidDataException(ManagerLocalization.Translate("The public Manager metadata was invalid."), error);
             }
         }
         var ownsDestination = false;
@@ -98,7 +99,7 @@ internal static partial class ManagerSelfUpdater
             using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, downloadTimeout.Token).ConfigureAwait(false);
             RequireDirectResponse(response, downloadUri);
             if (response.Content.Headers.ContentLength is { } length && length != candidate.Size)
-                throw new InvalidDataException("The Manager download size did not match its public metadata.");
+                throw new InvalidDataException(ManagerLocalization.Translate("The Manager download size did not match its public metadata."));
             using var blobHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA1);
             using var stageHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             blobHash.AppendData(Encoding.ASCII.GetBytes("blob " + candidate.Size.ToString(CultureInfo.InvariantCulture) + "\0"));
@@ -113,13 +114,13 @@ internal static partial class ManagerSelfUpdater
                 {
                     count += read;
                     if (count > candidate.Size || count > MaximumExecutableSize)
-                        throw new InvalidDataException("The Manager download exceeded its declared size.");
+                        throw new InvalidDataException(ManagerLocalization.Translate("The Manager download exceeded its declared size."));
                     blobHash.AppendData(buffer, 0, read);
                     stageHash.AppendData(buffer, 0, read);
                     await output.WriteAsync(buffer.AsMemory(0, read), downloadTimeout.Token).ConfigureAwait(false);
                 }
                 if (count != candidate.Size || !string.Equals(Convert.ToHexString(blobHash.GetHashAndReset()), candidate.GitBlobSha, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException("The Manager download did not match its public Git blob identity.");
+                    throw new InvalidDataException(ManagerLocalization.Translate("The Manager download did not match its public Git blob identity."));
                 await output.FlushAsync(downloadTimeout.Token).ConfigureAwait(false);
                 output.Flush(flushToDisk: true);
             }
@@ -140,7 +141,7 @@ internal static partial class ManagerSelfUpdater
             !ManagerBuildInfo.TryParseReleaseVersion(candidate.Name[24..^4], out var fileVersion) || chosenVersion != fileVersion ||
             !Regex.IsMatch(candidate.GitBlobSha, @"\A[0-9a-fA-F]{40}\z", RegexOptions.CultureInvariant) ||
             candidate.Size < 128 || candidate.Size > MaximumExecutableSize)
-            throw new InvalidDataException("The selected public Manager file is invalid.");
+            throw new InvalidDataException(ManagerLocalization.Translate("The selected public Manager file is invalid."));
         return chosenVersion;
     }
 
@@ -157,19 +158,19 @@ internal static partial class ManagerSelfUpdater
     {
         response.EnsureSuccessStatusCode();
         if (response.RequestMessage?.RequestUri != expectedUri)
-            throw new InvalidDataException("The update request left its trusted repository URL.");
+            throw new InvalidDataException(ManagerLocalization.Translate("The update request left its trusted repository URL."));
     }
 
     private static async Task<byte[]> ReadBoundedAsync(HttpContent content, int maximum, CancellationToken cancellationToken)
     {
-        if (content.Headers.ContentLength > maximum) throw new InvalidDataException("The update metadata was too large.");
+        if (content.Headers.ContentLength > maximum) throw new InvalidDataException(ManagerLocalization.Translate("The update metadata was too large."));
         await using var source = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         using var output = new MemoryStream();
         var buffer = new byte[8192];
         int read;
         while ((read = await source.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) != 0)
         {
-            if (output.Length + read > maximum) throw new InvalidDataException("The update metadata was too large.");
+            if (output.Length + read > maximum) throw new InvalidDataException(ManagerLocalization.Translate("The update metadata was too large."));
             output.Write(buffer, 0, read);
         }
         return output.ToArray();
@@ -178,7 +179,7 @@ internal static partial class ManagerSelfUpdater
     private static void PreflightDestination(string target, string directory)
     {
         if ((File.GetAttributes(target) & FileAttributes.ReadOnly) != 0)
-            throw new UnauthorizedAccessException("The running Manager is read-only. Move it to a writable folder before updating.");
+            throw new UnauthorizedAccessException(ManagerLocalization.Translate("The running Manager is read-only. Move it to a writable folder before updating."));
         var probe = Path.Combine(directory, ".FootholdManagerWrite-" + Guid.NewGuid().ToString("N"));
         using var stream = new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
         stream.WriteByte(0);
@@ -187,8 +188,8 @@ internal static partial class ManagerSelfUpdater
 
     private static void CreatePrivateDirectory(string path)
     {
-        if (Directory.Exists(path)) throw new IOException("The private update stage already exists.");
-        var user = WindowsIdentity.GetCurrent().User ?? throw new InvalidOperationException("The current Windows user is unavailable.");
+        if (Directory.Exists(path)) throw new IOException(ManagerLocalization.Translate("The private update stage already exists."));
+        var user = WindowsIdentity.GetCurrent().User ?? throw new InvalidOperationException(ManagerLocalization.Translate("The current Windows user is unavailable."));
         var security = new DirectorySecurity();
         security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
         security.SetOwner(user);
@@ -211,14 +212,14 @@ internal static partial class ManagerSelfUpdater
         using var stream = File.OpenRead(path);
         using var reader = new BinaryReader(stream);
         if (stream.Length < 128 || reader.ReadUInt16() != 0x5A4D)
-            throw new InvalidDataException("The verified download is not a Windows executable.");
+            throw new InvalidDataException(ManagerLocalization.Translate("The verified download is not a Windows executable."));
         stream.Position = 60;
         var signatureOffset = reader.ReadInt32();
         if (signatureOffset < 64 || signatureOffset > stream.Length - 4)
-            throw new InvalidDataException("The downloaded executable header is invalid.");
+            throw new InvalidDataException(ManagerLocalization.Translate("The downloaded executable header is invalid."));
         stream.Position = signatureOffset;
         if (reader.ReadUInt32() != 0x00004550)
-            throw new InvalidDataException("The downloaded executable header is invalid.");
+            throw new InvalidDataException(ManagerLocalization.Translate("The downloaded executable header is invalid."));
     }
 
     internal static void DeleteOwnedStage(string stage)
@@ -255,24 +256,31 @@ internal static partial class ManagerSelfUpdater
         exitCode = 64;
         if (args.Length == 0 || !args[0].Equals(HelperArgument, StringComparison.OrdinalIgnoreCase)) return false;
         // Deliberately before all startup/settings code. The admin assembly never reads a helper manifest.
-        if (!AppMode.IsExportedUserBuild || args.Length != 2) return true;
+        if (!AppMode.IsExportedUserBuild || args.Length is < 2 or > 3) return true;
+        if (args.Length == 3)
+        {
+            if (!args[2].StartsWith(HelperLanguageArgument, StringComparison.Ordinal)) return true;
+            var locale = args[2][HelperLanguageArgument.Length..];
+            if (!ManagerLocalization.Languages.Any(language => language.Code == locale)) return true;
+            ManagerLocalization.Activate(ManagerLocalization.Load(locale));
+        }
         ManagerUpdateRecoveryResult result;
         try { result = RunHelperCore(args[1]); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or
             InvalidOperationException or System.ComponentModel.Win32Exception or System.Security.SecurityException or System.Runtime.InteropServices.COMException or WaitHandleCannotBeOpenedException)
         {
-            result = new(false, false, "The Manager update was not installed. " + error.Message, "", "");
+            result = new(false, false, ManagerLocalization.Translate("The Manager update was not installed. {0}", error.Message), "", "");
         }
         exitCode = result.Success ? 0 : result.Cancelled ? 2 : 3;
         if (!result.Success && !result.Cancelled)
-            MessageBox.Show(result.Message, "Foothold Config Manager update", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(result.Message, ManagerLocalization.Translate("Foothold Config Manager update"), MessageBoxButtons.OK, MessageBoxIcon.Error);
         return true;
     }
 
     internal static ManagerUpdateRecoveryResult RunHelperCore(string manifestPath)
     {
         if (!AppMode.IsExportedUserBuild)
-            throw new InvalidOperationException("Only a player build can run the update helper.");
+            throw new InvalidOperationException(ManagerLocalization.Translate("Only a player build can run the update helper."));
         var manifest = ReadHelperManifest(manifestPath, out var stage);
         var backup = Path.Combine(stage, "previous-manager.exe");
         ManagerUpdateRecoveryResult result;
@@ -288,27 +296,27 @@ internal static partial class ManagerSelfUpdater
             _ = parent.SafeHandle;
             if (parent.StartTime.ToUniversalTime().Ticks != manifest.ParentStartUtcTicks ||
                 !SamePath(parent.MainModule!.FileName, manifest.TargetPath))
-                throw new InvalidDataException("The original Manager process identity no longer matches.");
+                throw new InvalidDataException(ManagerLocalization.Translate("The original Manager process identity no longer matches."));
             using var authorization = EventWaitHandle.OpenExisting(EventName(manifest.StageId, "authorize"));
             using var cancellation = EventWaitHandle.OpenExisting(EventName(manifest.StageId, "cancel"));
             using var ready = EventWaitHandle.OpenExisting(EventName(manifest.StageId, "ready"));
             if (FileSha256(manifest.TargetPath) != manifest.OriginalSha256 ||
                 FileSha256(Path.Combine(stage, "update-helper.exe")) != manifest.HelperSha256 ||
                 manifest.HelperSha256 != manifest.OriginalSha256)
-                throw new InvalidDataException("The running Manager or its helper changed before updating.");
+                throw new InvalidDataException(ManagerLocalization.Translate("The running Manager or its helper changed before updating."));
             VerifyStagedPayload(Path.Combine(stage, "manager-update.exe"), manifest);
             ready.Set();
             var signal = WaitHandle.WaitAny(new WaitHandle[] { cancellation, authorization }, TimeSpan.FromSeconds(manifest.AuthorizationTimeoutSeconds));
             if (signal == 0)
-                result = new(false, true, "The Manager update was cancelled. The original executable was kept.", manifest.TargetPath, backup);
+                result = new(false, true, ManagerLocalization.Translate("The Manager update was cancelled. The original executable was kept."), manifest.TargetPath, backup);
             else if (signal == WaitHandle.WaitTimeout)
-                result = new(false, false, "The Manager update timed out waiting for close authorization. The original executable was kept.", manifest.TargetPath, backup);
+                result = new(false, false, ManagerLocalization.Translate("The Manager update timed out waiting for close authorization. The original executable was kept."), manifest.TargetPath, backup);
             else if (!parent.WaitForExit(manifest.ParentExitTimeoutSeconds * 1000))
-                result = new(false, false, "The Manager did not exit in time. The original executable was kept.", manifest.TargetPath, backup);
+                result = new(false, false, ManagerLocalization.Translate("The Manager did not exit in time. The original executable was kept."), manifest.TargetPath, backup);
             else
             {
                 if (FileSha256(manifest.TargetPath) != manifest.OriginalSha256)
-                    throw new InvalidDataException("The original executable changed after the update was prepared.");
+                    throw new InvalidDataException(ManagerLocalization.Translate("The original executable changed after the update was prepared."));
                 // Recheck after waiting: nothing unverified is moved or executed.
                 VerifyStagedPayload(Path.Combine(stage, "manager-update.exe"), manifest);
                 File.Replace(Path.Combine(stage, "manager-update.exe"), manifest.TargetPath, backup, ignoreMetadataErrors: true);
@@ -321,10 +329,10 @@ internal static partial class ManagerSelfUpdater
                     var start = new ProcessStartInfo(restartPath) { UseShellExecute = false, WorkingDirectory = manifest.WorkingDirectory };
                     foreach (var argument in manifest.RestartArguments) start.ArgumentList.Add(argument);
                     if (manifest.RequireStartupReady) { start.ArgumentList.Add(CompletionArgument); start.ArgumentList.Add(manifestPath); }
-                    restarted = Process.Start(start) ?? throw new IOException("Windows did not start the updated Manager.");
+                    restarted = Process.Start(start) ?? throw new IOException(ManagerLocalization.Translate("Windows did not start the updated Manager."));
                 }
                 if (manifest.RequireStartupReady) WaitForConfirmedStartup(restarted, started!, stage, manifest, restartPath);
-                result = new(true, false, "The updated Manager opened successfully at " + restartPath, restartPath, backup);
+                result = new(true, false, ManagerLocalization.Translate("The updated Manager opened successfully at {0}", restartPath), restartPath, backup);
             }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or
@@ -333,14 +341,13 @@ internal static partial class ManagerSelfUpdater
             var completionRecovery = "";
             try
             {
-                if (restarted is { HasExited: false }) { restarted.Kill(); if (!restarted.WaitForExit(5000)) throw new IOException("The updated process did not stop for recovery."); }
+                if (restarted is { HasExited: false }) { restarted.Kill(); if (!restarted.WaitForExit(5000)) throw new IOException(ManagerLocalization.Translate("The updated process did not stop for recovery.")); }
                 installed?.Rollback();
             }
             catch (Exception recoveryError) when (recoveryError is IOException or UnauthorizedAccessException or InvalidOperationException or System.ComponentModel.Win32Exception)
-            { completionRecovery = " Filename/shortcut recovery needs attention: " + recoveryError.Message; }
-            var recovery = (replaced || File.Exists(backup) ? RestorePreviousExecutable(manifest, backup) : "The original executable was kept.") + completionRecovery;
-            result = new(false, false, "The Manager update failed. " + error.Message + Environment.NewLine + recovery +
-                Environment.NewLine + "Recovery files: " + stage, manifest.TargetPath, backup);
+            { completionRecovery = " " + ManagerLocalization.Translate("Filename/shortcut recovery needs attention: {0}", recoveryError.Message); }
+            var recovery = (replaced || File.Exists(backup) ? RestorePreviousExecutable(manifest, backup) : ManagerLocalization.Translate("The original executable was kept.")) + completionRecovery;
+            result = new(false, false, ManagerLocalization.Translate("The Manager update failed. {0}{1}{2}{1}Recovery files: {3}", error.Message, Environment.NewLine, recovery, stage), manifest.TargetPath, backup);
         }
         finally { restarted?.Dispose(); }
         using (var self = Process.GetCurrentProcess()) result = result with { HelperProcessId = self.Id, HelperStartUtcTicks = self.StartTime.ToUniversalTime().Ticks };
@@ -354,19 +361,19 @@ internal static partial class ManagerSelfUpdater
     private static ManagerUpdateManifest ReadUpdateManifest(string manifestPath, out string stage, bool completing)
     {
         var fullPath = Path.GetFullPath(manifestPath);
-        stage = Path.GetDirectoryName(fullPath) ?? throw new InvalidDataException("The update stage is missing.");
+        stage = Path.GetDirectoryName(fullPath) ?? throw new InvalidDataException(ManagerLocalization.Translate("The update stage is missing."));
         var name = Path.GetFileName(stage);
         if (!name.StartsWith(StagePrefix, StringComparison.Ordinal) || !Guid.TryParseExact(name[StagePrefix.Length..], "N", out _) ||
             !SamePath(fullPath, Path.Combine(stage, "update.json")) ||
             !completing && !SamePath(Environment.ProcessPath!, Path.Combine(stage, "update-helper.exe")) ||
             (File.GetAttributes(stage) & FileAttributes.ReparsePoint) != 0 || new FileInfo(fullPath).Length > 64 * 1024)
-            throw new InvalidDataException("The helper was not started from its private update stage.");
+            throw new InvalidDataException(ManagerLocalization.Translate("The helper was not started from its private update stage."));
         foreach (var file in completing ? new[] { fullPath, Path.Combine(stage, "update-helper.exe") } : new[] { fullPath, Path.Combine(stage, "update-helper.exe"), Path.Combine(stage, "manager-update.exe") })
             if ((File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0)
-                throw new InvalidDataException("Update files cannot be links.");
+                throw new InvalidDataException(ManagerLocalization.Translate("Update files cannot be links."));
         ManagerUpdateManifest manifest;
-        try { manifest = JsonSerializer.Deserialize<ManagerUpdateManifest>(File.ReadAllText(fullPath)) ?? throw new InvalidDataException("The update manifest is empty."); }
-        catch (JsonException error) { throw new InvalidDataException("The update manifest is invalid.", error); }
+        try { manifest = JsonSerializer.Deserialize<ManagerUpdateManifest>(File.ReadAllText(fullPath)) ?? throw new InvalidDataException(ManagerLocalization.Translate("The update manifest is empty.")); }
+        catch (JsonException error) { throw new InvalidDataException(ManagerLocalization.Translate("The update manifest is invalid."), error); }
         if (manifest.StageId != name[StagePrefix.Length..] || !Path.IsPathFullyQualified(manifest.TargetPath) ||
             !SamePath(Path.GetDirectoryName(manifest.TargetPath)!, Path.GetDirectoryName(stage)!) ||
             !manifest.TargetPath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || new Uri(manifest.TargetPath).IsUnc ||
@@ -379,11 +386,11 @@ internal static partial class ManagerSelfUpdater
             manifest.DownloadSize < 128 || manifest.DownloadSize > MaximumExecutableSize ||
             manifest.AuthorizationTimeoutSeconds is < 1 or > 120 || manifest.ParentExitTimeoutSeconds is < 1 or > 120 ||
             manifest.StartupTimeoutSeconds is < 1 or > 120 || manifest.RequireStartupReady && manifest.DownloadFileName is null)
-            throw new InvalidDataException("The update manifest does not identify an approved same-path player update.");
+            throw new InvalidDataException(ManagerLocalization.Translate("The update manifest does not identify an approved same-path player update."));
         if (manifest.DownloadFileName is not null)
         {
             var install = GetInstallPath(manifest.TargetPath, DownloadCandidate(manifest));
-            if (completing && !SamePath(Environment.ProcessPath!, install)) throw new InvalidDataException("Startup completion came from the wrong executable.");
+            if (completing && !SamePath(Environment.ProcessPath!, install)) throw new InvalidDataException(ManagerLocalization.Translate("Startup completion came from the wrong executable."));
         }
         if (manifest.LegacyRecoveryStage is not null) ReadLegacyRecovery(manifest.LegacyRecoveryStage, manifest.TargetPath, manifest.OriginalSha256);
         return manifest;
@@ -392,10 +399,10 @@ internal static partial class ManagerSelfUpdater
     private static void VerifyStagedPayload(string path, ManagerUpdateManifest manifest)
     {
         if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
-            throw new InvalidDataException("The verified executable cannot be a link.");
+            throw new InvalidDataException(ManagerLocalization.Translate("The verified executable cannot be a link."));
         using var source = File.OpenRead(path);
         if (source.Length != manifest.DownloadSize || Convert.ToHexString(SHA256.HashData(source)) != manifest.DownloadSha256)
-            throw new InvalidDataException("The staged update changed after download verification.");
+            throw new InvalidDataException(ManagerLocalization.Translate("The staged update changed after download verification."));
         source.Position = 0;
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA1);
         hash.AppendData(Encoding.ASCII.GetBytes("blob " + manifest.DownloadSize.ToString(CultureInfo.InvariantCulture) + "\0"));
@@ -403,7 +410,7 @@ internal static partial class ManagerSelfUpdater
         int read;
         while ((read = source.Read(buffer, 0, buffer.Length)) != 0) hash.AppendData(buffer, 0, read);
         if (!string.Equals(Convert.ToHexString(hash.GetHashAndReset()), manifest.GitBlobSha, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("The staged Git blob identity changed.");
+            throw new InvalidDataException(ManagerLocalization.Translate("The staged Git blob identity changed."));
         ValidateExecutable(path);
     }
 
@@ -421,16 +428,16 @@ internal static partial class ManagerSelfUpdater
                 restoreSha256 = legacy.OriginalSha256;
             }
             if (FileSha256(backup) != restoreSha256)
-                return "Automatic recovery was refused because the backup identity changed. Recovery backup: " + backup;
+                return ManagerLocalization.Translate("Automatic recovery was refused because the backup identity changed. Recovery backup: {0}", backup);
             if (File.Exists(manifest.TargetPath)) File.Replace(backup, manifest.TargetPath, destinationBackupFileName: null, ignoreMetadataErrors: true);
             else File.Move(backup, manifest.TargetPath);
             return FileSha256(manifest.TargetPath) == restoreSha256
-                ? "The previous executable was restored. Start it again at " + manifest.TargetPath
-                : "Recovery could not be verified. Recovery backup: " + backup;
+                ? ManagerLocalization.Translate("The previous executable was restored. Start it again at {0}", manifest.TargetPath)
+                : ManagerLocalization.Translate("Recovery could not be verified. Recovery backup: {0}", backup);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            return "Automatic recovery failed: " + error.Message + ". Keep the recovery backup at " + backup;
+            return ManagerLocalization.Translate("Automatic recovery failed: {0}. Keep the recovery backup at {1}", error.Message, backup);
         }
     }
 
@@ -468,7 +475,7 @@ internal sealed class PreparedManagerUpdate : IDisposable
     public async Task StartHelperAsync(CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (_helper is not null) throw new InvalidOperationException("The update helper has already been started.");
+        if (_helper is not null) throw new InvalidOperationException(ManagerLocalization.Translate("The update helper has already been started."));
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -478,29 +485,30 @@ internal sealed class PreparedManagerUpdate : IDisposable
             };
             start.ArgumentList.Add(ManagerSelfUpdater.HelperArgument);
             start.ArgumentList.Add(Path.Combine(StagingDirectory, "update.json"));
+            start.ArgumentList.Add(ManagerSelfUpdater.HelperLanguageArgument + ManagerLocalization.ActiveLocale);
             using (var helperReadLock = await Task.Run(() =>
             {
                 if ((File.GetAttributes(StagingDirectory) & FileAttributes.ReparsePoint) != 0 ||
                     (File.GetAttributes(start.FileName) & FileAttributes.ReparsePoint) != 0)
-                    throw new InvalidDataException("The private update helper cannot be a link.");
+                    throw new InvalidDataException(ManagerLocalization.Translate("The private update helper cannot be a link."));
                 var locked = new FileStream(start.FileName, FileMode.Open, FileAccess.Read, FileShare.Read);
                 try
                 {
                     if (Convert.ToHexString(SHA256.HashData(locked)) != _manifest.HelperSha256 ||
                         File.ReadAllText(Path.Combine(StagingDirectory, "update.json")) != JsonSerializer.Serialize(_manifest))
-                        throw new InvalidDataException("The private update helper or manifest changed before launch.");
+                        throw new InvalidDataException(ManagerLocalization.Translate("The private update helper or manifest changed before launch."));
                     return locked;
                 }
                 catch { locked.Dispose(); throw; }
             }, cancellationToken).ConfigureAwait(false))
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                _helper = Process.Start(start) ?? throw new IOException("The private update helper could not be started.");
+                _helper = Process.Start(start) ?? throw new IOException(ManagerLocalization.Translate("The private update helper could not be started."));
             }
             var ready = await Task.Run(() => WaitHandle.WaitAny(new WaitHandle[] { _ready, cancellationToken.WaitHandle }, TimeSpan.FromSeconds(15)), CancellationToken.None).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             if (ready != 0 || _helper.HasExited)
-                throw new IOException("The update helper was not ready. The running Manager was kept open.");
+                throw new IOException(ManagerLocalization.Translate("The update helper was not ready. The running Manager was kept open."));
         }
         catch { Dispose(); throw; }
     }
@@ -514,7 +522,7 @@ internal sealed class PreparedManagerUpdate : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_helper is null || _helper.HasExited || !_ready.WaitOne(0))
-            throw new InvalidOperationException("The update helper is no longer waiting. The original Manager was kept.");
+            throw new InvalidOperationException(ManagerLocalization.Translate("The update helper is no longer waiting. The original Manager was kept."));
         _authorization.Set();
         _authorized = true;
     }
@@ -544,6 +552,6 @@ internal sealed class PreparedManagerUpdate : IDisposable
         var signal = new EventWaitHandle(false, EventResetMode.ManualReset, ManagerSelfUpdater.EventName(stageId, purpose), out var createdNew);
         if (createdNew) return signal;
         signal.Dispose();
-        throw new IOException("An update authorization signal already exists. Prepare the update again.");
+        throw new IOException(ManagerLocalization.Translate("An update authorization signal already exists. Prepare the update again."));
     }
 }

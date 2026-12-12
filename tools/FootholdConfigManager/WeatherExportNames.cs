@@ -81,16 +81,16 @@ internal static class WeatherExportNames
         fileName = fileName.Trim();
         if (fileName.Length == 0 || fileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
             || !string.Equals(Path.GetFileName(fileName), fileName, StringComparison.Ordinal))
-            throw new InvalidDataException("Enter a filename only, without folders or invalid filename characters.");
+            throw new InvalidDataException(ManagerLocalization.Translate("Enter a filename only, without folders or invalid filename characters."));
         fileName = WithMissionExtension(fileName, original);
         var stem = MissionStem(fileName).TrimEnd(' ', '.');
         if (stem.Length == 0 || Regex.IsMatch(stem, @"^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)",
                 RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
-            throw new InvalidDataException("Choose a valid Windows mission filename.");
-        if (!Path.IsPathFullyQualified(destinationDirectory)) throw new InvalidDataException("Choose a full mission destination folder.");
+            throw new InvalidDataException(ManagerLocalization.Translate("Choose a valid Windows mission filename."));
+        if (!Path.IsPathFullyQualified(destinationDirectory)) throw new InvalidDataException(ManagerLocalization.Translate("Choose a full mission destination folder."));
         var candidate = Path.GetFullPath(Path.Combine(destinationDirectory, fileName));
         if (!keepBoth && candidate.Equals(Path.GetFullPath(sourcePath), StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("Choose a different filename to keep the original MIZ unchanged.");
+            throw new InvalidDataException(ManagerLocalization.Translate("Choose a different filename to keep the original MIZ unchanged."));
         return fileName;
     }
 

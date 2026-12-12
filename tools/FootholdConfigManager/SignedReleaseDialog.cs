@@ -12,7 +12,7 @@ internal sealed class SignedReleaseDialog : Form
     private readonly Func<SignedReleaseJob?> _loadLastJob;
     private readonly TextBox _versionBox = new() { Name = "ReleaseVersion", Text = "2.1.6", Dock = DockStyle.Fill };
     private readonly TextBox _outputBox = new() { Name = "ReleaseOutput", Dock = DockStyle.Fill };
-    private readonly Label _stageLabel = new() { Name = "ReleaseStage", Text = "Check the one-time setup to get started.", AutoSize = true, Dock = DockStyle.Fill };
+    private readonly Label _stageLabel = new() { Name = "ReleaseStage", Text = ManagerLocalization.Translate("Check the one-time setup to get started."), AutoSize = true, Dock = DockStyle.Fill };
     private readonly Label _jobLabel = new() { Name = "ReleaseJob", AutoSize = true, Dock = DockStyle.Fill };
     private readonly TextBox _details = new() { Name = "ReleaseDetails", Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill };
     private readonly ProgressBar _progress = new() { Name = "ReleaseProgress", Dock = DockStyle.Fill, Height = 7, Style = ProgressBarStyle.Continuous };
@@ -40,7 +40,7 @@ internal sealed class SignedReleaseDialog : Form
         _service = service ?? new SignedReleaseService();
         _persistJob = service is null;
         _loadLastJob = loadLastJob ?? (_persistJob ? SignedReleaseService.LoadLastJob : () => null);
-        Text = "Build signed Manager release";
+        Text = ManagerLocalization.Translate("Build signed Manager release");
         Name = "SignedReleaseDialog";
         StartPosition = FormStartPosition.CenterParent;
         AutoScaleMode = AutoScaleMode.Font;
@@ -57,11 +57,11 @@ internal sealed class SignedReleaseDialog : Form
         scroll.Controls.Add(root);
         Controls.Add(scroll);
         _headingFont = new Font(Font, FontStyle.Bold);
-        var title = new Label { Text = "Build, approve, then publish", AutoSize = true, Dock = DockStyle.Fill, Font = _headingFont, Margin = new Padding(0, 0, 0, 8) };
+        var title = new Label { Text = ManagerLocalization.Translate("Build, approve, then publish"), AutoSize = true, Dock = DockStyle.Fill, Font = _headingFont, Margin = new Padding(0, 0, 0, 8) };
         root.Controls.Add(title, 0, 0);
         var explanation = new Label
         {
-            Text = "Build uploads only the Manager source and selected Designer settings to a new GitHub build branch. GitHub compiles and tests it; you approve signing in SignPath. Publishing the download is a separate step.",
+            Text = ManagerLocalization.Translate("Build uploads only the Manager source and selected Designer settings to a new GitHub build branch. GitHub compiles and tests it; you approve signing in SignPath. Publishing the download is a separate step."),
             AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 12)
         };
         root.Controls.Add(explanation, 0, 1);
@@ -69,28 +69,28 @@ internal sealed class SignedReleaseDialog : Form
         inputs.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         inputs.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         inputs.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        inputs.Controls.Add(new Label { Text = "Release version", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 4, 12, 8) }, 0, 0);
+        inputs.Controls.Add(new Label { Text = ManagerLocalization.Translate("Release version"), AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 4, 12, 8) }, 0, 0);
         inputs.Controls.Add(_versionBox, 1, 0);
         inputs.SetColumnSpan(_versionBox, 2);
-        inputs.Controls.Add(new Label { Text = "Save signed EXE to", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 4, 12, 8) }, 0, 1);
+        inputs.Controls.Add(new Label { Text = ManagerLocalization.Translate("Save signed EXE to"), AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 4, 12, 8) }, 0, 1);
         inputs.Controls.Add(_outputBox, 1, 1);
-        var browse = MakeButton("Browse…", "BrowseReleaseOutput");
+        var browse = MakeButton(ManagerLocalization.Translate("Browse…"), "BrowseReleaseOutput");
         browse.Click += (_, _) =>
         {
-            using var chooser = new FolderBrowserDialog { Description = "Choose where to save the verified signed Manager EXE", SelectedPath = _outputBox.Text, UseDescriptionForTitle = true };
+            using var chooser = new FolderBrowserDialog { Description = ManagerLocalization.Translate("Choose where to save the verified signed Manager EXE"), SelectedPath = _outputBox.Text, UseDescriptionForTitle = true };
             if (chooser.ShowDialog(this) == DialogResult.OK) _outputBox.Text = chooser.SelectedPath;
         };
         inputs.Controls.Add(browse, 2, 1);
-        inputs.Controls.Add(new Label { Text = "Manager source", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 4, 12, 8) }, 0, 2);
+        inputs.Controls.Add(new Label { Text = ManagerLocalization.Translate("Manager source"), AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 4, 12, 8) }, 0, 2);
         var sourcePath = new TextBox { Name = "ReleaseSource", Text = projectDirectory, ReadOnly = true, Dock = DockStyle.Fill };
         inputs.Controls.Add(sourcePath, 1, 2);
         inputs.SetColumnSpan(sourcePath, 2);
         root.Controls.Add(inputs, 0, 2);
         var actions = MakeFlow();
-        _checkButton = MakeButton("Check setup", "CheckReleaseSetup");
-        _buildButton = MakeButton("Build signed release", "StartSignedRelease");
-        _resumeButton = MakeButton("Resume last build", "ResumeSignedRelease");
-        _stopButton = MakeButton("Stop watching", "StopWatchingRelease");
+        _checkButton = MakeButton(ManagerLocalization.Translate("Check setup"), "CheckReleaseSetup");
+        _buildButton = MakeButton(ManagerLocalization.Translate("Build signed release"), "StartSignedRelease");
+        _resumeButton = MakeButton(ManagerLocalization.Translate("Resume last build"), "ResumeSignedRelease");
+        _stopButton = MakeButton(ManagerLocalization.Translate("Stop watching"), "StopWatchingRelease");
         _checkButton.Click += async (_, _) => await CheckSetupAsync();
         _buildButton.Click += async (_, _) => await BuildReleaseAsync();
         _resumeButton.Click += async (_, _) => await ResumeReleaseAsync();
@@ -107,50 +107,53 @@ internal sealed class SignedReleaseDialog : Form
         _jobLabel.Margin = new Padding(0, 8, 0, 8);
         root.Controls.Add(_jobLabel, 0, 7);
         var links = MakeFlow();
-        _openBuildButton = MakeButton("Open build", "OpenReleaseBuild");
+        _openBuildButton = MakeButton(ManagerLocalization.Translate("Open build"), "OpenReleaseBuild");
         _openBuildButton.Click += (_, _) => OpenUrl(_runUrl);
-        var signPath = MakeButton("Approve in SignPath", "OpenSignPathApproval");
+        var signPath = MakeButton(ManagerLocalization.Translate("Approve in SignPath"), "OpenSignPathApproval");
         signPath.Click += (_, _) => OpenUrl("https://app.signpath.io/");
-        _openFolderButton = MakeButton("Open output folder", "OpenReleaseOutput");
+        _openFolderButton = MakeButton(ManagerLocalization.Translate("Open output folder"), "OpenReleaseOutput");
         _openFolderButton.Click += (_, _) =>
         {
             var folder = _job?.SignedExePath is { } file ? Path.GetDirectoryName(file)! : _outputBox.Text;
             if (Directory.Exists(folder)) Process.Start(new ProcessStartInfo(folder) { UseShellExecute = true });
         };
-        var setupHelp = MakeButton("Setup instructions", "OpenReleaseSetup");
+        var setupHelp = MakeButton(ManagerLocalization.Translate("Setup instructions"), "OpenReleaseSetup");
         setupHelp.Click += (_, _) =>
         {
             var guide = Path.Combine(_projectDirectory, "SIGNED_RELEASE_SETUP.md");
-            _stageLabel.Text = "One-time setup instructions";
+            _stageLabel.Text = ManagerLocalization.Translate("One-time setup instructions");
             _details.Text = File.Exists(guide) ? File.ReadAllText(guide) :
-                "1. Apply at https://signpath.org/apply and wait for Foundation acceptance.\r\n" +
-                "2. Install foothold-manager-signed.yml on the GitHub repository's default branch.\r\n" +
-                "3. Configure the SignPath project/trusted GitHub build, allowed release branches and manual approval.\r\n" +
-                "4. Add the repository SignPath variables and SIGNPATH_API_TOKEN secret, then click Check setup.\r\n" +
-                "Build requests do not publish the EXE download. A verified result enables Publish download.";
+                string.Join(Environment.NewLine, new[]
+                {
+                    ManagerLocalization.Translate("1. Apply at {0} and wait for Foundation acceptance.", "https://signpath.org/apply"),
+                    ManagerLocalization.Translate("2. Install {0} on the GitHub repository's default branch.", "foothold-manager-signed.yml"),
+                    ManagerLocalization.Translate("3. Configure the SignPath project/trusted GitHub build, allowed release branches and manual approval."),
+                    ManagerLocalization.Translate("4. Add the repository SignPath variables and {0} secret, then click Check setup.", "SIGNPATH_API_TOKEN"),
+                    ManagerLocalization.Translate("Build requests do not publish the EXE download. A verified result enables Publish download.")
+                });
         };
         links.Controls.AddRange(new Control[] { _openBuildButton, signPath, _openFolderButton, setupHelp });
         root.Controls.Add(links, 0, 8);
         var publication = MakeFlow();
-        _publishButton = MakeButton("Publish download…", "PublishSignedRelease");
+        _publishButton = MakeButton(ManagerLocalization.Translate("Publish download…"), "PublishSignedRelease");
         _publishButton.Click += async (_, _) =>
         {
             if (_job is null) return;
-            if (MessageBox.Show(this, "Publish the verified signed Manager " + _job.Version + " EXE to the existing GitHub download folder?", "Publish Manager download", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK)
+            if (MessageBox.Show(this, ManagerLocalization.Translate("Publish the verified signed Manager {0} EXE to the existing GitHub download folder?", _job.Version), ManagerLocalization.Translate("Publish Manager download"), MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK)
                 await PublishDownloadAsync();
         };
-        var close = MakeButton("Close", "CloseSignedRelease");
+        var close = MakeButton(ManagerLocalization.Translate("Close"), "CloseSignedRelease");
         close.Click += (_, _) => Close();
         publication.Controls.AddRange(new Control[] { _publishButton, close });
         root.Controls.Add(publication, 0, 9);
         try { _job = initialJob ?? _loadLastJob(); }
-        catch (Exception error) { AppendDetail("Last build could not be restored: " + error.Message); }
+        catch (Exception error) { AppendDetail(ManagerLocalization.Translate("Last build could not be restored: {0}", error.Message)); }
         if (_job is not null)
         {
             _versionBox.Text = _job.Version;
             _outputBox.Text = _job.OutputDirectory;
             if (_job.RunId > 0) _runUrl = BuildUrl(_job.RunId);
-            _stageLabel.Text = "Last build restored. Resume to check its result.";
+            _stageLabel.Text = ManagerLocalization.Translate("Last build restored. Resume to check its result.");
         }
         UpdateButtons();
         FontChanged += (_, _) =>
@@ -177,7 +180,7 @@ internal sealed class SignedReleaseDialog : Form
     internal string DetailsText => _details.Text;
     internal SignedReleaseJob? Job => _job;
 
-    internal Task CheckSetupAsync() => RunOperationAsync("Checking setup…", async token =>
+    internal Task CheckSetupAsync() => RunOperationAsync(ManagerLocalization.Translate("Checking setup…"), async token =>
     {
         _setupReady = false;
         var setup = await _service.CheckSetupAsync(token);
@@ -187,10 +190,10 @@ internal sealed class SignedReleaseDialog : Form
             _versionBox.Text = new Version(latest.Major, latest.Minor, checked(latest.Build + 1)).ToString(3);
     });
 
-    internal Task BuildReleaseAsync() => RunOperationAsync("Preparing release…", async token =>
+    internal Task BuildReleaseAsync() => RunOperationAsync(ManagerLocalization.Translate("Preparing release…"), async token =>
     {
         if (!ManagerBuildInfo.TryParseReleaseVersion(_versionBox.Text, out var version) || version <= new Version(2, 1, 5, 0))
-            throw new InvalidOperationException("Choose a numeric release version newer than 2.1.5, for example 2.1.6.");
+            throw new InvalidOperationException(ManagerLocalization.Translate("Choose a numeric release version newer than 2.1.5, for example 2.1.6."));
         _job = null;
         _published = false;
         _verifiedReady = false;
@@ -199,22 +202,22 @@ internal sealed class SignedReleaseDialog : Form
         AcceptResult();
     });
 
-    internal Task ResumeReleaseAsync() => RunOperationAsync("Checking last build…", async token =>
+    internal Task ResumeReleaseAsync() => RunOperationAsync(ManagerLocalization.Translate("Checking last build…"), async token =>
     {
-        if (_job is null) throw new InvalidOperationException("There is no release build to resume.");
+        if (_job is null) throw new InvalidOperationException(ManagerLocalization.Translate("There is no release build to resume."));
         _verifiedReady = false;
         _job = await _service.ResumeAsync(_job, CreateProgress(), token);
         AcceptResult();
     });
 
     // The explicit Publish button performs the confirmation; tests call this operation with a fake service.
-    internal Task PublishDownloadAsync() => RunOperationAsync("Publishing verified download…", async token =>
+    internal Task PublishDownloadAsync() => RunOperationAsync(ManagerLocalization.Translate("Publishing verified download…"), async token =>
     {
         if (!_verifiedReady || _job?.SignedExePath is null || _job.SignedSha256 is null || _published)
-            throw new InvalidOperationException("Build and verify a signed EXE before publishing it.");
+            throw new InvalidOperationException(ManagerLocalization.Translate("Build and verify a signed EXE before publishing it."));
         await _service.PublishAsync(_job, CreateProgress(), token);
         _published = true;
-        SetStatus("Published Manager " + _job.Version + ". Players can discover it through the existing update check.");
+        SetStatus(ManagerLocalization.Translate("Published Manager {0}. Players can discover it through the existing update check.", _job.Version));
     });
 
     private async Task RunOperationAsync(string status, Func<CancellationToken, Task> operation)
@@ -229,7 +232,7 @@ internal sealed class SignedReleaseDialog : Form
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
             RestoreSavedJob();
-            SetStatus("Stopped watching. A build already started on GitHub can continue; use Resume last build.");
+            SetStatus(ManagerLocalization.Translate("Stopped watching. A build already started on GitHub can continue; use Resume last build."));
         }
         catch (Exception error)
         {
@@ -256,7 +259,7 @@ internal sealed class SignedReleaseDialog : Form
             _job = _loadLastJob() ?? _job;
             if (_job is { RunId: > 0 }) _runUrl = BuildUrl(_job.RunId);
         }
-        catch (Exception error) { AppendDetail("Last build status could not be restored: " + error.Message); }
+        catch (Exception error) { AppendDetail(ManagerLocalization.Translate("Last build status could not be restored: {0}", error.Message)); }
     }
 
     private IProgress<SignedReleaseProgress> CreateProgress()
@@ -266,18 +269,34 @@ internal sealed class SignedReleaseDialog : Form
         {
             if (IsDisposed || Disposing || !ReferenceEquals(_operation, operation) || operation is null) return;
             if (value.RunUrl is { } url) _runUrl = url;
-            SetStatus(value.Stage + ": " + value.Message);
+            var stage = value.Stage switch
+            {
+                "setup" => ManagerLocalization.Translate("setup"),
+                "snapshot" => ManagerLocalization.Translate("snapshot"),
+                "upload" => ManagerLocalization.Translate("upload"),
+                "dispatch" => ManagerLocalization.Translate("dispatch"),
+                "queued" => ManagerLocalization.Translate("queued"),
+                "building" => ManagerLocalization.Translate("building"),
+                "signing" => ManagerLocalization.Translate("signing"),
+                "download" => ManagerLocalization.Translate("download"),
+                "verify" => ManagerLocalization.Translate("verify"),
+                "ready" => ManagerLocalization.Translate("ready"),
+                "publish" => ManagerLocalization.Translate("publish"),
+                "published" => ManagerLocalization.Translate("published"),
+                _ => value.Stage
+            };
+            SetStatus(ManagerLocalization.Translate("{0}: {1}", stage, value.Message));
             UpdateButtons();
         });
     }
 
     private void AcceptResult()
     {
-        if (_job is null) throw new InvalidOperationException("GitHub did not return a release build.");
+        if (_job is null) throw new InvalidOperationException(ManagerLocalization.Translate("GitHub did not return a release build."));
         _verifiedReady = _job.SignedExePath is not null && _job.SignedSha256 is not null;
         if (_persistJob) SignedReleaseService.SaveLastJob(_job);
         if (_job.RunId > 0) _runUrl = BuildUrl(_job.RunId);
-        SetStatus(_job.SignedExePath is null ? "Build saved. Resume to check its result." : "Signed EXE verified and ready. Try it before publishing the download.");
+        SetStatus(_job.SignedExePath is null ? ManagerLocalization.Translate("Build saved. Resume to check its result.") : ManagerLocalization.Translate("Signed EXE verified and ready. Try it before publishing the download."));
     }
 
     private void SetStatus(string status)
@@ -305,7 +324,9 @@ internal sealed class SignedReleaseDialog : Form
         _versionBox.ReadOnly = _outputBox.ReadOnly = busy;
         _openBuildButton.Enabled = _runUrl is not null;
         _openFolderButton.Enabled = _job?.SignedExePath is not null;
-        _jobLabel.Text = _job is null ? "No download is published by Build signed release." : "Manager " + _job.Version + " · " + _job.CommitSha[..Math.Min(12, _job.CommitSha.Length)] + (_job.RunId > 0 ? " · GitHub run " + _job.RunId : "");
+        _jobLabel.Text = _job is null ? ManagerLocalization.Translate("No download is published by Build signed release.") : _job.RunId > 0
+            ? ManagerLocalization.Translate("Manager {0} · {1} · GitHub run {2}", _job.Version, _job.CommitSha[..Math.Min(12, _job.CommitSha.Length)], _job.RunId)
+            : ManagerLocalization.Translate("Manager {0} · {1}", _job.Version, _job.CommitSha[..Math.Min(12, _job.CommitSha.Length)]);
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
@@ -315,7 +336,7 @@ internal sealed class SignedReleaseDialog : Form
             _closeAfterOperation = true;
             _operation!.Cancel();
             e.Cancel = true;
-            SetStatus("Stopping local work before closing…");
+            SetStatus(ManagerLocalization.Translate("Stopping local work before closing…"));
         }
         base.OnFormClosing(e);
     }
@@ -336,7 +357,7 @@ internal sealed class SignedReleaseDialog : Form
             !(uri.Host == "app.signpath.io" || uri.Host == "signpath.org" ||
               uri.Host == "github.com" && uri.AbsolutePath.StartsWith("/leka1986/Lekas-Foothold/actions/runs/", StringComparison.Ordinal)))
         {
-            SetStatus("No verified build link is available yet.");
+            SetStatus(ManagerLocalization.Translate("No verified build link is available yet."));
             return;
         }
         Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });

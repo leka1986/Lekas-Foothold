@@ -9,6 +9,8 @@ internal sealed class ManagerStartupContext : ApplicationContext
     private MainForm? _manager;
     private bool _disposed;
 
+    internal ManagerDataLocation.Change? DataFolderChange => _manager?.DataFolderChange;
+
     internal ManagerStartupContext(SingleInstanceCoordinator owner, LoadingScreenController loading, bool requestAdmin)
     {
         _owner = owner;
@@ -30,7 +32,7 @@ internal sealed class ManagerStartupContext : ApplicationContext
         catch (Exception error)
         {
             _loading.Presentation.Hide();
-            MessageBox.Show("The manager could not finish loading." + Environment.NewLine + error.Message,
+            MessageBox.Show(ManagerLocalization.Translate("The manager could not finish loading.{0}{1}", Environment.NewLine, error.Message),
                 "Foothold Config Manager", MessageBoxButtons.OK, MessageBoxIcon.Error);
             _manager?.Dispose();
             ExitThread();
@@ -41,11 +43,14 @@ internal sealed class ManagerStartupContext : ApplicationContext
     {
         try
         {
-            await _loading.RunAsync(null, "Loading configuration…", async (progress, cancellationToken) =>
+            await _loading.RunAsync(null, ManagerLocalization.Translate("Loading configuration…"), async (progress, cancellationToken) =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 ExperimentBootstrap.PrepareOwnerData(); // Only the admitted owner seeds config copies.
-                var manager = _manager = new MainForm(_requestAdmin);
+                var settings = ExperimentBootstrap.IsIsolated
+                    ? RuntimeSettings.Load() // Seeding can create settings after the splash was constructed.
+                    : _loading.Presentation.StartupSettings;
+                var manager = _manager = new MainForm(_requestAdmin, settings);
                 manager.ConfigureStartupPreparation(_loading);
                 manager.ShowInTaskbar = false;
                 manager.Opacity = 0;

@@ -9,7 +9,9 @@ internal sealed record ConfigSearchIndexItem(
     string CategoryName,
     string CategoryLabel,
     string Description,
-    int Order);
+    int Order,
+    string? OriginalDisplayName = null,
+    string? OriginalDescription = null);
 
 internal sealed record ConfigSearchIndexMatch(ConfigSearchIndexItem Item, int Score, string Excerpt);
 
@@ -24,12 +26,7 @@ internal static class ConfigSearchIndex
             .Select(item => new
             {
                 Item = item,
-                Score = GetMatchScore(
-                    query,
-                    item.RowKey ?? item.TargetKey,
-                    item.DisplayName,
-                    item.CategoryLabel,
-                    item.Description)
+                Score = GetMatchScore(query, item)
             })
             .Where(match => match.Score >= 0)
             .OrderBy(match => match.Score)
@@ -42,37 +39,37 @@ internal static class ConfigSearchIndex
             .ToList();
     }
 
-    private static int GetMatchScore(
-        string query,
-        string key,
-        string displayName,
-        string categoryLabel,
-        string description)
+    private static int GetMatchScore(string query, ConfigSearchIndexItem item)
     {
+        var key = item.RowKey ?? item.TargetKey;
         if (key.Equals(query, StringComparison.OrdinalIgnoreCase) ||
-            displayName.Equals(query, StringComparison.OrdinalIgnoreCase))
+            item.DisplayName.Equals(query, StringComparison.OrdinalIgnoreCase) ||
+            item.OriginalDisplayName?.Equals(query, StringComparison.OrdinalIgnoreCase) == true)
         {
             return 0;
         }
 
         if (key.StartsWith(query, StringComparison.OrdinalIgnoreCase) ||
-            displayName.StartsWith(query, StringComparison.OrdinalIgnoreCase))
+            item.DisplayName.StartsWith(query, StringComparison.OrdinalIgnoreCase) ||
+            item.OriginalDisplayName?.StartsWith(query, StringComparison.OrdinalIgnoreCase) == true)
         {
             return 1;
         }
 
         if (key.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-            displayName.Contains(query, StringComparison.OrdinalIgnoreCase))
+            item.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+            item.OriginalDisplayName?.Contains(query, StringComparison.OrdinalIgnoreCase) == true)
         {
             return 2;
         }
 
-        if (description.Contains(query, StringComparison.OrdinalIgnoreCase))
+        if (item.Description.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+            item.OriginalDescription?.Contains(query, StringComparison.OrdinalIgnoreCase) == true)
         {
             return 3;
         }
 
-        return categoryLabel.Contains(query, StringComparison.OrdinalIgnoreCase) ? 4 : -1;
+        return item.CategoryLabel.Contains(query, StringComparison.OrdinalIgnoreCase) ? 4 : -1;
     }
 
     private static string GetExcerpt(string description, string query)

@@ -107,14 +107,12 @@ internal static class PresetStore
         if (existing.Count >= MaximumPresetsPerConfig)
         {
             throw new InvalidOperationException(
-                "This config already has " +
-                MaximumPresetsPerConfig.ToString(System.Globalization.CultureInfo.InvariantCulture) +
-                " presets.");
+                ManagerLocalization.Translate("This config already has {0} presets.", MaximumPresetsPerConfig.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         }
 
         if (existing.Any(preset => preset.Name.Equals(cleanName, StringComparison.OrdinalIgnoreCase)))
         {
-            throw new InvalidOperationException("A preset named " + cleanName + " already exists.");
+            throw new InvalidOperationException(ManagerLocalization.Translate("A preset named {0} already exists.", cleanName));
         }
 
         var presetId = Guid.NewGuid().ToString("N");
@@ -166,7 +164,7 @@ internal static class PresetStore
                 !candidate.Id.Equals(preset.Id, StringComparison.OrdinalIgnoreCase) &&
                 candidate.Name.Equals(cleanName, StringComparison.OrdinalIgnoreCase)))
         {
-            throw new InvalidOperationException("A preset named " + cleanName + " already exists.");
+            throw new InvalidOperationException(ManagerLocalization.Translate("A preset named {0} already exists.", cleanName));
         }
 
         preset.Name = cleanName;
@@ -183,7 +181,7 @@ internal static class PresetStore
             .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         if (!presetDirectory.StartsWith(presetsRoot, StringComparison.OrdinalIgnoreCase))
         {
-            throw new InvalidOperationException("The preset directory is outside this instance.");
+            throw new InvalidOperationException(ManagerLocalization.Translate("The preset directory is outside this instance."));
         }
 
         if (Directory.Exists(presetDirectory))
@@ -216,15 +214,15 @@ internal static class PresetStore
         var metadataPath = Path.Combine(presetDirectory, "preset.json");
         if (!File.Exists(metadataPath))
         {
-            throw new InvalidOperationException("Preset metadata was not found: " + metadataPath);
+            throw new InvalidOperationException(ManagerLocalization.Translate("Preset metadata was not found: {0}", metadataPath));
         }
 
         var preset = JsonSerializer.Deserialize<StoredConfigPreset>(File.ReadAllText(metadataPath), JsonOptions)
-                     ?? throw new InvalidOperationException("Preset metadata could not be read: " + metadataPath);
-        ValidateStoredId(preset.Id, "preset");
+                     ?? throw new InvalidOperationException(ManagerLocalization.Translate("Preset metadata could not be read: {0}", metadataPath));
+        ValidateStoredId(preset.Id, () => ManagerLocalization.Translate("The preset ID is invalid."));
         if (!Path.GetFileName(presetDirectory).Equals(preset.Id, StringComparison.OrdinalIgnoreCase))
         {
-            throw new InvalidOperationException("Preset metadata does not match its storage directory: " + metadataPath);
+            throw new InvalidOperationException(ManagerLocalization.Translate("Preset metadata does not match its storage directory: {0}", metadataPath));
         }
 
         ValidateConfigFileName(preset.ConfigFileName);
@@ -234,7 +232,7 @@ internal static class PresetStore
         preset.ConfigPath = Path.Combine(presetDirectory, preset.ConfigFileName);
         if (!File.Exists(preset.ConfigPath))
         {
-            throw new InvalidOperationException("The preset config was not found: " + preset.ConfigPath);
+            throw new InvalidOperationException(ManagerLocalization.Translate("The preset config was not found: {0}", preset.ConfigPath));
         }
 
         return preset;
@@ -261,7 +259,7 @@ internal static class PresetStore
 
     private static string GetPresetsDirectory(string instanceId)
     {
-        ValidateStoredId(instanceId, "instance");
+        ValidateStoredId(instanceId, () => ManagerLocalization.Translate("The instance ID is invalid."));
         return Path.Combine(InstancesDirectoryPath, instanceId, "Presets");
     }
 
@@ -270,17 +268,17 @@ internal static class PresetStore
         var cleanName = name.Trim();
         if (string.IsNullOrWhiteSpace(cleanName))
         {
-            throw new InvalidOperationException("Enter a preset name.");
+            throw new InvalidOperationException(ManagerLocalization.Translate("Enter a preset name."));
         }
 
         if (cleanName.Length > 50)
         {
-            throw new InvalidOperationException("Preset names can contain at most 50 characters.");
+            throw new InvalidOperationException(ManagerLocalization.Translate("Preset names can contain at most 50 characters."));
         }
 
         if (cleanName.Any(char.IsControl))
         {
-            throw new InvalidOperationException("Preset names cannot contain control characters.");
+            throw new InvalidOperationException(ManagerLocalization.Translate("Preset names cannot contain control characters."));
         }
 
         return cleanName;
@@ -291,16 +289,16 @@ internal static class PresetStore
         if (!RuntimeSettings.SupportedConfigFileNames.Any(candidate =>
                 candidate.Equals(configFileName, StringComparison.OrdinalIgnoreCase)))
         {
-            throw new InvalidOperationException("Unsupported preset config type: " + configFileName);
+            throw new InvalidOperationException(ManagerLocalization.Translate("Unsupported preset config type: {0}", configFileName));
         }
     }
 
-    private static void ValidateStoredId(string value, string label)
+    private static void ValidateStoredId(string value, Func<string> invalidMessage)
     {
         if (string.IsNullOrWhiteSpace(value) ||
             !Regex.IsMatch(value, @"^[A-Za-z0-9_-]+$", RegexOptions.CultureInvariant))
         {
-            throw new InvalidOperationException("The " + label + " ID is invalid.");
+            throw new InvalidOperationException(invalidMessage());
         }
     }
 

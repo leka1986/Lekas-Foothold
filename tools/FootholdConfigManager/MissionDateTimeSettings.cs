@@ -10,6 +10,6 @@ internal sealed class MissionDateTimeSettings
     internal void Validate()
     {
         if (ChangeStartTime != false && (!double.IsFinite(StartTimeSeconds) || StartTimeSeconds < 0 || StartTimeSeconds > 86399))
-            throw new InvalidDataException("Mission start time must be between 00:00:00 and 23:59:59.");
+            throw new InvalidDataException(ManagerLocalization.Translate("Mission start time must be between 00:00:00 and 23:59:59."));
     }
 }

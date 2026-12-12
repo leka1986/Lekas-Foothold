@@ -91,19 +91,23 @@ internal sealed partial class MainForm
         }
     }
 
-    private static void BuildLinkedTableColumns(DataGridView grid, LinkedTableData linked)
+    private void BuildLinkedTableColumns(DataGridView grid, LinkedTableData linked)
     {
-        grid.Columns.Add("name", "Item"); grid.Columns["name"].ReadOnly = true;
+        grid.Columns.Add("name", ManagerLocalization.Translate("Item")); grid.Columns["name"].ReadOnly = true;
         ConfigureFillColumn(grid.Columns["name"], 260);
         for (var i = 0; i < linked.Fields.Count; i++)
         {
             var field = linked.Fields[i];
+            var caption = ManagerLocalization.Translate(field.Name);
             if (field.Kind == ConfigTupleFieldKind.Boolean)
-                grid.Columns.Add(new DataGridViewCheckBoxColumn { Name = "linked" + i, HeaderText = field.Name });
-            else grid.Columns.Add("linked" + i, field.Name);
+                grid.Columns.Add(new DataGridViewCheckBoxColumn { Name = "linked" + i, HeaderText = caption });
+            else grid.Columns.Add("linked" + i, caption);
             ConfigureFixedColumn(grid.Columns["linked" + i], field.Kind == ConfigTupleFieldKind.Boolean ? 85 : 95);
             if (field.Kind == ConfigTupleFieldKind.Number) grid.Columns["linked" + i].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleLeft;
-            grid.Columns["linked" + i].ToolTipText = linked.Rows.Values.Select(targets => targets[i]?.Entry.ParentDescription).FirstOrDefault(description => !string.IsNullOrWhiteSpace(description)) ?? "";
+            var helpEntry = linked.Rows.Values.Select(targets => targets[i]?.Entry)
+                .FirstOrDefault(entry => !string.IsNullOrWhiteSpace(entry?.ParentDescription));
+            if (helpEntry?.ParentDescription is { } description)
+                grid.Columns["linked" + i].ToolTipText = _localization.ConfigText(helpEntry.ParentKey, "Help", description);
         }
     }
 
@@ -125,8 +129,10 @@ internal sealed partial class MainForm
         var owner = cell?.Tag as ConfigEntry;
         if (owner is not null && binding.Linked.Owners.TryGetValue(owner, out var affected) && affected.Count > 1)
         {
-            note.Text = "Shared " + binding.Grid.Columns[cell!.ColumnIndex].HeaderText + ": " + GetTableRowDisplayName(owner) + " (" + affected.Count + " items).";
-            _toolTip.SetToolTip(note, owner.DisplayKey + Environment.NewLine + "Affects: " + string.Join(", ", affected.Select(entry => GetTableRowDisplayName(entry) + " [" + entry.DisplayKey + "]")) + ".");
+            note.Text = ManagerLocalization.Translate("Shared {0}: {1} ({2} items).",
+                binding.Grid.Columns[cell!.ColumnIndex].HeaderText, GetTableRowDisplayName(owner), affected.Count);
+            _toolTip.SetToolTip(note, owner.DisplayKey + Environment.NewLine + ManagerLocalization.Translate("Affects: {0}.",
+                string.Join(", ", affected.Select(entry => GetTableRowDisplayName(entry) + " [" + entry.DisplayKey + "]"))));
         }
         else { note.Text = ""; _toolTip.SetToolTip(note, ""); }
         note.Visible = note.Text.Length > 0;
@@ -150,7 +156,8 @@ internal sealed partial class MainForm
     private sealed record LinkedDisplayPolicy(
         Dictionary<string, (bool Locked, string Reason)> Tables,
         Dictionary<ConfigEntry, LinkedEntryPolicy> Entries,
-        Dictionary<ConfigEntry, List<string>> Members);
+        Dictionary<ConfigEntry, List<string>> Members,
+        Dictionary<ConfigEntry, List<string>> SavedMembers);
 
     private LinkedDisplayPolicy ReadLinkedDisplayPolicy(TableEditorBinding binding, string? primaryLockReason = null)
     {
@@ -162,15 +169,22 @@ internal sealed partial class MainForm
         }
         var entries = new Dictionary<ConfigEntry, LinkedEntryPolicy>();
         var members = new Dictionary<ConfigEntry, List<string>>();
+        var savedMembers = new Dictionary<ConfigEntry, List<string>>();
         var hasMembers = binding.Linked.Fields.Any(field => field.Key!.StartsWith("self.", StringComparison.Ordinal));
         foreach (var entry in binding.Linked.Rows.Keys.Concat(binding.Linked.Owners.Keys).Distinct())
         {
             var visible = IsLinkedTargetVisible(entry);
             var locked = ShouldLockEntryEditor(entry, out var reason);
             entries[entry] = new LinkedEntryPolicy(visible, locked, reason);
-            if (hasMembers && binding.Linked.Rows.ContainsKey(entry)) members[entry] = entry.GetTupleValues();
+            if (hasMembers && binding.Linked.Rows.ContainsKey(entry))
+            {
+                var values = entry.GetTupleValues();
+                members[entry] = values;
+                if (SavedGridEntryValue(entry) is { } saved)
+                    savedMembers[entry] = saved == entry.ValueText ? values : entry.GetTupleValues(saved);
+            }
         }
-        return new LinkedDisplayPolicy(tables, entries, members);
+        return new LinkedDisplayPolicy(tables, entries, members, savedMembers);
     }
 
     private void AddLinkedTableRow(TableEditorBinding binding, ConfigEntry primary, LinkedDisplayPolicy policy)
@@ -202,7 +216,16 @@ internal sealed partial class MainForm
         {
             if (row.ReadOnly != primaryLocked) row.ReadOnly = primaryLocked;
             row.DefaultCellStyle.ForeColor = primaryLocked ? HelpTextColor : PrimaryTextColor;
-            row.Cells[0].ToolTipText = primaryLocked ? primaryReason : primary.Key;
+            row.Cells[0].Tag = primaryLocked ? primaryReason : null;
+            var itemTooltip = primaryLocked ? LocalizeLockReason(primaryReason, includePrefix: true) : primary.Key;
+            if (primary.DisplayKey == "CTLDPrices.Airbase capture" && primary.Description.Length > 0)
+            {
+                var localizedHelp = _localization.ConfigText(primary.DisplayKey, "Help", primary.Description);
+                itemTooltip = primaryLocked ? localizedHelp + Environment.NewLine + itemTooltip : localizedHelp;
+            }
+            row.Cells[0].ToolTipText = itemTooltip;
+            var grid = (SmoothDataGridView)binding.Grid;
+            MarkAddedGridRow(grid, row, SavedGridEntryValue(primary) is null);
             for (var i = 0; i < binding.Linked!.Fields.Count; i++)
             {
                 var cell = row.Cells[i + 1];
@@ -217,16 +240,20 @@ internal sealed partial class MainForm
                 if (!editable && ReferenceEquals(binding.Grid.CurrentCell, cell)) binding.Grid.CancelEdit();
                 if (cell.ReadOnly == editable) cell.ReadOnly = !editable;
                 cell.Style.ForeColor = editable ? PrimaryTextColor : HelpTextColor;
-                cell.ToolTipText = target is null ? "No editable Config entry; controlled by mission." :
-                    !visible ? "Unavailable under current Config conditions." :
-                    !editable ? reason : target.DisplayKey;
+                cell.ToolTipText = target is null ? ManagerLocalization.Translate("No editable Config entry; controlled by mission.") :
+                    !visible ? ManagerLocalization.Translate("Unavailable under current Config conditions.") :
+                    !editable ? LocalizeLockReason(reason, includePrefix: true) : target.DisplayKey;
                 var value = !visible ? "—" : resolved!.MemberIndex < 0 ? target!.ValueText : policy.Members[target!][resolved.MemberIndex];
                 if (binding.Linked.Fields[i].Kind == ConfigTupleFieldKind.Boolean)
                     SetTableCellValue(cell, visible && value.Equals("true", StringComparison.OrdinalIgnoreCase) &&
                         (!targetLocked || !string.Equals(target!.GuiDisabledValue, "false", StringComparison.OrdinalIgnoreCase)));
                 else SetTableCellValue(cell, value);
                 if (target is not null && binding.Linked.Owners[target].Count > 1)
-                    cell.ToolTipText += Environment.NewLine + "Shared setting; affects " + string.Join(", ", binding.Linked.Owners[target].Select(entry => GetTableRowDisplayName(entry) + " [" + entry.DisplayKey + "]")) + ".";
+                    cell.ToolTipText += Environment.NewLine + ManagerLocalization.Translate("Shared setting; affects {0}.",
+                        string.Join(", ", binding.Linked.Owners[target].Select(entry => GetTableRowDisplayName(entry) + " [" + entry.DisplayKey + "]")));
+                var saved = !visible ? null : resolved!.MemberIndex < 0 ? SavedGridEntryValue(target!) :
+                    policy.SavedMembers.GetValueOrDefault(target!)?.ElementAtOrDefault(resolved.MemberIndex);
+                MarkGridValue(grid, cell, saved, value, binding.Linked.Fields[i].Kind);
             }
         });
         if (ReferenceEquals(binding.Grid.CurrentRow, row))
@@ -264,8 +291,8 @@ internal sealed partial class MainForm
             if (previous == value) return;
             target.ValueText = value;
         }
-        SetEntryValueUndoAction(target, "edit " + target.DisplayName, previous, value,
-            () => RefreshVisibleTableRows(new[] { target }));
+        SetEntryValueUndoAction(target, previous, value,
+            () => RefreshVisibleTableRows(new[] { target }), refreshSearch: true);
         using var optionsTransition = BeginOptionsTransition(target.DisplayName);
         RefreshVisibleTableRows(new[] { target });
         RefreshDependentEditors(target);
@@ -307,14 +334,31 @@ internal sealed partial class MainForm
         return entries.Where(entry => !represented.Contains(entry)).ToList();
     }
 
-    private string GetLinkedSearchDescription(DesignerItem item, ConfigEntry entry)
+    private (string Display, string Original) GetRowSearchDescription(DesignerItem item, ConfigEntry entry, string rowCaption)
     {
-        var description = GetConfigSearchEntryDescription(entry);
-        if (item.Linked is null) return description;
-        return description + " " + string.Join(" ", item.Linked.Rows[entry]
+        var original = GetConfigSearchEntryDescription(entry);
+        var display = _localization.ConfigText(entry.DisplayKey, "Help", original);
+        if (!ManagerLocalization.IsEnglish && display == original && original.Length > 0)
+        {
+            // A comment-backed row already has its localized caption, without the Lua era metadata.
+            if (entry.ParentGuiRowLabel?.Equals("comment", StringComparison.OrdinalIgnoreCase) == true)
+                display = rowCaption;
+
+            // A row-specific excerpt can be part of an already translated full help entry.
+            var effective = entry.EffectiveDescription;
+            if (display == original && effective != original)
+            {
+                var translated = _localization.ConfigText(entry.DisplayKey, "Help", effective);
+                if (translated != effective) display = translated;
+            }
+        }
+        if (item.Linked is null) return (display, original);
+
+        var terms = " " + string.Join(" ", item.Linked.Rows[entry]
             .OfType<LinkedCellTarget>().Select(target => target.Entry).Distinct()
             .Where(IsLinkedTargetVisible)
             .Select(target => target.DisplayKey + " " + target.ValueText));
+        return (display + terms, original + terms);
     }
 
     private bool RefreshLinkedTableStructure(bool linkedStructure, string parentKey)

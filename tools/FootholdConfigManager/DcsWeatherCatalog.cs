@@ -13,7 +13,10 @@ internal sealed record DcsCloudPreset(string Id, string Name, string? ThumbnailP
 }
 internal sealed record DcsHaloPreset(string Id, string Name, string? ThumbnailPath)
 {
-    public override string ToString() => Name;
+    internal static DcsHaloPreset Off { get; } = new("off", "Off", null) { LocalizedName = () => ManagerLocalization.Translate("Off") };
+    internal static DcsHaloPreset Automatic { get; } = new("auto", "Automatic", null) { LocalizedName = () => ManagerLocalization.Translate("Automatic") };
+    private Func<string>? LocalizedName { get; init; }
+    public override string ToString() => LocalizedName?.Invoke() ?? Name;
 }
 
 internal sealed class DcsWeatherCatalog
@@ -38,7 +41,7 @@ internal sealed class DcsWeatherCatalog
         root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
         var cloudsPath = Path.Combine(root, "Config", "Effects", "clouds.lua");
         if (!File.Exists(cloudsPath))
-            throw new InvalidDataException("Choose the main DCS installation folder containing Config/Effects/clouds.lua.");
+            throw new InvalidDataException(ManagerLocalization.Translate("Choose the main DCS installation folder containing Config/Effects/clouds.lua."));
         var cloudsTable = AssignedTable(File.ReadAllText(cloudsPath), "clouds");
         var presets = TableValue(cloudsTable, "presets");
         var clouds = new List<DcsCloudPreset>();
@@ -56,7 +59,7 @@ internal sealed class DcsWeatherCatalog
             var initial = firstLayer is not null && MissionWeather.FieldValue(firstLayer) is TableConstructorExpressionSyntax layer
                 ? Number(layer, "altitudeMin", Math.Max(0, min)) : Math.Max(0, min);
             if (min < 0 || max < 0) min = max = initial;
-            if (max < min || min < 0 || max > 30000) throw new InvalidDataException("Invalid cloud base limits for " + id + ".");
+            if (max < min || min < 0 || max > 30000) throw new InvalidDataException(ManagerLocalization.Translate("Invalid cloud base limits for {0}.", id));
             var thumbnail = Text(Value(definition, "thumbnailName"));
             var path = AssetPath(root, thumbnail, out var clientThumbnail);
             clouds.Add(new DcsCloudPreset(id, name, path, min, max, Math.Clamp(initial, min, max))
@@ -64,9 +67,9 @@ internal sealed class DcsWeatherCatalog
                 EmbeddedThumbnailName = Path.GetFileName(thumbnail), ClientThumbnailPath = clientThumbnail
             });
         }
-        if (clouds.Count == 0) throw new InvalidDataException("No visible cloud presets were found in this installation.");
+        if (clouds.Count == 0) throw new InvalidDataException(ManagerLocalization.Translate("No visible cloud presets were found in this installation."));
         if (clouds.Select(p => p.Id).Distinct(StringComparer.Ordinal).Count() != clouds.Count)
-            throw new InvalidDataException("Duplicate cloud preset IDs.");
+            throw new InvalidDataException(ManagerLocalization.Translate("Duplicate cloud preset IDs."));
         var halos = new List<DcsHaloPreset>();
         var crystals = new List<DcsHaloPreset>();
         var haloPath = Path.Combine(root, "Config", "Effects", "icehalo.lua");
@@ -161,21 +164,21 @@ internal sealed class DcsWeatherCatalog
         var assignment = root.Statements.Statements.OfType<AssignmentStatementSyntax>()
             .FirstOrDefault(statement => statement.Variables.Count == 1 && statement.Variables[0].ToString() == name);
         return assignment?.EqualsValues.Values.FirstOrDefault() as TableConstructorExpressionSyntax
-            ?? throw new InvalidDataException("Could not locate the " + name + " definitions.");
+            ?? throw new InvalidDataException(ManagerLocalization.Translate("Could not locate the {0} definitions.", name));
     }
 
     private static ExpressionSyntax? Value(TableConstructorExpressionSyntax table, string name) =>
         table.Fields.Where(field => MissionWeather.FieldName(field) == name).Select(MissionWeather.FieldValue).LastOrDefault();
 
     private static TableConstructorExpressionSyntax TableValue(TableConstructorExpressionSyntax table, string name) =>
-        Value(table, name) as TableConstructorExpressionSyntax ?? throw new InvalidDataException("Missing preset table: " + name);
+        Value(table, name) as TableConstructorExpressionSyntax ?? throw new InvalidDataException(ManagerLocalization.Translate("Missing preset table: {0}", name));
 
     private static object? Literal(TableConstructorExpressionSyntax table, string name) =>
         Value(table, name) is { } expression ? WeatherLua.Read(expression) : null;
 
     private static double Number(TableConstructorExpressionSyntax table, string name, double? fallback = null) =>
         Literal(table, name) is double value ? value
-            : fallback ?? throw new InvalidDataException("Missing numeric preset field: " + name);
+            : fallback ?? throw new InvalidDataException(ManagerLocalization.Translate("Missing numeric preset field: {0}", name));
 
     private static string? Text(ExpressionSyntax? expression)
     {
@@ -198,7 +201,7 @@ internal sealed class DcsWeatherCatalog
         var normalized = relative.Replace('/', Path.DirectorySeparatorChar);
         var full = Path.GetFullPath(Path.Combine(root, normalized));
         if (!full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("A DCS thumbnail path leaves its installation folder.");
+            throw new InvalidDataException(ManagerLocalization.Translate("A DCS thumbnail path leaves its installation folder."));
         const string client = @"C:\Games\Eagle Dynamics\DCS World";
         var fallback = Path.GetFullPath(Path.Combine(client, normalized));
         if (fallback.StartsWith(client + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) clientThumbnail = fallback;

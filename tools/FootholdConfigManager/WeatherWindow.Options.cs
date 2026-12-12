@@ -1,6 +1,3 @@
-using System.Globalization;
-using System.Drawing.Drawing2D;
-
 namespace FootholdConfigManager;
 
 internal sealed partial class WeatherWindow
@@ -19,37 +16,32 @@ internal sealed partial class WeatherWindow
     private double _pressureMmHg = 762;
     private NumericUpDown _visibility = null!;
     private NumericUpDown _turbulence = null!;
-    private ComboBox _fogMode = null!;
-    private readonly DataGridView _fogGrid = new MainForm.SmoothDataGridView() { Name = "WeatherFogSchedule", AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill, RowHeadersWidth = 28 };
-    private Control _fogFields = null!;
     private readonly ComboBox _haloMode = new WeatherChoiceBox() { Name = "WeatherHalo", DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Top };
     private readonly ComboBox _crystals = new WeatherChoiceBox() { Name = "WeatherCrystals", DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Top };
     private Control _crystalFields = null!;
-    private readonly CheckBox _dust = new WeatherCheckBox() { Name = "WeatherDust", Text = "Enable dust storm", AutoSize = true };
+    private readonly CheckBox _dust = new WeatherCheckBox() { Name = "WeatherDust", AutoSize = true };
     private NumericUpDown _dustVisibility = null!;
     private Control _dustFields = null!;
-    private readonly CheckBox _changeTime = new WeatherCheckBox() { Name = "WeatherChangeTime", Text = "Start time", UseMnemonic = false, AutoSize = true };
-    private readonly CheckBox _changeDate = new WeatherCheckBox() { Name = "WeatherChangeDate", Text = "Change mission date", AutoSize = true };
+    private readonly CheckBox _changeTime = new WeatherCheckBox() { Name = "WeatherChangeTime", UseMnemonic = false, AutoSize = true };
+    private readonly CheckBox _changeDate = new WeatherCheckBox() { Name = "WeatherChangeDate", AutoSize = true };
     private readonly WeatherDateTimeInput _date = new() { Name = "WeatherDate", Format = DateTimePickerFormat.Custom, CustomFormat = "yyyy-MM-dd", Dock = DockStyle.Top, DirectDateTextEntry = true, TabStop = false };
     private TableLayoutPanel _time = null!;
 
     private Control BuildWind()
     {
-        _windConvention = Choice("WeatherWindConvention", false, "Blows to · DCS editor", "Comes from · METAR");
+        _windConvention = Choice("WeatherWindConvention", false, () => ManagerLocalization.Translate("Blows to · DCS"), () => ManagerLocalization.Translate("Comes from · METAR"));
         var layout = _windLayout = new MissionOptionsLayout { Name = "WeatherWindLayers", Dock = DockStyle.Top, AutoSize = true, ColumnCount = 4, Margin = Padding.Empty };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, W(112)));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, W(60)));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-        layout.Controls.Add(new Label { Text = "Wind", Font = _boldFont, AutoSize = true, Margin = new Padding(0, W(8), 0, W(14)) }, 0, 0);
+        layout.Controls.Add(BindText(new Label { Font = _boldFont, AutoSize = true, Margin = new Padding(0, W(8), 0, W(14)) }, () => ManagerLocalization.Translate("Wind")), 0, 0);
         _windConvention.Dock = DockStyle.Top;
-        _windConvention.Items[0] = "Blows to · DCS";
-        _windConvention.Items[1] = "Comes from · METAR";
         layout.Controls.Add(_windConvention, 1, 0);
         layout.SetColumnSpan(_windConvention, 3);
-        var headers = new[] { "Altitude", "Knots", "", "Direction °" };
-        for (var i = 0; i < 4; i++) layout.Controls.Add(new Label { Text = headers[i], AutoSize = true, Anchor = i is 1 or 3 ? AnchorStyles.None : AnchorStyles.Left, Margin = new Padding(0, W(12), 0, W(8)) }, i, 1);
-        var names = new[] { "26,000 ft", "6,600 ft", "Ground" };
+        var headers = new Func<string>[] { () => ManagerLocalization.Translate("Altitude"), () => ManagerLocalization.Translate("Knots"), () => "", () => ManagerLocalization.Translate("Direction °") };
+        for (var i = 0; i < 4; i++) layout.Controls.Add(BindText(new Label { AutoSize = true, Anchor = i is 1 or 3 ? AnchorStyles.None : AnchorStyles.Left, Margin = new Padding(0, W(12), 0, W(8)) }, headers[i]), i, 1);
+        var names = new Func<string>[] { () => "26,000 ft", () => "6,600 ft", () => ManagerLocalization.Translate("Ground") };
         var metres = new[] { "8,000 m", "2,000 m", "33 ft / 10 m" };
         for (var i = 0; i < 3; i++)
         {
@@ -60,7 +52,8 @@ internal sealed partial class WeatherWindow
             ((WeatherNumberBox)_windDirection[i]).ShowSpinner = true;
             _windSpeed[i].Increment = 1;
             _windArrow[i] = new WeatherWindDial { Name = "WeatherWindDial" + i, Width = W(48), Height = W(48),
-                Anchor = AnchorStyles.None, AccessibleName = names[i] + " wind blows-to direction", BearingTo = (double)_windDirection[i].Value };
+                Anchor = AnchorStyles.None, BearingTo = (double)_windDirection[i].Value };
+            BindAccessibleName(_windArrow[i], () => ManagerLocalization.Translate("{0} wind blows-to direction", names[index]()));
             _windArrow[i].BearingChanged += (_, _) =>
             {
                 _windDirection[index].Value = (decimal)(Math.Round(_windArrow[index].BearingTo + (_windConvention.SelectedIndex == 1 ? 180 : 0)) % 360);
@@ -72,7 +65,7 @@ internal sealed partial class WeatherWindow
                     _windArrow[index].BearingTo = ((double)_windDirection[index].Value + (_windConvention.SelectedIndex == 1 ? 180 : 0)) % 360;
             };
             var altitude = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1, Margin = new Padding(0, W(12), 0, W(12)) };
-            altitude.Controls.Add(new Label { Text = names[i], AutoSize = true, Margin = new Padding(0) }, 0, 0);
+            altitude.Controls.Add(BindText(new Label { AutoSize = true, Margin = new Padding(0) }, names[i]), 0, 0);
             altitude.Controls.Add(new Label { Text = metres[i], Font = _captionFont, AutoSize = true, Margin = new Padding(0, W(3), 0, 0) }, 0, 1);
             var row = i == 2 ? 5 : i + 2;
             layout.Controls.Add(altitude, 0, row);
@@ -84,8 +77,9 @@ internal sealed partial class WeatherWindow
             layout.Controls.Add(_windDirection[i], 3, row);
         }
         var linkedAltitude = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1, Margin = new Padding(0, W(12), 0, W(12)) };
-        linkedAltitude.Controls.Add(new Label { Text = "1,600 ft", AutoSize = true, Margin = Padding.Empty }, 0, 0);
-        linkedAltitude.Controls.Add(new Label { Text = "500 m · linked", Font = _captionFont, AutoSize = true, Margin = new Padding(0, W(3), 0, 0) }, 0, 1);
+        linkedAltitude.Controls.Add(BindText(new Label { AutoSize = true, Margin = Padding.Empty },
+            () => ManagerLocalization.Translate("1,600 ft")), 0, 0);
+        linkedAltitude.Controls.Add(BindText(new Label { Font = _captionFont, AutoSize = true, Margin = new Padding(0, W(3), 0, 0) }, () => ManagerLocalization.Translate("500 m · linked")), 0, 1);
         layout.Controls.Add(linkedAltitude, 0, 4);
         _wind500Speed = Number("WeatherWindSpeed500", 0,
             (decimal)Math.Ceiling(WeatherWindCoupling.GroundTo500((double)_windSpeed[2].Maximum * WeatherSettings.KnotsToMps) / WeatherSettings.KnotsToMps), 0, 0, notify: false);
@@ -110,7 +104,8 @@ internal sealed partial class WeatherWindow
             finally { _updating = false; }
             OptionsChanged();
         };
-        var note = new Label { Text = "Ground and 1,600-ft speeds are linked. Upper layers stay independent. Circles show where the wind blows.", AutoSize = true, Margin = new Padding(0, W(18), 0, 0) };
+        var note = BindText(new Label { Font = _captionFont, AutoSize = true, Margin = new Padding(0, W(18), 0, 0) },
+            () => ManagerLocalization.Translate("Ground and 1,600-ft speeds are linked. Upper layers stay independent. Circles show where the wind blows."));
         layout.Controls.Add(note, 0, 6);
         layout.SetColumnSpan(note, 4);
         layout.Layout += (_, _) =>
@@ -185,12 +180,11 @@ internal sealed partial class WeatherWindow
     {
         _temperature = Number("WeatherTemperature", -80, 60, 15, 1);
         _pressure = Number("WeatherPressure", 19, 34, 30, 2, notify: false);
-        _pressureUnit = Choice("WeatherPressureUnit", false, "inHg", "hPa", "mmHg");
+        _pressureUnit = Choice("WeatherPressureUnit", false, () => "inHg", () => "hPa", () => "mmHg");
         _visibility = Number("WeatherVisibility", .1m, 100, 80, 1);
         _turbulence = Number("WeatherTurbulence", 0, 194, 0, 2);
-        _fogMode = Choice("WeatherFog", false, "Off", "Automatic", "Manual");
         _dustVisibility = Number("WeatherDustVisibility", 300, 3000, 300);
-        _haloMode.Items.AddRange(new object[] { new DcsHaloPreset("off", "Off", null), new DcsHaloPreset("auto", "Automatic", null) });
+        _haloMode.Items.AddRange(new object[] { DcsHaloPreset.Off, DcsHaloPreset.Automatic });
         _haloMode.SelectedIndex = 1;
         var pressure = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2 };
         pressure.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 65));
@@ -198,20 +192,17 @@ internal sealed partial class WeatherWindow
         pressure.Controls.Add(_pressure, 0, 0);
         pressure.Controls.Add(_pressureUnit, 1, 0);
         var layout = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1 };
-        layout.Controls.Add(Fields(1, ("Temperature (°C)", _temperature), ("QNH", pressure),
-            ("Visibility (km)", _visibility), ("Turbulence (knots)", _turbulence),
-            ("Fog", _fogMode), ("Ice halo", _haloMode)), 0, 0);
-        ConfigureGrid(_fogGrid, ("After mission start (HH:mm:ss)", typeof(string)), ("Visibility (m)", typeof(double)), ("Thickness (m)", typeof(double)));
-        _fogGrid.Rows.Add("00:00", 1500d, 200d);
-        _fogFields = GridGroup("Manual fog schedule · 00:00:00 means mission start", _fogGrid, W(140));
-        layout.Controls.Add(_fogFields, 0, 1);
-        _crystalFields = Fields(1, ("Ice crystal preset", _crystals));
-        layout.Controls.Add(_crystalFields, 0, 2);
+        layout.Controls.Add(Fields(1, (() => ManagerLocalization.Translate("Temperature (°C)"), _temperature), (() => ManagerLocalization.Translate("QNH"), pressure),
+            (() => ManagerLocalization.Translate("Visibility (km)"), _visibility), (() => ManagerLocalization.Translate("Turbulence (knots)"), _turbulence)), 0, 0);
+        layout.Controls.Add(BuildFog(), 0, 1);
+        layout.Controls.Add(Fields(1, (() => ManagerLocalization.Translate("Ice halo"), _haloMode)), 0, 2);
+        _crystalFields = Fields(1, (() => ManagerLocalization.Translate("Ice crystal preset"), _crystals));
+        layout.Controls.Add(_crystalFields, 0, 3);
+        BindText(_dust, () => ManagerLocalization.Translate("Enable dust storm"));
         _dust.Margin = new Padding(W(10), W(12), 0, W(5));
-        layout.Controls.Add(_dust, 0, 3);
-        _dustFields = Fields(1, ("Dust visibility (metres)", _dustVisibility));
-        layout.Controls.Add(_dustFields, 0, 4);
-        _fogMode.SelectedIndexChanged += (_, _) => { RefreshOptionVisibility(); OptionsChanged(); };
+        layout.Controls.Add(_dust, 0, 4);
+        _dustFields = Fields(1, (() => ManagerLocalization.Translate("Dust visibility (metres)"), _dustVisibility));
+        layout.Controls.Add(_dustFields, 0, 5);
         _haloMode.SelectedIndexChanged += (_, _) => { RefreshOptionVisibility(); OptionsChanged(); };
         _crystals.SelectedIndexChanged += (_, _) => OptionsChanged();
         _dust.CheckedChanged += (_, _) => { RefreshOptionVisibility(); OptionsChanged(); };
@@ -230,36 +221,21 @@ internal sealed partial class WeatherWindow
         _time = BuildTimeEditor();
         _time.Font = Font;
         var panel = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1, Padding = new Padding(W(6)) };
+        BindText(_changeTime, () => ManagerLocalization.Translate("Start time"));
+        BindText(_changeDate, () => ManagerLocalization.Translate("Change mission date"));
         _changeDate.Margin = new Padding(W(8), W(8), 0, W(8));
         panel.Controls.Add(_changeDate, 0, 0);
-        panel.Controls.Add(new Label { Text = "Leave the date off to keep the dropped mission's date.", AutoSize = true, Margin = new Padding(W(8)) }, 0, 1);
-        panel.Controls.Add(Fields(1, ("Mission date", _date), ("Start time · local mission time", _time)), 0, 2);
+        var dateHelp = BindText(new Label { Font = _captionFont, AutoSize = true, Margin = new Padding(W(8)) },
+            () => ManagerLocalization.Translate("Leave the date off to keep the dropped mission's date."));
+        panel.Controls.Add(dateHelp, 0, 1);
+        panel.SizeChanged += (_, _) =>
+            dateHelp.MaximumSize = new Size(Math.Max(1, panel.ClientSize.Width - panel.Padding.Horizontal - dateHelp.Margin.Horizontal), 0);
+        panel.Controls.Add(Fields(1, (() => ManagerLocalization.Translate("Mission date"), _date), (() => ManagerLocalization.Translate("Start time · local mission time"), _time)), 0, 2);
         _changeTime.CheckedChanged += (_, _) => { RefreshOptionVisibility(); MissionDateInputChanged(); };
         _changeDate.CheckedChanged += (_, _) => { RefreshOptionVisibility(); MissionDateInputChanged(); };
         _date.ValueChanged += (_, _) => MissionDateInputChanged();
         _date.DateDraftChanged += (_, _) => MissionDateInputChanged();
-        _date.DateTextRejected += message => { if (IsMissionDateSelected) SetStatus(message, true); };
-        return panel;
-    }
-
-    private void ConfigureGrid(DataGridView grid, params (string Name, Type Type)[] columns)
-    {
-        grid.Dock = DockStyle.Fill;
-        grid.AllowUserToAddRows = grid.AllowUserToDeleteRows = true;
-        grid.BackgroundColor = BackColor;
-        foreach (var column in columns)
-            grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = column.Name, ValueType = column.Type, SortMode = DataGridViewColumnSortMode.NotSortable });
-        grid.CellValueChanged += (_, _) => OptionsChanged();
-        grid.RowsRemoved += (_, _) => OptionsChanged();
-        grid.DataError += (_, args) => { args.ThrowException = false; SetStatus("Check the values in the weather table.", error: true); };
-    }
-
-    private static Control GridGroup(string heading, DataGridView grid, int height)
-    {
-        var panel = new Panel { Dock = DockStyle.Top, Height = height, Margin = new Padding(8, 6, 8, 12) };
-        var label = new Label { Text = heading, Dock = DockStyle.Top, Height = 28 };
-        panel.Controls.Add(grid);
-        panel.Controls.Add(label);
+        _date.DateTextRejected += _ => { if (IsMissionDateSelected) SetMissionDateStatus(); };
         return panel;
     }
 

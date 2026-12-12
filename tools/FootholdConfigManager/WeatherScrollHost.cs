@@ -8,6 +8,7 @@ internal sealed class WeatherScrollHost : Panel
     private readonly ScrollableControl _content;
     private readonly VScrollBar _bar = new();
     private readonly MainForm.SlimScrollbarWindow _presentation;
+    private (int Extent, int Page, int Step)? _appliedRange;
     private bool _syncing;
 
     internal WeatherScrollHost(ScrollableControl content)
@@ -50,20 +51,32 @@ internal sealed class WeatherScrollHost : Panel
 
     private void SyncRange()
     {
-        if (_syncing || _content.ClientSize.Height <= 0) return;
+        if (_syncing) return;
+        var page = _content.ClientSize.Height;
+        if (page <= 0) return;
+        var extent = _content.DisplayRectangle.Height;
+        var range = (Extent: extent, Page: page, Step: Math.Max(1, Font.Height * 3));
+        var maximum = Math.Max(0, extent - page);
+        var position = Math.Clamp(-_content.AutoScrollPosition.Y, 0, maximum);
+        var rangeChanged = _appliedRange != range;
+        if (!rangeChanged && position == _bar.Value) return;
+
         _syncing = true;
         try
         {
-            var extent = _content.DisplayRectangle.Height;
-            var page = _content.ClientSize.Height;
-            var maximum = Math.Max(0, extent - page);
-            _bar.Minimum = 0;
-            _bar.Maximum = Math.Max(0, extent - 1);
-            _bar.LargeChange = Math.Max(1, page);
-            _bar.SmallChange = Math.Max(1, Font.Height * 3);
-            _bar.Value = Math.Clamp(-_content.AutoScrollPosition.Y, 0, maximum);
-            _bar.Visible = maximum > 0;
-            _presentation.Refresh();
+            if (rangeChanged)
+            {
+                _bar.Maximum = Math.Max(0, extent - 1);
+                _bar.LargeChange = page;
+                _bar.SmallChange = range.Step;
+            }
+            _bar.Value = position;
+            if (rangeChanged)
+            {
+                _bar.Visible = maximum > 0;
+                _appliedRange = range;
+                _presentation.Refresh();
+            }
         }
         finally { _syncing = false; }
     }

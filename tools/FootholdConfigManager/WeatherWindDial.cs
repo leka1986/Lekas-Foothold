@@ -157,7 +157,10 @@ internal sealed class WeatherWindDial : Control
             using var fill = new SolidBrush(IsDragging ? MainForm.InputChrome.PressedSurface : MainForm.InputChrome.HoverSurface);
             e.Graphics.FillEllipse(fill, circle);
         }
-        using var ring = new Pen(Enabled ? (_hover || IsDragging || Focused ? AccentColor : LineColor) : SystemColors.GrayText, ringWidth);
+        var showHover = Enabled && _hover;
+        using var ring = new Pen(showHover ? MainForm.InteractionHoverColor :
+            Enabled ? (IsDragging || Focused ? AccentColor : LineColor) : SystemColors.GrayText,
+            showHover ? MainForm.InteractionHoverWidth : ringWidth);
         using var arrow = new Pen(Enabled ? AccentColor : SystemColors.GrayText, Math.Max(1.4f, scale * 1.7f))
         {
             StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round

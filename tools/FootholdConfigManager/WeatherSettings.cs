@@ -57,6 +57,9 @@ internal sealed class WeatherSettings
 
     public const double KnotsToMps = 1852d / 3600;
     public const double FeetToMeters = .3048;
+    public const int MaxFogTimeSeconds = 48 * 3600;
+    public const double MaxFogVisibilityMeters = 100000;
+    public const double MaxFogThicknessMeters = 5000;
     public const double InHgToMmHg = 25.4;
     public const double HPaToMmHg = .750061683;
 
@@ -64,72 +67,72 @@ internal sealed class WeatherSettings
     {
         if (GroundWind is null || Wind2000 is null || Wind8000 is null || FogFrames is null || PressureSystems is null
             || FogFrames.Any(frame => frame is null) || PressureSystems.Any(system => system is null))
-            throw new InvalidDataException("Weather settings contain an incomplete wind layer, fog schedule or pressure system.");
-        if (CloudMode is not ("preset" or "clear" or "custom")) throw new InvalidDataException("Choose a valid cloud mode.");
-        if (FogMode is not ("off" or "auto" or "manual")) throw new InvalidDataException("Choose a valid fog mode.");
+            throw new InvalidDataException(ManagerLocalization.Translate("Weather settings contain an incomplete wind layer, fog schedule or pressure system."));
+        if (CloudMode is not ("preset" or "clear" or "custom")) throw new InvalidDataException(ManagerLocalization.Translate("Choose a valid cloud mode."));
+        if (FogMode is not ("off" or "auto" or "manual")) throw new InvalidDataException(ManagerLocalization.Translate("Choose a valid fog mode."));
         if (!DynamicWeather)
         {
-            InRange(CloudBaseMeters, 0, 30000, "Cloud base");
+            InRange(CloudBaseMeters, 0, 30000, () => ManagerLocalization.Translate("Cloud base"));
             if (CloudMode == "preset")
             {
-                if (string.IsNullOrWhiteSpace(CloudPreset)) throw new InvalidDataException("Choose a cloud preset.");
-                InRange(CloudBaseMeters, CloudBaseMinimumMeters, CloudBaseMaximumMeters, "Cloud base for this preset");
+                if (string.IsNullOrWhiteSpace(CloudPreset)) throw new InvalidDataException(ManagerLocalization.Translate("Choose a cloud preset."));
+                InRange(CloudBaseMeters, CloudBaseMinimumMeters, CloudBaseMaximumMeters, () => ManagerLocalization.Translate("Cloud base for this preset"));
             }
             if (CloudMode == "custom")
             {
-                InRange(CloudThicknessMeters, 200, 2000, "Cloud thickness");
-                InRange(CloudDensity, 0, 10, "Cloud density");
-                InRange(Precipitation, 0, 4, "Precipitation");
+                InRange(CloudThicknessMeters, 200, 2000, () => ManagerLocalization.Translate("Cloud thickness"));
+                InRange(CloudDensity, 0, 10, () => ManagerLocalization.Translate("Cloud density"));
+                InRange(Precipitation, 0, 4, () => ManagerLocalization.Translate("Precipitation"));
             }
             foreach (var wind in new[] { GroundWind, Wind2000, Wind8000 })
             {
-                if (wind is null) throw new InvalidDataException("All three wind layers are required.");
-                InRange(wind.SpeedMps, 0, 100, "Wind speed");
-                InRange(wind.DirectionTo, 0, 359.999999, "Wind direction");
+                if (wind is null) throw new InvalidDataException(ManagerLocalization.Translate("All three wind layers are required."));
+                InRange(wind.SpeedMps, 0, 100, () => ManagerLocalization.Translate("Wind speed"));
+                InRange(wind.DirectionTo, 0, 359.999999, () => ManagerLocalization.Translate("Wind direction"));
             }
         }
-        InRange(TemperatureC, -80, 60, "Temperature");
-        InRange(PressureMmHg, 500, 850, "Pressure");
-        InRange(VisibilityMeters, 1, 100000, "Visibility");
-        InRange(TurbulenceMps, 0, 100, "Turbulence");
-        if (DustEnabled) InRange(DustVisibilityMeters, 300, 3000, "Dust visibility");
+        InRange(TemperatureC, -80, 60, () => ManagerLocalization.Translate("Temperature"));
+        InRange(PressureMmHg, 500, 850, () => ManagerLocalization.Translate("Pressure"));
+        InRange(VisibilityMeters, 1, 100000, () => ManagerLocalization.Translate("Visibility"));
+        InRange(TurbulenceMps, 0, 100, () => ManagerLocalization.Translate("Turbulence"));
+        if (DustEnabled) InRange(DustVisibilityMeters, 300, 3000, () => ManagerLocalization.Translate("Dust visibility"));
         if (FogMode == "manual")
         {
-            if (FogFrames.Count == 0) throw new InvalidDataException("Add at least one manual fog time.");
+            if (FogFrames.Count == 0) throw new InvalidDataException(ManagerLocalization.Translate("Add at least one manual fog time."));
             var previous = -1d;
             foreach (var frame in FogFrames)
             {
-                InRange(frame.TimeSeconds, 0, 172800, "Fog time");
-                if (frame.TimeSeconds <= previous) throw new InvalidDataException("Manual fog times must be in increasing order.");
+                InRange(frame.TimeSeconds, 0, MaxFogTimeSeconds, () => ManagerLocalization.Translate("Fog time"));
+                if (frame.TimeSeconds <= previous) throw new InvalidDataException(ManagerLocalization.Translate("Manual fog times must be in increasing order."));
                 previous = frame.TimeSeconds;
-                InRange(frame.VisibilityMeters, 0, 100000, "Fog visibility");
-                InRange(frame.ThicknessMeters, 0, 5000, "Fog thickness");
+                InRange(frame.VisibilityMeters, 0, MaxFogVisibilityMeters, () => ManagerLocalization.Translate("Fog visibility"));
+                InRange(frame.ThicknessMeters, 0, MaxFogThicknessMeters, () => ManagerLocalization.Translate("Fog thickness"));
             }
         }
-        if (string.IsNullOrWhiteSpace(HaloMode)) throw new InvalidDataException("Choose an ice halo mode.");
+        if (string.IsNullOrWhiteSpace(HaloMode)) throw new InvalidDataException(ManagerLocalization.Translate("Choose an ice halo mode."));
         if (HaloMode is not ("off" or "auto") && string.IsNullOrWhiteSpace(HaloCrystalPreset))
-            throw new InvalidDataException("Choose an ice crystal preset.");
+            throw new InvalidDataException(ManagerLocalization.Translate("Choose an ice crystal preset."));
         if (DynamicWeather)
         {
-            InRange(DynamicType, 0, 2, "Dynamic weather type");
-            if (DynamicType != 2 && PressureSystems.Count == 0) throw new InvalidDataException("Add a pressure system.");
+            InRange(DynamicType, 0, 2, () => ManagerLocalization.Translate("Dynamic weather type"));
+            if (DynamicType != 2 && PressureSystems.Count == 0) throw new InvalidDataException(ManagerLocalization.Translate("Add a pressure system."));
             foreach (var system in PressureSystems)
             {
-                InRange(system.CenterX, -100000000, 100000000, "Pressure center X");
-                InRange(system.CenterZ, -100000000, 100000000, "Pressure center Z");
-                InRange(system.PressureExcessPa, -100000, 100000, "Pressure excess");
-                InRange(system.PressureSpreadMeters, 1, 10000000, "Pressure spread");
-                InRange(system.Ellipticity, .01, 100, "Ellipticity");
-                InRange(system.RotationRadians, -100, 100, "Pressure system rotation");
+                InRange(system.CenterX, -100000000, 100000000, () => ManagerLocalization.Translate("Pressure center X"));
+                InRange(system.CenterZ, -100000000, 100000000, () => ManagerLocalization.Translate("Pressure center Z"));
+                InRange(system.PressureExcessPa, -100000, 100000, () => ManagerLocalization.Translate("Pressure excess"));
+                InRange(system.PressureSpreadMeters, 1, 10000000, () => ManagerLocalization.Translate("Pressure spread"));
+                InRange(system.Ellipticity, .01, 100, () => ManagerLocalization.Translate("Ellipticity"));
+                InRange(system.RotationRadians, -100, 100, () => ManagerLocalization.Translate("Pressure system rotation"));
             }
         }
-        if (ChangeDateTime && ChangeStartTime != false) InRange(StartTimeSeconds, 0, 86399, "Mission start time");
+        if (ChangeDateTime && ChangeStartTime != false) InRange(StartTimeSeconds, 0, 86399, () => ManagerLocalization.Translate("Mission start time"));
     }
 
-    private static void InRange(double value, double minimum, double maximum, string label)
+    private static void InRange(double value, double minimum, double maximum, Func<string> label)
     {
         if (!double.IsFinite(value) || value < minimum || value > maximum)
-            throw new InvalidDataException(label + " must be between " + minimum + " and " + maximum + ".");
+            throw new InvalidDataException(ManagerLocalization.Translate("{0} must be between {1} and {2}.", label(), minimum, maximum));
     }
 
     public void ApplyTo(LuaDataTable weather)

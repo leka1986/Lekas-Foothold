@@ -16,15 +16,18 @@ internal sealed partial class MainForm
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         body.RowStyles.Add(new RowStyle(SizeType.AutoSize)); body.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        body.Controls.Add(new Label { Text = "Are you sure you want to move the selected mission" + (sources.Count == 1 ? "" : "s") + " to the Recycle Bin?",
+        body.Controls.Add(new Label { Text = sources.Count == 1
+                ? ManagerLocalization.Translate("Are you sure you want to move the selected mission to the Recycle Bin?")
+                : ManagerLocalization.Translate("Are you sure you want to move the selected missions to the Recycle Bin?"),
             Dock = DockStyle.Top, AutoSize = true, MaximumSize = new Size(Zoomed(580), 0), Margin = new Padding(0, 0, 0, Zoomed(12)) }, 0, 0);
         body.Controls.Add(new TextBox { Name = "MissionDeletePaths", Multiline = true, ReadOnly = true, Dock = DockStyle.Fill,
             ScrollBars = ScrollBars.Vertical, WordWrap = true, Text = string.Join(Environment.NewLine, sources.Select(source => source.Path)) }, 0, 1);
-        body.Controls.Add(new Label { Text = "If the Recycle Bin is unavailable, the file will not be deleted.", Dock = DockStyle.Top,
+        body.Controls.Add(new Label { Text = ManagerLocalization.Translate("If the Recycle Bin is unavailable, the file will not be deleted."), Dock = DockStyle.Top,
             AutoSize = true, MaximumSize = new Size(Zoomed(580), 0), Margin = new Padding(0, Zoomed(12), 0, 0) }, 0, 2);
-        var dialog = CreateMissionDownloadDialog(sources.Count == 1 ? "Delete selected mission?" : "Delete selected missions?", "Yes", body, out var yes);
+        var dialog = CreateMissionDownloadDialog(sources.Count == 1 ? ManagerLocalization.Translate("Delete selected mission?")
+            : ManagerLocalization.Translate("Delete selected missions?"), ManagerLocalization.Translate("Yes"), body, out var yes);
         dialog.Name = "MissionDeleteReview"; dialog.Font = MissionPresentationFont(1f, FontStyle.Regular);
-        var no = ((Button)dialog.CancelButton!); no.Name = "MissionDeleteNo"; no.Text = "No"; no.DialogResult = DialogResult.No;
+        var no = ((Button)dialog.CancelButton!); no.Name = "MissionDeleteNo"; no.Text = ManagerLocalization.Translate("No"); no.DialogResult = DialogResult.No;
         yes.Name = "MissionDeleteYes"; yes.DialogResult = DialogResult.Yes;
         yes.ForeColor = SystemInformation.HighContrast ? SystemColors.ControlText : _darkMode ? Color.FromArgb(243,160,167) : Color.FromArgb(165,45,53);
         dialog.AcceptButton = no; dialog.ActiveControl = no;
@@ -62,20 +65,21 @@ internal sealed partial class MainForm
                     ForgetMissionWarehouseCatalog(folder);
                 RefreshMissionCompletionState(); RefreshMissionFilesCompletionRows();
             }
-            _missionFilesResult!.Text = recycled.Count + " mission" + (recycled.Count == 1 ? "" : "s") + " moved to the Recycle Bin. "
-                + results.Count(item => item.Error is not null) + " not deleted."
-                + (results.Count < sources.Length ? " Remaining files were cancelled." : "");
+            var failed = results.Count(item => item.Error is not null);
+            _missionFilesResult!.Text = (recycled.Count == 1 ? ManagerLocalization.Translate("1 mission moved to the Recycle Bin. {0} not deleted.", failed)
+                : ManagerLocalization.Translate("{0} missions moved to the Recycle Bin. {1} not deleted.", recycled.Count, failed))
+                + (results.Count < sources.Length ? " " + ManagerLocalization.Translate("Remaining files were cancelled.") : "");
             _missionFilesDetails!.Text = string.Join(Environment.NewLine, results.Select(item => item.Error is null
-                ? "Recycled: " + item.Path : "Not deleted: " + item.Path + " — " + item.Error));
+                ? ManagerLocalization.Translate("Recycled: {0}", item.Path) : ManagerLocalization.Translate("Not deleted: {0} — {1}", item.Path, item.Error)));
             _missionFilesDetailsToggle!.Visible = results.Count > 0;
-            _missionFilesDetails.Visible = false; _missionFilesDetailsToggle.Text = "Show details";
+            _missionFilesDetails.Visible = false; _missionFilesDetailsToggle.Text = ManagerLocalization.Translate("Show details");
             _missionFilesResultGlyph!.Visible = recycled.Count == sources.Length;
             _missionFilesOpenFolder!.Visible = false;
             SetStatus(_missionFilesResult.Text);
         }
         catch (Exception error)
         {
-            if (!_updatesDisposed) _missionFilesResult!.Text = "Could not recycle selected missions: " + error.Message;
+            if (!_updatesDisposed) _missionFilesResult!.Text = ManagerLocalization.Translate("Could not recycle selected missions: {0}", error.Message);
         }
         finally
         {

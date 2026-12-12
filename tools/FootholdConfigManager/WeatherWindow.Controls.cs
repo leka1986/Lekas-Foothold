@@ -10,7 +10,7 @@ internal sealed partial class WeatherWindow : Form
     private Control _cloudWeatherSection = null!;
     private Control _atmosphereSection = null!;
     private readonly Panel _drop = new() { Name = "WeatherDrop", Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(10, 6, 10, 6), Margin = new Padding(0, 6, 0, 0) };
-    private readonly Label _installStatus = new() { AutoSize = true, Text = "DCS installation · detecting presets…" };
+    private readonly Label _installStatus = new() { AutoSize = true };
     private readonly Label _summary = new() { Name = "WeatherSummary", Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
     private readonly Label _status = new() { Name = "WeatherStatus", Visible = false, Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
     private Button _browse = null!;
@@ -37,6 +37,20 @@ internal sealed partial class WeatherWindow : Form
         return button;
     }
 
+    private Button LocalizedButton(Func<string> text, Action action, string? name = null)
+    {
+        var button = Button(text(), action, name);
+        BindLanguage(() =>
+        {
+            button.Text = text();
+            if (ReferenceEquals(button, _close) && _backToConfig is not null)
+                MainForm.SizeNavigationButton(button, Font, _uiScale);
+            else
+                button.Width = Math.Max(S(80), TextRenderer.MeasureText(button.Text, Font).Width + S(36));
+        }, applyImmediately: false);
+        return button;
+    }
+
     private NumericUpDown Number(string name, decimal min, decimal max, decimal value, int decimals = 0, bool notify = true)
     {
         var number = new WeatherNumberBox
@@ -49,20 +63,21 @@ internal sealed partial class WeatherWindow : Form
         return number;
     }
 
-    private ComboBox Choice(string name, params string[] choices) => Choice(name, true, choices);
+    private ComboBox Choice(string name, params Func<string>[] choices) => Choice(name, true, choices);
 
-    private ComboBox Choice(string name, bool notify, params string[] choices)
+    private ComboBox Choice(string name, bool notify, params Func<string>[] choices)
     {
         var combo = new WeatherChoiceBox { Name = name, DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Top };
-        combo.Items.AddRange(choices);
+        foreach (var choice in choices) combo.Items.Add(new LocalizedWeatherChoice(choice));
+        BindLanguage(combo.RefreshLocalizedItems);
         if (choices.Length > 0) combo.SelectedIndex = 0;
         if (notify) combo.SelectedIndexChanged += (_, _) => OptionsChanged();
         return combo;
     }
 
-    private TableLayoutPanel Fields(params (string Label, Control Input)[] fields) => Fields(2, fields);
+    private TableLayoutPanel Fields(params (Func<string> Label, Control Input)[] fields) => Fields(2, fields);
 
-    private TableLayoutPanel Fields(int columns, params (string Label, Control Input)[] fields)
+    private TableLayoutPanel Fields(int columns, params (Func<string> Label, Control Input)[] fields)
     {
         var table = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = columns, Padding = new Padding(2, 6, 2, 6) };
         for (var column = 0; column < columns; column++) table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / columns));
@@ -70,7 +85,7 @@ internal sealed partial class WeatherWindow : Form
         {
             var group = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1, Margin = new Padding(0, S(8), S(20), S(14)) };
             group.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            group.Controls.Add(new Label { Text = fields[i].Label, AutoSize = true, Margin = new Padding(0, 0, 0, S(6)) }, 0, 0);
+            group.Controls.Add(BindText(new Label { AutoSize = true, Margin = new Padding(0, 0, 0, S(6)) }, fields[i].Label), 0, 0);
             group.Controls.Add(fields[i].Input, 0, 1);
             table.Controls.Add(group, i % columns, i / columns);
         }
@@ -91,7 +106,7 @@ internal sealed partial class WeatherWindow : Form
         return row;
     }
 
-    private Control Heading(string text) => new Label { Text = text, UseMnemonic = false, AutoSize = true, Margin = new Padding(0, S(20), 0, S(8)), Font = _boldFont };
+    private Control Heading(Func<string> text) => BindText(new Label { UseMnemonic = false, AutoSize = true, Margin = new Padding(0, S(20), 0, S(8)), Font = _boldFont }, text);
 
     private void BuildShell()
     {
@@ -109,7 +124,7 @@ internal sealed partial class WeatherWindow : Form
         viewport.Layout += (_, _) => _root.Height = Math.Max(S(650), viewport.ClientSize.Height);
         Controls.Add(new WeatherScrollHost(viewport) { Dock = DockStyle.Fill });
         _workspaceTabs.ItemSize = new Size(S(142), S(38));
-        var weatherPage = new TabPage("Weather") { Padding = new Padding(0, S(12), 0, 0) };
+        var weatherPage = BindText(new TabPage { Padding = new Padding(0, S(12), 0, 0) }, () => ManagerLocalization.Translate("Weather"));
         var weatherBody = _weatherBody = new TableLayoutPanel { Name = "WeatherBody", Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2, Margin = Padding.Empty };
         weatherBody.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         weatherBody.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(390)));
@@ -122,7 +137,7 @@ internal sealed partial class WeatherWindow : Form
         _workspaceTabs.TabPages.Add(BuildMizImportTab());
         var workspace = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty };
         workspace.Controls.Add(_workspaceTabs);
-        _close = Button("Close", LeaveWeather, "WeatherClose");
+        _close = LocalizedButton(() => _backToConfig is null ? ManagerLocalization.Translate("Close") : ManagerLocalization.Translate("Back to Config"), LeaveWeather, "WeatherClose");
         workspace.Controls.Add(_close);
         workspace.Layout += (_, _) =>
         {
@@ -136,9 +151,10 @@ internal sealed partial class WeatherWindow : Form
         install.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         install.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         install.RowStyles.Add(new RowStyle(SizeType.Absolute, S(40)));
-        install.RowStyles.Add(new RowStyle(SizeType.Absolute, S(22)));
+        install.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         install.RowStyles.Add(new RowStyle(SizeType.Absolute, S(40)));
         install.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        _installStatus.Font = _captionFont;
         _installStatus.Margin = new Padding(0, S(2), 0, S(8));
         install.SizeChanged += (_, _) =>
         {
@@ -147,10 +163,10 @@ internal sealed partial class WeatherWindow : Form
         };
         install.Controls.Add(_installStatus, 0, 0);
         install.SetColumnSpan(_installStatus, 2);
-        _installation.AccessibleName = "DCS installation";
+        BindAccessibleName(_installation, () => ManagerLocalization.Translate("DCS installation"));
         _installation.DropDownWidth = S(520);
         install.Controls.Add(_installation, 0, 1);
-        var installActions = Row(Button("Choose…", ChooseInstallation), Button("Refresh", RefreshInstallation));
+        var installActions = Row(LocalizedButton(() => ManagerLocalization.Translate("Choose…"), ChooseInstallation), LocalizedButton(() => ManagerLocalization.Translate("Refresh"), RefreshInstallation));
         installActions.WrapContents = false;
         install.Controls.Add(installActions, 1, 1);
         _installation.SelectedIndexChanged += async (_, _) =>
@@ -159,13 +175,13 @@ internal sealed partial class WeatherWindow : Form
         };
         weatherBody.Controls.Add(install, 0, 0);
 
-        var profileLabel = new Label { Text = "Weather profile", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
+        var profileLabel = BindText(new Label { AutoSize = true, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft }, () => ManagerLocalization.Translate("Weather profile"));
         install.Controls.Add(profileLabel, 0, 2); install.SetColumnSpan(profileLabel, 2);
-        _profiles.AccessibleName = "Weather profile";
+        BindAccessibleName(_profiles, () => ManagerLocalization.Translate("Weather profile"));
         _profiles.DropDownWidth = S(400);
         install.Controls.Add(_profiles, 0, 3);
-        var saveProfile = Button("Save profile…", SaveProfile, "WeatherSaveProfile");
-        _deleteProfile = Button("Delete profile", DeleteProfile, "WeatherDeleteProfile");
+        var saveProfile = LocalizedButton(() => ManagerLocalization.Translate("Save profile…"), SaveProfile, "WeatherSaveProfile");
+        _deleteProfile = LocalizedButton(() => ManagerLocalization.Translate("Delete profile"), DeleteProfile, "WeatherDeleteProfile");
         saveProfile.Anchor = _deleteProfile.Anchor = AnchorStyles.Left;
         var profileActions = Row(saveProfile, _deleteProfile);
         profileActions.Name = "WeatherProfileActions";
@@ -184,18 +200,21 @@ internal sealed partial class WeatherWindow : Form
 
         _cloudSide = new TableLayoutPanel { Name = "WeatherRightSettings", Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1, Margin = Padding.Empty };
         _cloudSide.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        var timeHeading = Heading("Date & time"); timeHeading.Margin = new Padding(0, 0, 0, S(8));
+        var timeHeading = Heading(() => ManagerLocalization.Translate("Date & time")); timeHeading.Margin = new Padding(0, 0, 0, S(8));
         _cloudSide.Controls.Add(timeHeading, 0, 0);
         var time = BuildTime();
         _cloudSide.Controls.Add(time, 0, 1);
         _cloudWeatherSection.Margin = new Padding(0, S(18), 0, 0);
         _cloudSide.Controls.Add(_cloudWeatherSection, 0, 2);
-        _cloudSide.Controls.Add(Heading("Atmosphere"), 0, 3);
+        _cloudSide.Controls.Add(Heading(() => ManagerLocalization.Translate("Atmosphere")), 0, 3);
         _atmosphereSection = BuildAtmosphere();
         _cloudSide.Controls.Add(_atmosphereSection, 0, 4);
         var sideViewport = new Panel { Name = "WeatherDetailsScroll", AutoScroll = true };
+        _fogViewportContent = sideViewport;
         sideViewport.Controls.Add(_cloudSide);
         var sideHost = new WeatherScrollHost(sideViewport) { Name = "WeatherDetailsHost", Dock = DockStyle.Fill, Margin = new Padding(S(14), S(8), 0, 0) };
+        _fogViewport = sideHost;
+        sideHost.ClientSizeChanged += (_, _) => FitFogViewport();
         weatherBody.Controls.Add(sideHost, 1, 0);
         weatherBody.SetRowSpan(sideHost, 2);
 
@@ -204,11 +223,11 @@ internal sealed partial class WeatherWindow : Form
         dropLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         dropLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         dropLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        var dropTitle = new Label { Text = "Drop a .miz or .miz.orig", AutoSize = true, Font = _boldFont, Margin = Padding.Empty };
-        var dropHelp = new Label { Text = "Choose settings, then Browse or drop", AutoSize = true, Margin = Padding.Empty };
+        var dropTitle = BindText(new Label { AutoSize = true, Font = _boldFont, Margin = Padding.Empty }, () => ManagerLocalization.Translate("Drop a .miz or .miz.orig"));
+        var dropHelp = BindText(new Label { AutoSize = true, Margin = Padding.Empty }, () => ManagerLocalization.Translate("Choose settings, then Browse or drop"));
         dropLayout.Controls.Add(dropTitle, 0, 0);
         dropLayout.Controls.Add(dropHelp, 0, 1);
-        _browse = Button("Browse…", BrowseMiz, "WeatherBrowse");
+        _browse = LocalizedButton(() => ManagerLocalization.Translate("Browse…"), BrowseMiz, "WeatherBrowse");
         _browse.Anchor = AnchorStyles.Right;
         dropLayout.Controls.Add(_browse, 3, 0);
         dropLayout.SetRowSpan(_browse, 2);
@@ -217,14 +236,14 @@ internal sealed partial class WeatherWindow : Form
         _applyMissionOptions.Checked = _preferences.ApplyMissionOptions;
         _applyWeather.CheckedChanged += (_, _) => { RefreshApplyAvailability(); RefreshSummary(); };
         _applyMissionOptions.CheckedChanged += (_, _) => { RefreshApplyAvailability(); RefreshSummary(); };
-        _openOutput = Button("Open output folder", OpenOutputFolder);
+        _openOutput = LocalizedButton(() => ManagerLocalization.Translate("Open output folder"), OpenOutputFolder);
         _openOutput.Visible = false;
         _openOutput.Anchor = AnchorStyles.Right;
         var apply = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 5, RowCount = 1, Anchor = AnchorStyles.Right, Margin = Padding.Empty };
         apply.Controls.Add(_openOutput, 0, 0);
-        apply.Controls.Add(new Label { Text = "Apply:", AutoSize = true, Anchor = AnchorStyles.Left,
-            TextAlign = ContentAlignment.MiddleLeft }, 1, 0);
+        apply.Controls.Add(BindText(new Label { AutoSize = true, Anchor = AnchorStyles.Left,
+            TextAlign = ContentAlignment.MiddleLeft }, () => ManagerLocalization.Translate("Apply:")), 1, 0);
         _applyWeather.Anchor = _changeTime.Anchor = _applyMissionOptions.Anchor = AnchorStyles.Left;
         apply.Controls.Add(_applyWeather, 2, 0);
         apply.Controls.Add(_changeTime, 3, 0);

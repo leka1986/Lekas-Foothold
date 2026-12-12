@@ -9,6 +9,11 @@ internal sealed class GitHubUpdateChecker
 {
     private const string ReleasesUrl = "https://api.github.com/repos/leka1986/Lekas-Foothold/releases/latest";
     private const string ManagerUrl = "https://api.github.com/repos/leka1986/Lekas-Foothold/contents/tools/FootholdConfigManager?ref=main";
+    private const string ManualFolder = "Foothold manual";
+    private static readonly string ManualUrl = "https://api.github.com/repos/leka1986/Lekas-Foothold/contents/"
+        + Uri.EscapeDataString(ManualFolder) + "?ref=main";
+    private static readonly Regex ManualName = new(@"\AFoothold[ -]Manual[ -]v([0-9]+(?:\.[0-9]+){1,3})\.pdf\z",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly TimeSpan CacheLifetime = TimeSpan.FromHours(24);
     private static readonly HttpClient ProcessClient = new(new SocketsHttpHandler { AllowAutoRedirect = false }) { Timeout = Timeout.InfiniteTimeSpan };
     private static readonly Regex ManagerName = new(@"^Foothold Config Manager ([0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?)\.exe$", RegexOptions.CultureInvariant);
@@ -27,6 +32,8 @@ internal sealed class GitHubUpdateChecker
     private bool _interactiveLaunchRegistered;
     private bool _allowUnknownMissionNotice;
     private string? _checkedWeaponCatalogIdentity;
+    private ReleaseWeaponCatalog? _cachedWeaponCatalog;
+    internal ReleaseWeaponCatalog? CachedWeaponCatalog => Volatile.Read(ref _cachedWeaponCatalog);
 
     public GitHubUpdateChecker(Version? localVersion, HttpClient? client = null, TimeProvider? timeProvider = null,
         UpdateNotificationStore? store = null, UpdateNotificationState? initialState = null)
@@ -44,7 +51,7 @@ internal sealed class GitHubUpdateChecker
             }
             catch (Exception exception) when (IsStorageError(exception))
             {
-                _persistenceError = "Could not read update history: " + exception.Message;
+                _persistenceError = ManagerLocalization.Translate("Could not read update history: {0}", exception.Message);
             }
         });
     }
@@ -141,6 +148,7 @@ internal sealed class GitHubUpdateChecker
         if (!force && !snapshot.AutomaticChecksEnabled) return snapshot;
         var release = snapshot.Foothold;
         var manager = snapshot.Manager;
+        var manual = snapshot.Manual;
         var files = snapshot.FilesEnvelope;
         var filesIdentity = snapshot.State.FilesEnvelopeAssetIdentity;
         var retryAfterUtc = release.RetryAfterUtc.GetValueOrDefault() > manager.RetryAfterUtc.GetValueOrDefault()
@@ -149,10 +157,13 @@ internal sealed class GitHubUpdateChecker
         if (retryAfterUtc > _timeProvider.GetUtcNow()) return snapshot;
         var changed = false;
         var managerChecked = false;
+        var manualCheck = NeedsCheck(manual, force)
+            ? ReadFeedAsync(ManualUrl, manual, ParseManual, cancellationToken) : null;
         if (NeedsCheck(release, force))
         {
-            // Legacy caches did not discover the JSON asset: fetch that metadata once, then resume conditional checks.
-            var requestCache = release.Data is { } old && (!old.AssetMetadataLoaded || !old.FilesEnvelopeMetadataLoaded || !old.WeaponCatalogMetadataLoaded) ? release with { ETag = null } : release;
+            // Fetch missing release asset metadata once for legacy caches, then resume conditional checks.
+            var requestCache = release.Data is { } old && (!old.AssetMetadataLoaded || !old.FilesEnvelopeMetadataLoaded || !old.WeaponCatalogMetadataLoaded)
+                ? release with { ETag = null } : release;
             release = await ReadFeedAsync(ReleasesUrl, requestCache, ParseRelease, cancellationToken).ConfigureAwait(false);
             changed = true;
         }
@@ -185,6 +196,12 @@ internal sealed class GitHubUpdateChecker
         if (release.Status == UpdateFeedStatus.Fresh && release.Data is { } catalogRelease)
             await CacheWeaponCatalogAsync(catalogRelease, cancellationToken).ConfigureAwait(false);
 
+        if (manualCheck is not null)
+        {
+            manual = await manualCheck.ConfigureAwait(false);
+            changed = true;
+        }
+
         await _stateGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -192,7 +209,7 @@ internal sealed class GitHubUpdateChecker
             if (changed)
             {
                 // Keep preference/acknowledgement changes made while the requests were in flight.
-                _state = _state with { Manager = manager, Foothold = release, FilesEnvelope = files, FilesEnvelopeAssetIdentity = filesIdentity };
+                _state = _state with { Manager = manager, Manual = manual, Foothold = release, FilesEnvelope = files, FilesEnvelopeAssetIdentity = filesIdentity };
                 SaveState();
             }
             return CurrentResult() with { ManagerCheckedThisOperation = managerChecked };
@@ -208,11 +225,15 @@ internal sealed class GitHubUpdateChecker
         var path = Path.Combine(Path.GetDirectoryName(_store.Path)!, ReleaseWeaponCatalog.CacheName);
         try
         {
-            if (new FileInfo(path) is { Exists: true } info && info.Length == asset.Size &&
-                FilePatchEnvelope.Digest(await File.ReadAllBytesAsync(path, token).ConfigureAwait(false)) == digest)
+            if (new FileInfo(path) is { Exists: true } info && info.Length == asset.Size)
             {
-                _checkedWeaponCatalogIdentity = identity;
-                return;
+                var bytes = await File.ReadAllBytesAsync(path, token).ConfigureAwait(false);
+                if (FilePatchEnvelope.Digest(bytes) == digest)
+                {
+                    Volatile.Write(ref _cachedWeaponCatalog, ReleaseWeaponCatalog.Parse(bytes, release.Tag));
+                    _checkedWeaponCatalogIdentity = identity;
+                    return;
+                }
             }
 
             string? verifiedJson = null;
@@ -226,6 +247,7 @@ internal sealed class GitHubUpdateChecker
             if (result.Data is null || verifiedJson is null) return;
             token.ThrowIfCancellationRequested();
             AtomicFile.WriteUtf8Text(path, verifiedJson);
+            Volatile.Write(ref _cachedWeaponCatalog, result.Data);
             _checkedWeaponCatalogIdentity = identity;
         }
         catch (Exception exception) when (IsStorageError(exception))
@@ -245,7 +267,8 @@ internal sealed class GitHubUpdateChecker
     {
         State = snapshot.State with
         {
-            Manager = AgeFeed(snapshot.Manager), Foothold = AgeFeed(snapshot.Foothold), FilesEnvelope = AgeFeed(snapshot.FilesEnvelope)
+            Manager = AgeFeed(snapshot.Manager), Manual = AgeFeed(snapshot.Manual),
+            Foothold = AgeFeed(snapshot.Foothold), FilesEnvelope = AgeFeed(snapshot.FilesEnvelope)
         }
     };
 
@@ -266,7 +289,7 @@ internal sealed class GitHubUpdateChecker
         try { _store.Save(_state); _persistenceError = null; }
         catch (Exception exception) when (IsStorageError(exception))
         {
-            _persistenceError = "Could not save update history: " + exception.Message;
+            _persistenceError = ManagerLocalization.Translate("Could not save update history: {0}", exception.Message);
         }
     }
 
@@ -289,7 +312,7 @@ internal sealed class GitHubUpdateChecker
             var now = _timeProvider.GetUtcNow();
             if (response.StatusCode == HttpStatusCode.NotModified)
             {
-                if (cached.CheckedAtUtc is null) throw new InvalidDataException("GitHub returned 304 without a cached result.");
+                if (cached.CheckedAtUtc is null) throw new InvalidDataException(ManagerLocalization.Translate("GitHub returned 304 without a cached result."));
                 return cached with { Status = UpdateFeedStatus.Fresh, CheckedAtUtc = now, RetryAfterUtc = null, Error = null,
                     ETag = response.Headers.ETag?.ToString() ?? cached.ETag };
             }
@@ -297,34 +320,34 @@ internal sealed class GitHubUpdateChecker
             {
                 var retryAt = GetRetryAfter(response, now);
                 return cached with { Status = retryAt is null ? UpdateFeedStatus.Stale : UpdateFeedStatus.Backoff,
-                    RetryAfterUtc = retryAt, Error = $"GitHub returned {(int)response.StatusCode}." };
+                    RetryAfterUtc = retryAt, Error = ManagerLocalization.Translate("GitHub returned {0}.", (int)response.StatusCode) };
             }
             if (response.Content.Headers.ContentLength is { } advertisedLength && advertisedLength > maximumBytes)
-                throw new InvalidDataException("GitHub metadata is too large.");
+                throw new InvalidDataException(ManagerLocalization.Translate("GitHub metadata is too large."));
             using var stream = await response.Content.ReadAsStreamAsync(linked.Token).ConfigureAwait(false);
             using var body = new MemoryStream();
             var buffer = new byte[8192];
             int read;
             while ((read = await stream.ReadAsync(buffer.AsMemory(0, Math.Min(buffer.Length, maximumBytes - (int)body.Length + 1)), linked.Token).ConfigureAwait(false)) > 0)
             {
-                if (body.Length + read > maximumBytes) throw new InvalidDataException("GitHub metadata is too large.");
+                if (body.Length + read > maximumBytes) throw new InvalidDataException(ManagerLocalization.Translate("GitHub metadata is too large."));
                 body.Write(buffer, 0, read);
             }
             var bytes = body.GetBuffer().AsMemory(0, (int)body.Length);
             if (expectedLength is { } exactLength && body.Length != exactLength
                 || expectedSha256 is not null && FilePatchEnvelope.Digest(bytes.Span) != expectedSha256)
-                throw new InvalidDataException("GitHub envelope length/digest differs.");
+                throw new InvalidDataException(ManagerLocalization.Translate("GitHub envelope length/digest differs."));
             if (parseBytes is not null) return new(parseBytes(bytes), UpdateFeedStatus.Fresh, response.Headers.ETag?.ToString(), now);
             using var document = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 32 });
             return new(parse(document.RootElement), UpdateFeedStatus.Fresh, response.Headers.ETag?.ToString(), now);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return cached with { Status = UpdateFeedStatus.Stale, RetryAfterUtc = null, Error = "The GitHub request timed out." };
+            return cached with { Status = UpdateFeedStatus.Stale, RetryAfterUtc = null, Error = ManagerLocalization.Translate("The GitHub request timed out.") };
         }
         catch (Exception exception) when (exception is HttpRequestException or JsonException or InvalidDataException or IOException)
         {
-            return cached with { Status = UpdateFeedStatus.Stale, RetryAfterUtc = null, Error = "Could not check GitHub: " + exception.Message };
+            return cached with { Status = UpdateFeedStatus.Stale, RetryAfterUtc = null, Error = ManagerLocalization.Translate("Could not check GitHub: {0}", exception.Message) };
         }
     }
 
@@ -339,7 +362,7 @@ internal sealed class GitHubUpdateChecker
             try
             {
                 if (releaseAsset && response.RequestMessage?.RequestUri != uri)
-                    throw new InvalidDataException("The envelope transport followed an unreviewed redirect.");
+                    throw new InvalidDataException(ManagerLocalization.Translate("The envelope transport followed an unreviewed redirect."));
                 if (!releaseAsset || response.StatusCode is not (HttpStatusCode.MovedPermanently or HttpStatusCode.Found or HttpStatusCode.SeeOther
                     or HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect)) return response;
                 uri = MissionDownloadService.ReviewReleaseAssetRedirect(original.RequestUri!, uri, response.Headers.Location, redirects);
@@ -367,13 +390,13 @@ internal sealed class GitHubUpdateChecker
     {
         if (element.ValueKind != JsonValueKind.Object || !element.TryGetProperty("id", out var id) || id.ValueKind != JsonValueKind.Number || !id.TryGetInt64(out var releaseId)
             || releaseId <= 0 || IsTrue(element, "draft") || IsTrue(element, "prerelease"))
-            throw new InvalidDataException("GitHub did not return a published stable release.");
+            throw new InvalidDataException(ManagerLocalization.Translate("GitHub did not return a published stable release."));
         var tag = ReadString(element, "tag_name");
         var release = new FootholdReleaseInfo(releaseId, tag, ReadString(element, "name", required: false) is { Length: > 0 } title ? title : tag,
             ReadString(element, "html_url"));
-        if (!IsValidRelease(release)) throw new InvalidDataException("GitHub returned an invalid release link or identity.");
+        if (!IsValidRelease(release)) throw new InvalidDataException(ManagerLocalization.Translate("GitHub returned an invalid release link or identity."));
         if (!element.TryGetProperty("assets", out var entries) || entries.ValueKind != JsonValueKind.Array || entries.GetArrayLength() > 512)
-            throw new InvalidDataException("GitHub returned an invalid release asset list.");
+            throw new InvalidDataException(ManagerLocalization.Translate("GitHub returned an invalid release asset list."));
         var assets = new List<MissionReleaseAsset>();
         MissionReleaseAsset? envelopeAsset = null;
         string? envelopeError = null;
@@ -383,7 +406,7 @@ internal sealed class GitHubUpdateChecker
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var entry in entries.EnumerateArray())
         {
-            if (entry.ValueKind != JsonValueKind.Object) throw new InvalidDataException("GitHub returned an invalid release asset.");
+            if (entry.ValueKind != JsonValueKind.Object) throw new InvalidDataException(ManagerLocalization.Translate("GitHub returned an invalid release asset."));
             var name = ReadString(entry, "name", false);
             var isEnvelope = name.Equals("foothold-files.json", StringComparison.Ordinal);
             var isWeaponCatalog = name.Equals(ReleaseWeaponCatalog.AssetName, StringComparison.Ordinal);
@@ -395,26 +418,26 @@ internal sealed class GitHubUpdateChecker
                 if (!entry.TryGetProperty("id", out var assetId) || assetId.ValueKind != JsonValueKind.Number || !assetId.TryGetInt64(out var numericId)
                     || !entry.TryGetProperty("size", out var size) || size.ValueKind != JsonValueKind.Number || !size.TryGetInt64(out var bytes)
                     || !Uri.TryCreate(ReadString(entry, "browser_download_url"), UriKind.Absolute, out var url))
-                    throw new InvalidDataException("GitHub returned invalid ZIP asset metadata.");
+                    throw new InvalidDataException(ManagerLocalization.Translate("GitHub returned invalid ZIP asset metadata."));
                 string? digest = null;
                 if (entry.TryGetProperty("digest", out var digestValue) && digestValue.ValueKind != JsonValueKind.Null)
                 {
                     if (digestValue.ValueKind != JsonValueKind.String || digestValue.GetString() is not { } advertised
                         || !advertised.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
-                        throw new InvalidDataException("GitHub returned an invalid ZIP digest.");
+                        throw new InvalidDataException(ManagerLocalization.Translate("GitHub returned an invalid ZIP digest."));
                     digest = advertised[7..].ToLowerInvariant();
                 }
                 var asset = new MissionReleaseAsset(numericId, name, bytes, url, digest);
                 if (isWeaponCatalog)
                 {
                     if (weaponCatalogInvalid || weaponCatalogAsset is not null || !IsValidWeaponCatalogAsset(asset, tag))
-                        throw new InvalidDataException("GitHub returned an invalid or duplicate weapon catalog.");
+                        throw new InvalidDataException(ManagerLocalization.Translate("GitHub returned an invalid or duplicate weapon catalog."));
                     weaponCatalogAsset = asset;
                     continue;
                 }
 
                 if (!(isEnvelope ? IsValidEnvelopeAsset(asset, tag) : IsValidReleaseAsset(asset, tag)) || !ids.Add(asset.Id) || !names.Add(asset.Name))
-                    throw new InvalidDataException("GitHub returned an invalid or duplicate ZIP asset.");
+                    throw new InvalidDataException(ManagerLocalization.Translate("GitHub returned an invalid or duplicate ZIP asset."));
                 if (isEnvelope) { if (envelopeError is null) envelopeAsset = asset; } else assets.Add(asset);
             }
             catch (InvalidDataException) when (isWeaponCatalog)
@@ -425,7 +448,7 @@ internal sealed class GitHubUpdateChecker
             catch (InvalidDataException error) when (isEnvelope)
             {
                 envelopeAsset = null;
-                envelopeError = "Files-only metadata: " + error.Message;
+                envelopeError = ManagerLocalization.Translate("Files-only metadata: {0}", error.Message);
             }
         }
         if (weaponCatalogAsset is not null && ids.Contains(weaponCatalogAsset.Id)) weaponCatalogAsset = null;
@@ -439,7 +462,7 @@ internal sealed class GitHubUpdateChecker
 
     internal static ManagerUpdateInfo? ParseManager(JsonElement element)
     {
-        if (element.ValueKind != JsonValueKind.Array) throw new InvalidDataException("GitHub did not return the Manager folder listing.");
+        if (element.ValueKind != JsonValueKind.Array) throw new InvalidDataException(ManagerLocalization.Translate("GitHub did not return the Manager folder listing."));
         ManagerUpdateInfo? highest = null;
         foreach (var entry in element.EnumerateArray())
         {
@@ -448,13 +471,32 @@ internal sealed class GitHubUpdateChecker
             var match = ManagerName.Match(name);
             if (!match.Success || !ManagerBuildInfo.TryParseReleaseVersion(match.Groups[1].Value, out var version)) continue;
             if (!entry.TryGetProperty("size", out var size) || size.ValueKind != JsonValueKind.Number || !size.TryGetInt64(out var bytes))
-                throw new InvalidDataException("GitHub returned an invalid Manager file size.");
+                throw new InvalidDataException(ManagerLocalization.Translate("GitHub returned an invalid Manager file size."));
             var candidate = new ManagerUpdateInfo(name, version, ReadString(entry, "url", false), ReadString(entry, "download_url", false),
                 ReadString(entry, "html_url", false), ReadString(entry, "sha", false), bytes);
-            if (!IsValidManager(candidate)) throw new InvalidDataException("GitHub returned invalid Manager file metadata.");
+            if (!IsValidManager(candidate)) throw new InvalidDataException(ManagerLocalization.Translate("GitHub returned invalid Manager file metadata."));
             if (highest is null || candidate.Version > highest.Version) highest = candidate;
         }
         return highest;
+    }
+
+    internal static ManualDownloadInfo? ParseManual(JsonElement element)
+    {
+        if (element.ValueKind != JsonValueKind.Array)
+            throw new InvalidDataException("GitHub did not return the Foothold manual folder listing.");
+        ManualDownloadInfo? latest = null;
+        foreach (var entry in element.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object || ReadString(entry, "type", false) != "file") continue;
+            var name = ReadString(entry, "name", false);
+            if (ManualVersion(name) is not { } version || latest is not null && version <= latest.Version
+                || ReadString(entry, "path", false) != ManualFolder + "/" + name
+                || !entry.TryGetProperty("size", out var size) || size.ValueKind != JsonValueKind.Number || !size.TryGetInt64(out var bytes)
+                || !Uri.TryCreate(ReadString(entry, "download_url", false), UriKind.Absolute, out var uri)) continue;
+            var candidate = new ManualDownloadInfo(name, version, uri, ReadString(entry, "sha", false), bytes);
+            if (IsValidManual(candidate)) latest = candidate;
+        }
+        return latest;
     }
 
     private static bool IsTrue(JsonElement element, string name) => element.TryGetProperty(name, out var property) && property.ValueKind == JsonValueKind.True;
@@ -462,7 +504,7 @@ internal sealed class GitHubUpdateChecker
     {
         if (element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String) return value.GetString() ?? "";
         if (!required) return "";
-        throw new InvalidDataException("GitHub metadata is missing " + name + ".");
+        throw new InvalidDataException(ManagerLocalization.Translate("GitHub metadata is missing {0}.", name));
     }
 
     private static bool IsValidRelease(FootholdReleaseInfo release) => release.Id > 0 && release.Tag is { Length: > 0 and <= 256 }
@@ -485,6 +527,17 @@ internal sealed class GitHubUpdateChecker
 
     internal static bool IsReservedFilesAsset(string name) => name.Equals("foothold-files.json", StringComparison.OrdinalIgnoreCase)
         || name.StartsWith("Foothold-files-", StringComparison.OrdinalIgnoreCase);
+
+    private static Version? ManualVersion(string? name)
+        => name is { Length: > 0 and <= 255 } && ManualName.Match(name) is { Success: true } match
+            && Version.TryParse(match.Groups[1].Value, out var version) ? version : null;
+
+    private static bool IsValidManual(ManualDownloadInfo manual)
+        => manual.Size is > 0 and <= MissionReleaseAsset.MaximumSize
+        && ManualVersion(manual.Name) is { } version && manual.Version == version
+        && manual.GitBlobSha is { Length: 40 } && BlobSha.IsMatch(manual.GitBlobSha)
+        && manual.DownloadUri is { IsAbsoluteUri: true }
+        && ValidUrl(manual.DownloadUri.AbsoluteUri, "raw.githubusercontent.com", "/leka1986/Lekas-Foothold/main/" + ManualFolder + "/" + manual.Name);
     private static string FilesAssetIdentity(FootholdReleaseInfo release, MissionReleaseAsset asset) =>
         release.Id + "|" + release.Tag + "|" + asset.Id + "|" + asset.Name + "|" + asset.Size + "|" + asset.Sha256;
     private static bool IsValidWeaponCatalogAsset(MissionReleaseAsset asset, string tag) => asset.Id > 0
@@ -518,8 +571,10 @@ internal sealed class GitHubUpdateChecker
     internal static UpdateNotificationState ValidateCachedState(UpdateNotificationState state)
     {
         var manager = state.Manager ?? new();
+        var manual = state.Manual ?? new();
         var release = state.Foothold ?? new();
         if (manager.Data is { } managerData && !IsValidManager(managerData)) manager = new();
+        if (manual.Data is { } manualData && !IsValidManual(manualData)) manual = new();
         if (release.Data is { Assets: { } cachedAssets } cached && cachedAssets.Any(asset => asset is not null && IsReservedFilesAsset(asset.Name)))
             release = release with { Data = cached with { Assets = Array.AsReadOnly(cachedAssets.Where(asset => asset is null || !IsReservedFilesAsset(asset.Name)).ToArray()) } };
         if (release.Data is { } releaseData && !IsValidRelease(releaseData)) release = new();
@@ -537,11 +592,12 @@ internal sealed class GitHubUpdateChecker
                 ?? (release.Data?.FilesEnvelopeAsset is { Sha256: null } ? "The files-only envelope has no advertised digest." : null));
         else if (files.Data is null)
             files = files with { ETag = null, CheckedAtUtc = null, Error = files.ETag is not null || files.CheckedAtUtc is not null
-                ? "Saved files-only envelope was invalid; check again to refresh it." : files.Error };
+                ? ManagerLocalization.Translate("Saved files-only envelope was invalid; check again to refresh it.") : files.Error };
         return state with
         {
             FilesEnvelope = files with { ETag = ValidETag(files.ETag) }, FilesEnvelopeAssetIdentity = identity,
             Manager = manager with { ETag = ValidETag(manager.ETag) }, Foothold = release with { ETag = ValidETag(release.ETag) },
+            Manual = manual with { ETag = ValidETag(manual.ETag) },
             AcknowledgedFootholdReleaseId = state.AcknowledgedFootholdReleaseId > 0 ? state.AcknowledgedFootholdReleaseId : null,
             AcknowledgedFootholdTag = state.AcknowledgedFootholdTag is { Length: <= 256 } ? state.AcknowledgedFootholdTag : null,
             HighestImportedFootholdTag = ManagerBuildInfo.TryParseReleaseVersion(state.HighestImportedFootholdTag?.TrimStart('v', 'V'), out var imported)

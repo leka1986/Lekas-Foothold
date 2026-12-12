@@ -62,7 +62,10 @@ internal sealed partial class WeatherWindow
             picker.ForeColor = ForeColor;
             picker.Invalidate();
         }
-        foreach (var caption in Descendants(target).OfType<Label>().Where(label => ReferenceEquals(label.Font, _captionFont))) caption.ForeColor = secondary;
+        var weatherCaption = WeatherCaptionFont;
+        foreach (var caption in controls.OfType<Label>())
+            if (ReferenceEquals(caption.Font, _captionFont) || ReferenceEquals(caption.Font, weatherCaption))
+                caption.ForeColor = secondary;
         foreach (var frame in Descendants(target).OfType<WeatherInputFrame>())
         {
             frame.BackColor = frame.Input is WeatherDateTimeInput picker ? picker.SurfaceColor : frame.Input.BackColor;
@@ -74,8 +77,7 @@ internal sealed partial class WeatherWindow
         }
         if (ReferenceEquals(target, this))
         {
-            _fogGrid.DefaultCellStyle.Font = WeatherValueFont;
-            _fogGrid.AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.AllCells;
+            ApplyFogChrome(dark, line, accent, secondary);
             _summary.ForeColor = secondary;
             _baseRange.ForeColor = secondary;
             _installStatus.ForeColor = secondary;
@@ -109,6 +111,8 @@ internal sealed partial class WeatherWindow
         parent.Controls.Remove(input);
         var inputHeight = InputSize(input, input is NumericUpDown && input.Name != "MissionBirds" ? 40 : 36);
         var frame = new WeatherInputFrame(input, inputHeight) { Dock = dock, Margin = margin, Width = width, MinimumSize = dock == DockStyle.None ? new Size(width, inputHeight) : Size.Empty, Anchor = anchor, TabIndex = tabIndex };
+        // Preserve the full input height when the fog table is measured or rearranged.
+        if (ReferenceEquals(table, _fogEditor)) frame.MinimumSize = new Size(0, inputHeight);
         if (ReferenceEquals(table, _windLayout) && input is NumericUpDown)
         {
             frame.Dock = DockStyle.None;
@@ -128,6 +132,11 @@ internal sealed partial class WeatherWindow
             parent.Controls.SetChildIndex(frame, index);
         }
         AttachDrop(frame, false);
+        if (ReferenceEquals(input, _turbulence))
+        {
+            frame.SizeChanged += (_, _) => FitFogViewport();
+            FitFogViewport();
+        }
     }
 
     private static void ExpandNumberEditor(object? sender, LayoutEventArgs args)

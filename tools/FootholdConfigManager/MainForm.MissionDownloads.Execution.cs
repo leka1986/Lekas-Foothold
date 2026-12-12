@@ -31,11 +31,11 @@ internal sealed partial class MainForm
         IProgress<LoadingProgress> progress, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if (reviewed.Selection.Prepared.IsDisposed) throw new InvalidDataException("Prepare the release again before installing.");
+        if (reviewed.Selection.Prepared.IsDisposed) throw new InvalidDataException(ManagerLocalization.Translate("Prepare the release again before installing."));
         if (reviewed.Creations.Count > 0 && !reviewed.CreationApproved)
-            throw new InvalidDataException("Approve the listed new Config files before installing.");
+            throw new InvalidDataException(ManagerLocalization.Translate("Approve the listed new Config files before installing."));
         if (reviewed.Replacements.Count > 0 && !reviewed.ReplacementApproved)
-            throw new InvalidDataException("Approve the listed file replacements before installing.");
+            throw new InvalidDataException(ManagerLocalization.Translate("Approve the listed file replacements before installing."));
         await Task.Run(() =>
         {
             foreach (var identity in reviewed.Identities.Values)
@@ -113,14 +113,14 @@ internal sealed partial class MainForm
                 token.ThrowIfCancellationRequested();
                 if (output.CollisionPolicy == MissionCollisionPolicy.Skip && output.ReviewedIdentity?.Exists == true)
                 { result.Skipped.Add(output.OutputPath); continue; }
-                progress.Report(new LoadingProgress("Installing " + Path.GetFileName(output.OutputPath) + "…"));
+                progress.Report(new LoadingProgress(ManagerLocalization.Translate("Installing {0}…", Path.GetFileName(output.OutputPath))));
                 try
                 {
                     var members = new Dictionary<string, byte[]>(StringComparer.Ordinal);
                     if (output.Mode != MissionOutputMode.Original)
                         foreach (var member in output.Template.ConfigMembers)
                             members[member.Name] = destinationBytes.TryGetValue(member.Variant, out var bytes) ? bytes
-                                : throw new InvalidDataException("The destination Config was not updated: " + member.Variant);
+                                : throw new InvalidDataException(ManagerLocalization.Translate("The destination Config was not updated: {0}", member.Variant));
                     var installed = await Task.Run(() =>
                     {
                         PreparedMissionInput? input = null;
@@ -149,7 +149,7 @@ internal sealed partial class MainForm
                 var identity = reviewed.Identities[zip.Value];
                 if (reviewed.Selection.CollisionPolicy == MissionCollisionPolicy.Skip && identity.Exists)
                 { result.Skipped.Add(zip.Value); continue; }
-                progress.Report(new LoadingProgress("Saving " + Path.GetFileName(zip.Value) + "…"));
+                progress.Report(new LoadingProgress(ManagerLocalization.Translate("Saving {0}…", Path.GetFileName(zip.Value))));
                 try
                 {
                     result.SavedZips.Add(await Task.Run(() => MissionVariantService.CopyVerifiedFile(zip.Key,
@@ -162,7 +162,7 @@ internal sealed partial class MainForm
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { result.Cancelled = true; }
-        catch (Exception error) { result.Warnings.Add("Stopped before the remaining files: " + error.Message); }
+        catch (Exception error) { result.Warnings.Add(ManagerLocalization.Translate("Stopped before the remaining files: {0}", error.Message)); }
         finally
         {
             if (RememberMissionMapUpdates(mapUpdates) is { } progressWarning) result.Warnings.Add(progressWarning);
@@ -174,7 +174,7 @@ internal sealed partial class MainForm
                     LoadConfig(active.Current.Path);
                     ApplyImportedNewMarkers(CaptureImportedNewMarkers(active.Preview));
                 }
-                catch (Exception error) { result.Warnings.Add("The active Config was updated, but its view could not be reloaded: " + error.Message); }
+                catch (Exception error) { result.Warnings.Add(ManagerLocalization.Translate("The active Config was updated, but its view could not be reloaded: {0}", error.Message)); }
             }
             if (!reviewed.Selection.ZipOnly && (result.Installed.Count > 0 || result.UpdatedConfigs.Count > 0))
             {
@@ -185,7 +185,7 @@ internal sealed partial class MainForm
                     PresentUpdateResult(state);
                     if (state.PersistenceError is not null) result.Warnings.Add(state.PersistenceError);
                 }
-                catch (Exception error) { result.Warnings.Add("The release was installed, but its history could not be saved: " + error.Message); }
+                catch (Exception error) { result.Warnings.Add(ManagerLocalization.Translate("The release was installed, but its history could not be saved: {0}", error.Message)); }
             }
         }
         return result;
@@ -214,22 +214,23 @@ internal sealed partial class MainForm
             var choice = decision.Value;
             var directory = Path.GetDirectoryName(output.OutputPath)!;
             var original = choice.OutputPath.EndsWith(".miz.orig", StringComparison.OrdinalIgnoreCase);
-            if (original && !WeatherMizService.BotOriginalsAvailable(output.OutputPath, null))
-                throw new InvalidDataException("DCSServerBot originals were not detected for the selected output folder.");
+            if (original)
+                directory = WeatherMizService.FindBotOriginalsDirectory(directory)
+                    ?? throw new InvalidDataException(ManagerLocalization.Translate("DCSServerBot originals were not detected for the selected output folder."));
             var name = WeatherExportNames.Normalize(Path.GetFileName(choice.OutputPath), output.Template.SourcePath, directory, keepBoth: false, original: original);
             var path = Path.GetFullPath(Path.Combine(directory, name));
             if (name.Length > 255 || !PathsEqual(path, choice.OutputPath) || !PathsEqual(path, choice.Identity.Path))
-                throw new InvalidDataException("Choose a valid mission filename in the selected mission folder.");
+                throw new InvalidDataException(ManagerLocalization.Translate("Choose a valid mission filename in the selected mission folder."));
             if (Directory.Exists(path) || reserved.Contains(path) && !PathsEqual(path, output.OutputPath))
-                throw new InvalidDataException("Another selected output or folder already uses this filename. Choose another name.");
+                throw new InvalidDataException(ManagerLocalization.Translate("Another selected output or folder already uses this filename. Choose another name."));
             if (choice.Policy is not (MissionCollisionPolicy.KeepBoth or MissionCollisionPolicy.AskReplace))
-                throw new InvalidDataException("Choose a filename, Overwrite, or Cancel.");
+                throw new InvalidDataException(ManagerLocalization.Translate("Choose a filename, Overwrite, or Cancel."));
             var identity = identities.TryGetValue(path, out var captured) ? captured : choice.Identity;
             identity.RequireUnchanged();
             if (identity.Exists && choice.Policy != MissionCollisionPolicy.AskReplace)
-                throw new InvalidDataException("This filename exists. Explicitly choose Overwrite or another name.");
+                throw new InvalidDataException(ManagerLocalization.Translate("This filename exists. Explicitly choose Overwrite or another name."));
             if (IsMissionDownloadWarehouseSource(reviewed, path))
-                throw new InvalidDataException("An output would replace an older warehouse source. Choose another name.");
+                throw new InvalidDataException(ManagerLocalization.Translate("An output would replace an older warehouse source. Choose another name."));
             reserved.Remove(output.OutputPath);
             reserved.Add(path);
             if (!PathsEqual(output.OutputPath, path) && !consumed.Contains(output.OutputPath)) identities.Remove(output.OutputPath);
@@ -264,22 +265,22 @@ internal sealed partial class MainForm
         ReviewedMissionDownload Prepare()
         {
             token.ThrowIfCancellationRequested();
-            if (frozen.Prepared.IsDisposed) throw new InvalidDataException("The prepared downloads are no longer available.");
+            if (frozen.Prepared.IsDisposed) throw new InvalidDataException(ManagerLocalization.Translate("The prepared downloads are no longer available."));
             if (frozen.Assets.Count == 0 || frozen.Templates.Count == 0
                 || frozen.Assets.Any(asset => !GitHubUpdateChecker.IsValidReleaseAsset(asset, frozen.Release.Tag)
                     || !frozen.Release.Assets.Contains(asset)
                     || !frozen.Prepared.Packages.TryGetValue(asset.Id, out var package) || package.Asset != asset)
                 || frozen.Templates.Any(template => !frozen.Assets.Contains(template.Asset)
                     || !frozen.Prepared.Packages[template.Asset.Id].Templates.Contains(template)))
-                throw new InvalidDataException("The selected missions must belong to the prepared release ZIPs.");
+                throw new InvalidDataException(ManagerLocalization.Translate("The selected missions must belong to the prepared release ZIPs."));
             if (!frozen.ZipOnly && (!Path.IsPathFullyQualified(frozen.MissionDirectory) || !Directory.Exists(frozen.MissionDirectory)))
-                throw new DirectoryNotFoundException("Choose an available mission destination folder.");
+                throw new DirectoryNotFoundException(ManagerLocalization.Translate("Choose an available mission destination folder."));
             if ((frozen.KeepZip || frozen.ZipOnly) && (!Path.IsPathFullyQualified(frozen.ZipDirectory) || !Directory.Exists(frozen.ZipDirectory)))
-                throw new DirectoryNotFoundException("Choose an available folder for the selected ZIPs.");
+                throw new DirectoryNotFoundException(ManagerLocalization.Translate("Choose an available folder for the selected ZIPs."));
             if (!frozen.ZipOnly) RequireOutsideStage(frozen.MissionDirectory);
             if (frozen.KeepZip || frozen.ZipOnly) RequireOutsideStage(frozen.ZipDirectory);
             if (frozen.ApplyCurrentMissionOptions && !frozen.ZipOnly && frozen.CurrentMissionOptions is null)
-                throw new InvalidDataException("The reviewed Mission options snapshot is missing.");
+                throw new InvalidDataException(ManagerLocalization.Translate("The reviewed Mission options snapshot is missing."));
             frozen.CurrentMissionOptions?.Validate();
 
             var identities = new Dictionary<string, MissionPathIdentity>(StringComparer.OrdinalIgnoreCase);
@@ -306,21 +307,21 @@ internal sealed partial class MainForm
             {
                 var targets = frozen.ConfigTargets.Select(target => target with { Path = Path.GetFullPath(target.Path) })
                     .DistinctBy(target => target.Path, StringComparer.OrdinalIgnoreCase).ToArray();
-                if (targets.Length == 0) throw new InvalidDataException("Select the Config paths to update.");
+                if (targets.Length == 0) throw new InvalidDataException(ManagerLocalization.Translate("Select the Config paths to update."));
                 var previousSources = LoadStoredRestoreDefaultsSources();
                 var previousDocuments = new Dictionary<string, ConfigDocument>(StringComparer.OrdinalIgnoreCase);
                 foreach (var variantTargets in targets.GroupBy(target => Path.GetFileName(target.Path), StringComparer.OrdinalIgnoreCase))
                 {
                     token.ThrowIfCancellationRequested();
                     var variant = RuntimeSettings.SupportedConfigFileNames.FirstOrDefault(name => name.Equals(variantTargets.Key, StringComparison.OrdinalIgnoreCase))
-                        ?? throw new InvalidDataException("Choose a supported Config variant.");
+                        ?? throw new InvalidDataException(ManagerLocalization.Translate("Choose a supported Config variant."));
                     if (!frozen.ConfigSources.TryGetValue(variant, out var source)
                         || !source.Member.Variant.Equals(variant, StringComparison.OrdinalIgnoreCase)
                         || !frozen.Templates.Contains(source.Template) || !source.Template.ConfigMembers.Contains(source.Member))
-                        throw new InvalidDataException("Choose the " + variant + " source from a selected mission.");
+                        throw new InvalidDataException(ManagerLocalization.Translate("Choose the {0} source from a selected mission.", variant));
                     var sourceHash = Convert.ToHexString(SHA256.HashData(source.Member.Bytes));
                     if (!sourceHash.Equals(source.Member.Sha256, StringComparison.OrdinalIgnoreCase))
-                        throw new InvalidDataException("The prepared Config source changed.");
+                        throw new InvalidDataException(ManagerLocalization.Translate("The prepared Config source changed."));
                     var sourceDirectory = Path.Combine(frozen.Prepared.StageDirectory, "config-sources", sourceHash);
                     Directory.CreateDirectory(sourceDirectory);
                     var sourcePath = Path.Combine(sourceDirectory, variant);
@@ -341,8 +342,8 @@ internal sealed partial class MainForm
                         token.ThrowIfCancellationRequested();
                         RequireOutsideStage(target.Path);
                         if (!Directory.Exists(Path.GetDirectoryName(target.Path)))
-                            throw new DirectoryNotFoundException("The selected Config folder is unavailable: " + target.Path);
-                        progress.Report(new LoadingProgress("Preparing " + target.Name + " · " + variant + "…"));
+                            throw new DirectoryNotFoundException(ManagerLocalization.Translate("The selected Config folder is unavailable: {0}", target.Path));
+                        progress.Report(new LoadingProgress(ManagerLocalization.Translate("Preparing {0} · {1}…", target.Name, variant)));
                         ConfigDocument current;
                         var missing = !File.Exists(target.Path);
                         if (missing)
@@ -382,24 +383,24 @@ internal sealed partial class MainForm
                 {
                     token.ThrowIfCancellationRequested();
                     if (!frozen.WarehouseSources.TryGetValue(template.Asset.Id, out var source))
-                        throw new InvalidDataException("Choose a warehouse source, or explicitly use the new warehouses for " + template.Name + ".");
+                        throw new InvalidDataException(ManagerLocalization.Translate("Choose a warehouse source, or explicitly use the new warehouses for {0}.", template.Name));
                     if (source is null) continue;
                     if (!Path.IsPathFullyQualified(source))
-                        throw new InvalidDataException("Choose a full warehouse source path.");
+                        throw new InvalidDataException(ManagerLocalization.Translate("Choose a full warehouse source path."));
                     source = Path.GetFullPath(source);
                     if (RuntimeSettings.ResolveMissionsDirectory(frozen.Destination) is not { } sourceDirectory
                         || !Directory.Exists(sourceDirectory) || !PathsEqual(Path.GetDirectoryName(source)!, sourceDirectory))
-                        throw new InvalidDataException("The warehouse source must be in the selected instance's Missions folder.");
+                        throw new InvalidDataException(ManagerLocalization.Translate("The warehouse source must be in the selected instance's Missions folder."));
                     RequireOutsideStage(source);
                     var key = template.Sha256 + "\n" + source;
                     if (!captured.TryGetValue(key, out var copy))
                     {
-                        progress.Report(new LoadingProgress("Checking warehouses · " + Path.GetFileName(source) + "…"));
+                        progress.Report(new LoadingProgress(ManagerLocalization.Translate("Checking warehouses · {0}…", Path.GetFileName(source))));
                         if (!sourceSnapshots.TryGetValue(source, out var snapshot))
                         {
                             snapshot = MissionWarehouseService.CaptureSource(template, source, token);
                             if (snapshot.Bytes.LongLength > remainingWarehouseBytes)
-                                throw new InvalidDataException("The selected warehouses exceed the preparation memory limit. Select fewer maps.");
+                                throw new InvalidDataException(ManagerLocalization.Translate("The selected warehouses exceed the preparation memory limit. Select fewer maps."));
                             remainingWarehouseBytes -= snapshot.Bytes.LongLength;
                             sourceSnapshots.Add(source, snapshot);
                         }
@@ -420,7 +421,7 @@ internal sealed partial class MainForm
                     warehouseCopies[template] = copy;
                     if (identities.TryGetValue(source, out var previousIdentity)
                         && previousIdentity != copy.SourceIdentity)
-                        throw new InvalidDataException("A warehouse source changed while preparing. Prepare and review again: " + source);
+                        throw new InvalidDataException(ManagerLocalization.Translate("A warehouse source changed while preparing. Prepare and review again: {0}", source));
                     identities[source] = copy.SourceIdentity;
                 }
             }
@@ -460,7 +461,7 @@ internal sealed partial class MainForm
             {
                 var path = ReviewOutput(plan.OutputPath, plan.CollisionPolicy, used);
                 if (!frozen.CheckMissionCollisions && warehouseCopies.Values.Any(copy => PathsEqual(copy.SourceIdentity.Path, path)))
-                    throw new InvalidDataException("An output would replace an older warehouse source. Choose Keep both or another mission folder.");
+                    throw new InvalidDataException(ManagerLocalization.Translate("An output would replace an older warehouse source. Choose Keep both or another mission folder."));
                 return plan with { OutputPath = path, ReviewedIdentity = identities[path],
                     WarehouseCopy = warehouseCopies.GetValueOrDefault(plan.Template) };
             }).ToArray();
@@ -474,7 +475,7 @@ internal sealed partial class MainForm
                 destinationPaths[variant] = path;
                 if (File.Exists(path)) destinationBytes[variant] = LoadCurrent(path).Bytes;
                 else if (!imports.SelectMany(group => group.Plans).Any(plan => plan.CreateMissing && PathsEqual(plan.Current.Path, path)))
-                    throw new InvalidDataException("The destination is missing " + variant + ". Select its Config update and creation, or install the original mission unchanged.");
+                    throw new InvalidDataException(ManagerLocalization.Translate("The destination is missing {0}. Select its Config update and creation, or install the original mission unchanged.", variant));
             }
             var zipOutputs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             if (frozen.KeepZip || frozen.ZipOnly)
@@ -516,9 +517,9 @@ internal sealed partial class MainForm
                     var fileName = Path.GetFileName(path);
                     for (var number = 1; File.Exists(path) || Directory.Exists(path) || reserved.Contains(path); number++)
                         path = Path.Combine(directory, WeatherExportNames.NumberedName(fileName, number + 1));
-                    if (Path.GetFileName(path).Length > 255) throw new InvalidDataException("The numbered output filename is too long.");
+                    if (Path.GetFileName(path).Length > 255) throw new InvalidDataException(ManagerLocalization.Translate("The numbered output filename is too long."));
                 }
-                if (!reserved.Add(path)) throw new InvalidDataException("Two reviewed outputs have the same path.");
+                if (!reserved.Add(path)) throw new InvalidDataException(ManagerLocalization.Translate("Two reviewed outputs have the same path."));
                 if (frozen.CheckMissionCollisions && identities.TryGetValue(path, out var captured)) captured.RequireUnchanged();
                 else identities[path] = MissionPathIdentity.Capture(path);
                 return path;
@@ -529,7 +530,7 @@ internal sealed partial class MainForm
                 var full = Path.GetFullPath(path);
                 var stage = Path.TrimEndingDirectorySeparator(Path.GetFullPath(frozen.Prepared.StageDirectory));
                 if (full.Equals(stage, StringComparison.OrdinalIgnoreCase) || full.StartsWith(stage + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException("Choose a destination outside the private download staging folder.");
+                    throw new InvalidDataException(ManagerLocalization.Translate("Choose a destination outside the private download staging folder."));
             }
         }
 

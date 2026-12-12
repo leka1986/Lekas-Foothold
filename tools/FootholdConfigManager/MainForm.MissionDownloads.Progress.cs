@@ -19,7 +19,7 @@ internal sealed partial class MainForm
         foreach (var update in updates) MissionUpdateProgress.Record(_settings, update);
         RefreshMissionCompletionState();
         try { _settings.Save(); return null; }
-        catch (Exception error) { return "Mission copies were created, but map progress could not be saved: " + error.Message; }
+        catch (Exception error) { return ManagerLocalization.Translate("Mission copies were created, but map progress could not be saved: {0}", error.Message); }
     }
 
     private Label? _missionMapProgressSummary, _missionRemainingMaps, _missionCompletedMaps, _missionCompletedHint;
@@ -50,15 +50,21 @@ internal sealed partial class MainForm
                         && item.ReleaseTag.Equals(release.Tag, StringComparison.OrdinalIgnoreCase)
                         && MissionUpdateProgress.MatchesVersion(item, version)
                         && folder is not null && item.MissionsDirectory is not null && PathsEqual(item.MissionsDirectory, folder));
-            map.CompletionText = update is not null ? "Already updated · " + update.Method
-                : mapName is not null && version is not null && found.Contains((mapName, version)) ? "Current version found · Missions folder" : "";
+            map.CompletionText = update is not null ? ManagerLocalization.Translate("Already updated · {0}", update.Method switch
+                {
+                    "full mission" => ManagerLocalization.Translate("full mission"),
+                    "files-only" => ManagerLocalization.Translate("files-only"),
+                    _ => update.Method
+                })
+                : mapName is not null && version is not null && found.Contains((mapName, version))
+                    ? ManagerLocalization.Translate("Current version found · Missions folder") : "";
             map.AccessibleDescription = asset.Name + (map.CompletionText.Length == 0 ? "" : "; " + map.CompletionText);
             (map.CompletionText.Length == 0 ? remaining : completed).Add(check);
         }
-        _missionMapProgressSummary!.Text = destination is null ? "Choose an instance to see its update progress."
-            : completed.Count + " of " + _missionAssetChecks.Count + " maps already updated for " + destination.Name;
-        _missionRemainingMaps!.Text = "Remaining to update (" + remaining.Count + ")";
-        _missionCompletedMaps!.Text = "Already updated (" + completed.Count + ")";
+        _missionMapProgressSummary!.Text = destination is null ? ManagerLocalization.Translate("Choose an instance to see its update progress.")
+            : ManagerLocalization.Translate("{0} of {1} maps already updated for {2}", completed.Count, _missionAssetChecks.Count, destination.Name);
+        _missionRemainingMaps!.Text = ManagerLocalization.Translate("Remaining to update ({0})", remaining.Count);
+        _missionCompletedMaps!.Text = ManagerLocalization.Translate("Already updated ({0})", completed.Count);
         _missionCompletedMaps.Visible = _missionCompletedHint!.Visible = completed.Count > 0;
         _missionAssetRows.SuspendLayout();
         try

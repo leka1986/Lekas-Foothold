@@ -9,21 +9,21 @@ internal sealed partial class MainForm
     private const int EquipmentPaneHalfGap = 32;
     private event Action<ConfigDocument, string, Dictionary<string, string[]>?>? WarehouseRulesRestored;
     private event Action? WarehouseRestrictionEraChanged;
-    private static readonly (string Label, string? Prefix)[] WarehouseWeaponTypes =
+    private static readonly (Func<string> Label, string? Prefix)[] WarehouseWeaponTypes =
     [
-        ("All types", null),
-        ("Bombs", "weapons.bombs."),
-        ("Containers", "weapons.containers."),
-        ("Missiles", "weapons.missiles."),
-        ("Fuel tanks", "weapons.droptanks."),
-        ("Rockets", "weapons.nurs."),
-        ("Adapters", "weapons.adapters."),
-        ("Gun mounts", "weapons.gunmounts."),
-        ("Shells", "weapons.shells."),
-        ("Torpedoes", "weapons.torpedoes.")
+        (() => ManagerLocalization.Translate("All types"), null),
+        (() => ManagerLocalization.Translate("Bombs"), "weapons.bombs."),
+        (() => ManagerLocalization.Translate("Containers"), "weapons.containers."),
+        (() => ManagerLocalization.Translate("Missiles"), "weapons.missiles."),
+        (() => ManagerLocalization.Translate("Fuel tanks"), "weapons.droptanks."),
+        (() => ManagerLocalization.Translate("Rockets"), "weapons.nurs."),
+        (() => ManagerLocalization.Translate("Adapters"), "weapons.adapters."),
+        (() => ManagerLocalization.Translate("Gun mounts"), "weapons.gunmounts."),
+        (() => ManagerLocalization.Translate("Shells"), "weapons.shells."),
+        (() => ManagerLocalization.Translate("Torpedoes"), "weapons.torpedoes.")
     ];
     private sealed record EquipmentSearchEntry(string Label, string SearchId, string SearchNames = "");
-    private static readonly Lazy<Dictionary<string, EquipmentSearchEntry>> WarehouseWeaponCatalog = new(() =>
+    private static readonly Lazy<Dictionary<string, EquipmentSearchEntry>> BuiltInWarehouseWeapons = new(() =>
     {
         using var stream = typeof(MainForm).Assembly.GetManifestResourceStream("FootholdConfigManager.WarehouseWeaponIds")
             ?? throw new InvalidOperationException("The warehouse weapon picker catalog is missing.");
@@ -35,7 +35,7 @@ internal sealed partial class MainForm
             .Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
             .Select(line => line.Split('\t'))
             .ToDictionary(fields => fields[0], fields => fields.Skip(1).SelectMany(AircraftSearchTerms), StringComparer.Ordinal);
-        var entries = reader.ReadToEnd().Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+        return reader.ReadToEnd().Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
             .Select(line => line.Split('\t', StringSplitOptions.TrimEntries))
             .Where(fields => fields[0] is not ("weapons.adapters." or "weapons.containers."))
             .DistinctBy(fields => fields[0], StringComparer.Ordinal)
@@ -48,27 +48,62 @@ internal sealed partial class MainForm
                     .Select(NormalizeEquipmentSearch).Distinct(StringComparer.Ordinal));
                 return new EquipmentSearchEntry(label, NormalizeEquipmentSearch(fields[0]), "|" + names + "|");
             }, StringComparer.Ordinal);
+    });
+
+    private sealed class WeaponPickerCatalog
+    {
+        internal ReleaseWeaponCatalog? Release { get; }
+        internal Dictionary<string, EquipmentSearchEntry> Entries { get; }
+        internal Lazy<string[]> Ids { get; }
+        internal Lazy<EquipmentSearch<StringListBucketItem>> Index { get; }
+
+        internal WeaponPickerCatalog(ReleaseWeaponCatalog? release)
+        {
+            Release = release;
+            Entries = new(BuiltInWarehouseWeapons.Value, StringComparer.Ordinal);
+            if (release is not null)
+                foreach (var id in release.WeaponIds)
+                    Entries.TryAdd(id, new EquipmentSearchEntry(WarehouseWeaponName(id), NormalizeEquipmentSearch(id)));
+            Ids = new(() => Entries.Keys.OrderBy(id => Entries[id].Label, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(id => id, StringComparer.Ordinal).ToArray());
+            Index = new(() => new EquipmentSearch<StringListBucketItem>(Ids.Value.Select(id =>
+                new StringListBucketItem(id, null, IsActive: false, CatalogOnly: true, IsNew: false)),
+                item => item.Value, weapons: true));
+        }
+    }
+
+    private static Lazy<WeaponPickerCatalog> WarehouseWeaponCatalog = new(() => new(ReadStoredWarehouseCatalog()));
+    private ReleaseWeaponCatalog? _presentedWeaponCatalog;
+    private event Action? WarehouseWeaponCatalogChanged;
+
+    private static ReleaseWeaponCatalog? ReadStoredWarehouseCatalog()
+    {
         try
         {
             var cache = new FileInfo(Path.Combine(RuntimeSettings.SettingsDirectory, ReleaseWeaponCatalog.CacheName));
             if (cache.Exists && cache.Length <= ReleaseWeaponCatalog.MaximumBytes)
-            {
-                foreach (var id in ReleaseWeaponCatalog.Parse(File.ReadAllBytes(cache.FullName)).WeaponIds)
-                    entries.TryAdd(id, new EquipmentSearchEntry(WarehouseWeaponName(id), NormalizeEquipmentSearch(id)));
-            }
+                return ReleaseWeaponCatalog.Parse(File.ReadAllBytes(cache.FullName));
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
             System.Diagnostics.Trace.TraceWarning("Could not read the cached Foothold weapon catalog: " + exception.Message);
         }
-        return entries;
-    });
+        return null;
+    }
 
-    private static readonly Lazy<string[]> SharedWeaponIds = new(() => WarehouseWeaponCatalog.Value.Keys
-        .OrderBy(WeaponLabel, StringComparer.OrdinalIgnoreCase).ThenBy(id => id, StringComparer.Ordinal).ToArray());
+    private void RefreshWarehouseWeaponCatalog(ReleaseWeaponCatalog release)
+    {
+        if (ReferenceEquals(_presentedWeaponCatalog, release)) return;
+        _presentedWeaponCatalog = release;
+        if (WarehouseWeaponCatalog.IsValueCreated && WarehouseWeaponCatalog.Value.Release is { } loaded &&
+            loaded.WeaponIds.SequenceEqual(release.WeaponIds, StringComparer.Ordinal)) return;
+
+        WarehouseWeaponCatalog = new(() => new(release));
+        WarehouseWeaponCatalogChanged?.Invoke();
+    }
 
     private static IEnumerable<string> EquipmentWeaponIds(IEnumerable<string> additionalIds) =>
-        SharedWeaponIds.Value.Concat(additionalIds).Distinct(StringComparer.Ordinal);
+        WarehouseWeaponCatalog.Value.Ids.Value.Concat(additionalIds).Distinct(StringComparer.Ordinal);
 
     private sealed record SavedWarehouseRule(string WeaponId, Label Badge, LinkLabel Review);
 
@@ -86,7 +121,7 @@ internal sealed partial class MainForm
         }
         catch (InvalidDataException ex)
         {
-            return new Label { AutoSize = true, Text = "Warehouse Weapon Locations: " + ex.Message };
+            return new Label { AutoSize = true, Text = ManagerLocalization.Translate("Warehouse Weapon Locations: {0}", ex.Message) };
         }
 
         var restrictionTables = document.StringListTables.Where(table => IsWarehouseRestrictionList(table.Key))
@@ -108,7 +143,7 @@ internal sealed partial class MainForm
         heading.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         heading.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         var intro = Column();
-        var title = Title("Warehouse Weapon Locations");
+        var title = Title(ManagerLocalization.Translate("Warehouse Weapon Locations"));
         title.Font = GetConfigValueFont(5f, FontStyle.Bold);
         intro.Anchor = AnchorStyles.Left | AnchorStyles.Right;
         if (_activeImportedNewEntryKeys.Contains(WarehouseWeaponEditorName))
@@ -119,22 +154,23 @@ internal sealed partial class MainForm
             intro.Controls.Add(titleRow);
         }
         else intro.Controls.Add(title);
-        intro.Controls.Add(new Label { AutoSize = true, Text = "Choose which warehouses can stock each weapon in PvE." });
+        intro.Controls.Add(new Label { AutoSize = true, Text = ManagerLocalization.Translate("Choose which warehouses can stock each weapon in PvE.") });
         heading.Controls.Add(intro, 1, 0);
 
         var missionField = Column();
-        missionField.Controls.Add(new Label { AutoSize = true, Text = "Mission" });
+        missionField.Controls.Add(new Label { AutoSize = true, Text = ManagerLocalization.Translate("Mission") });
         var mission = new WheelSafeComboBox
         {
             Name = "WarehouseLocationMission", Width = Zoomed(222),
-            DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Mission"
+            DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = ManagerLocalization.Translate("Mission")
         };
         var savedCounts = new Dictionary<string, int>(StringComparer.Ordinal);
         mission.FormattingEnabled = true;
         mission.Format += (_, args) =>
         {
             if (args.ListItem is not string name || !savedCounts.TryGetValue(name, out var count) || count == 0) return;
-            args.Value = $"{name} ({count} {(count == 1 ? "rule" : "rules")})";
+            args.Value = count == 1 ? ManagerLocalization.Translate("{0} (1 rule)", name)
+                : ManagerLocalization.Translate("{0} ({1} rules)", name, count);
         };
         StyleConfigDropdown(mission);
 
@@ -143,7 +179,7 @@ internal sealed partial class MainForm
         heading.Controls.Add(missionField, 2, 0);
         heading.Margin = new Padding(0, 0, 0, Zoomed(12));
         var hasRules = settings.Rules.Values.Any(rules => rules.Values.Any(names => names.Length > 0));
-        heading.Controls.Add(Disclosure("Warehouse Weapon Locations", "ToggleWarehouseWeaponLocations", body, expanded =>
+        heading.Controls.Add(Disclosure(ManagerLocalization.Translate("Warehouse Weapon Locations"), "ToggleWarehouseWeaponLocations", body, expanded =>
         {
             missionField.Visible = expanded;
             heading.Margin = expanded ? new Padding(0, 0, 0, Zoomed(12)) : Padding.Empty;
@@ -160,8 +196,8 @@ internal sealed partial class MainForm
         columns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         columns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         columns.Margin = new Padding(0, 0, 0, Zoomed(8));
-        var left = PickerCard("Choose weapons");
-        var right = PickerCard("Allowed warehouses");
+        var left = PickerCard(ManagerLocalization.Translate("Choose weapons"));
+        var right = PickerCard(ManagerLocalization.Translate("Allowed warehouses"));
         left.Margin = new Padding(0, 0, Zoomed(EquipmentPaneHalfGap), 0);
         right.Margin = new Padding(Zoomed(EquipmentPaneHalfGap), 0, 0, 0);
         columns.Controls.Add(left, 0, 0);
@@ -186,11 +222,11 @@ internal sealed partial class MainForm
 
         var search = new TextBox
         {
-            Name = "WarehouseWeaponSearch", AccessibleName = "Search weapons",
-            PlaceholderText = "Search by weapon, aircraft, or DCS ID"
+            Name = "WarehouseWeaponSearch", AccessibleName = ManagerLocalization.Translate("Search weapons"),
+            PlaceholderText = ManagerLocalization.Translate("Search by weapon, aircraft, or DCS ID")
         };
         var selectedWeapons = new HashSet<string>(StringComparer.Ordinal);
-        var weapons = MakeEquipmentChoiceGrid("WarehouseWeaponChoices", "Weapons",
+        var weapons = MakeEquipmentChoiceGrid("WarehouseWeaponChoices", ManagerLocalization.Translate("Weapons"),
             virtualMode: true,
             dcsId: (grid, row) => grid.Tag is string[] ids && (uint)row < (uint)ids.Length ? ids[row] : null);
         weapons.Tag = Array.Empty<string>();
@@ -201,10 +237,10 @@ internal sealed partial class MainForm
             var id = ids[e.RowIndex];
             e.Value = e.ColumnIndex == 0 ? selectedWeapons.Contains(id) : WeaponLabel(id);
         };
-        var locations = MakeEquipmentChoiceGrid("WarehouseLocationChoices", "Airbases", virtualMode: true);
-        var airbaseLabel = Subheading("Airbases");
-        var carriers = MakeEquipmentChoiceGrid("WarehouseCarrierChoices", "Carriers", virtualMode: true);
-        var carrierLabel = Subheading("Carriers");
+        var locations = MakeEquipmentChoiceGrid("WarehouseLocationChoices", ManagerLocalization.Translate("Airbases"), virtualMode: true);
+        var airbaseLabel = Subheading(ManagerLocalization.Translate("Airbases"));
+        var carriers = MakeEquipmentChoiceGrid("WarehouseCarrierChoices", ManagerLocalization.Translate("Carriers"), virtualMode: true);
+        var carrierLabel = Subheading(ManagerLocalization.Translate("Carriers"));
         carrierLabel.Margin = new Padding(0, Zoomed(16), 0, Zoomed(2));
         var selectedLocations = new HashSet<string>(StringComparer.Ordinal);
         var locationsByMission = new Dictionary<string, (string[] Airbases, string[] Ships)>(StringComparer.Ordinal);
@@ -223,7 +259,7 @@ internal sealed partial class MainForm
         }
         // The weapon picker is shared across missions. Only warehouse choices and rules depend on the map.
         var extraWeapons = settings.Rules.Values.SelectMany(rules => rules.Keys)
-            .Where(id => !WarehouseWeaponCatalog.Value.ContainsKey(id)).ToHashSet(StringComparer.Ordinal);
+            .Where(id => !WarehouseWeaponCatalog.Value.Entries.ContainsKey(id)).ToHashSet(StringComparer.Ordinal);
         string[] matches = [];
         EquipmentSearch<string>? weaponIndex = null;
         var selectedOnly = false;
@@ -231,16 +267,7 @@ internal sealed partial class MainForm
         var typeFilter = MakeEquipmentWeaponTypeFilter("WarehouseWeaponType");
         var searchRow = MakeEquipmentSearchRow(search, typeFilter);
         left.Controls.Add(searchRow);
-        var controls = Row();
-        controls.AutoSize = false;
-        controls.Dock = DockStyle.Fill;
-        var matchToolbar = new TableLayoutPanel
-        {
-            Dock = DockStyle.Top, Height = Zoomed(33), ColumnCount = 2, Margin = Padding.Empty
-        };
-        matchToolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        matchToolbar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        matchToolbar.Controls.Add(controls, 0, 0);
+        var (matchToolbar, updateMatchToolbar, wireMatchToolbar) = MakeWeaponSelectionToolbar("Locations", showMatchCount: true);
         left.Controls.Add(matchToolbar);
         left.Controls.Add(weapons);
 
@@ -257,8 +284,8 @@ internal sealed partial class MainForm
         var custom = Row();
         var customId = new TextBox
         {
-            Name = "WarehouseCustomWeaponId", AccessibleName = "Custom DCS weapon ID",
-            PlaceholderText = "Exact DCS weapon ID"
+            Name = "WarehouseCustomWeaponId", AccessibleName = ManagerLocalization.Translate("Custom DCS weapon ID"),
+            PlaceholderText = ManagerLocalization.Translate("Exact DCS weapon ID")
         };
         var customFrame = new ConfigSearchSurface(customId, isSearch: false)
         {
@@ -267,10 +294,10 @@ internal sealed partial class MainForm
         ApplyConfigInputMetrics(customFrame);
         customFrame.ApplyPalette(InputBackground, ControlBorderColor, BrandColor, HelpTextColor, HeaderBackground);
         custom.Controls.Add(customFrame);
-        var addCustom = ActionButton("Add");
+        var addCustom = ActionButton(ManagerLocalization.Translate("Add"));
         addCustom.MinimumSize = new Size(addCustom.MinimumSize.Width, customFrame.Height);
         custom.Controls.Add(addCustom);
-        var showCustom = ActionButton("+ Add custom weapon", () =>
+        var showCustom = ActionButton(ManagerLocalization.Translate("+ Add custom weapon"), () =>
         {
             custom.Visible = !custom.Visible;
             if (custom.Visible) customId.Focus();
@@ -301,11 +328,11 @@ internal sealed partial class MainForm
         selectionWarning.Margin = new Padding(0, Zoomed(4), 0, 0);
         summaryText.Controls.Add(selectionWarning);
         summaryText.SizeChanged += (_, _) => selectionWarning.MaximumSize = new Size(Math.Max(1, summaryText.Width - Zoomed(6)), 0);
-        var selectionReview = RestrictionLink("Review restriction");
+        var selectionReview = RestrictionLink(ManagerLocalization.Translate("Review restriction"));
         selectionReview.Visible = false;
         summaryText.Controls.Add(selectionReview);
         summaryRow.Controls.Add(summaryText, 0, 0);
-        var apply = RuleAction("Apply rules");
+        var apply = RuleAction(ManagerLocalization.Translate("Apply rules"));
         apply.TextAccentOnly = true;
         apply.Name = "ApplyWarehouseWeaponRules";
         summaryRow.Controls.Add(apply, 1, 0);
@@ -319,14 +346,14 @@ internal sealed partial class MainForm
         savedHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         var savedRows = Column();
         savedRows.Name = "WarehouseSavedRuleRows";
-        var noSavedRules = new Label { AutoSize = true, Text = "No custom rules. Standard warehouse settings apply." };
+        var noSavedRules = new Label { AutoSize = true, Text = ManagerLocalization.Translate("No custom rules. Standard warehouse settings apply.") };
         savedRows.Controls.Add(noSavedRules, 0, 0);
         var savedMapRows = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var name in settings.Catalog.Keys.Union(settings.Rules.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal))
             savedMapRows.Add(name, savedMapRows.Count + 1);
-        savedHeader.Controls.Add(Disclosure("saved rules", "ToggleWarehouseSavedRules", savedRows,
+        savedHeader.Controls.Add(Disclosure(ManagerLocalization.Translate("saved rules"), "ToggleWarehouseSavedRules", savedRows,
             layoutOwner: body, initiallyExpanded: hasRules), 0, 0);
-        var savedTitle = RuleTitle("Saved rules");
+        var savedTitle = RuleTitle(ManagerLocalization.Translate("Saved rules"));
         savedTitle.Anchor = AnchorStyles.Left;
         savedTitle.Margin = Padding.Empty;
         savedHeader.Controls.Add(savedTitle, 1, 0);
@@ -343,24 +370,12 @@ internal sealed partial class MainForm
         Func<Control?>? returnToRule = null;
         var updatingReview = false;
 
-        var matchCount = new Label
-        {
-            AutoSize = false, Width = Zoomed(88), Height = Zoomed(22), TextAlign = ContentAlignment.TopRight,
-            Margin = new Padding(Zoomed(4), Zoomed(7), 0, 0)
-        };
-        var selectMatches = ActionButton("Select all 0000 matches");
-        var showSelected = ActionButton("Show selected (0000)");
-        foreach (var button in new[] { selectMatches, showSelected })
-        {
-            button.Size = button.GetPreferredSize(Size.Empty);
-            button.AutoSize = false;
-        }
         apply.Click += (_, _) => ApplySelection();
         addCustom.Click += (_, _) =>
         {
             var id = customId.Text.Trim();
             if (id.Length == 0) return;
-            if (!WarehouseWeaponCatalog.Value.ContainsKey(id) && extraWeapons.Add(id)) weaponIndex = null;
+            if (!WarehouseWeaponCatalog.Value.Entries.ContainsKey(id) && extraWeapons.Add(id)) weaponIndex = null;
             selectedWeapons.Add(id);
             customId.Clear();
             custom.Visible = false;
@@ -368,36 +383,32 @@ internal sealed partial class MainForm
             RefreshWeapons();
             RefreshSummary();
         };
-        selectMatches.Click += (_, _) =>
+        wireMatchToolbar(
+            () =>
+            {
+                selectedWeapons.UnionWith(matches);
+                RefreshWeapons();
+                RefreshSummary();
+            },
+            () =>
+            {
+                selectedOnly = !selectedOnly;
+                RefreshWeapons();
+            },
+            () =>
+            {
+                selectedWeapons.Clear();
+                selectedOnly = false;
+                RefreshWeapons();
+                RefreshSummary();
+            });
+        var toolbarHeight = matchToolbar.Height;
+        matchToolbar.SizeChanged += (_, _) =>
         {
-            selectedWeapons.UnionWith(matches);
-            RefreshWeapons();
-            RefreshSummary();
+            if (matchToolbar.Height == toolbarHeight) return;
+            toolbarHeight = matchToolbar.Height;
+            ResizeAirbaseViewport();
         };
-        showSelected.Click += (_, _) =>
-        {
-            selectedOnly = !selectedOnly;
-            RefreshWeapons();
-        };
-        controls.Controls.Add(selectMatches);
-        controls.Controls.Add(showSelected);
-        var clear = new LinkLabel
-        {
-            AutoSize = true, Text = "Clear selection", LinkBehavior = LinkBehavior.HoverUnderline,
-            Margin = new Padding(Zoomed(4), Zoomed(6), 0, 0)
-        };
-        clear.LinkClicked += (_, _) =>
-        {
-            selectedWeapons.Clear();
-            selectedOnly = false;
-            RefreshWeapons();
-            RefreshSummary();
-        };
-        controls.Controls.Add(clear);
-        matchToolbar.Controls.Add(matchCount, 1, 0);
-        controls.SizeChanged += (_, _) => ResizeMatchToolbar();
-        selectMatches.SizeChanged += (_, _) => ResizeMatchToolbar();
-        showSelected.SizeChanged += (_, _) => ResizeMatchToolbar();
 
         search.TextChanged += (_, _) =>
         {
@@ -411,8 +422,9 @@ internal sealed partial class MainForm
         };
         WireChoices(weapons, selectedWeapons, () =>
         {
-            RefreshSummary();
             if (selectedOnly) RefreshWeapons();
+            else updateMatchToolbar(matches.Length, selectedWeapons.Count, selectedOnly);
+            RefreshSummary();
         });
         WireChoices(locations, selectedLocations, RefreshSummary);
         WireChoices(carriers, selectedLocations, RefreshSummary);
@@ -427,9 +439,11 @@ internal sealed partial class MainForm
         ReadRestrictions();
         foreach (var table in restrictionTables.Values) table.ManagedValuesChanged += RefreshRestrictions;
         WarehouseRestrictionEraChanged += RefreshRestrictions;
+        WarehouseWeaponCatalogChanged += RefreshCatalog;
         root.Disposed += (_, _) =>
         {
             WarehouseRestrictionEraChanged -= RefreshRestrictions;
+            WarehouseWeaponCatalogChanged -= RefreshCatalog;
             foreach (var table in restrictionTables.Values) table.ManagedValuesChanged -= RefreshRestrictions;
         };
         WarehouseRulesRestored += RestoreRules;
@@ -444,17 +458,6 @@ internal sealed partial class MainForm
 
         Dictionary<string, string[]>? MissionRules() => mission.SelectedItem is string name &&
             settings.Rules.TryGetValue(name, out var rules) ? rules : null;
-
-        void ResizeMatchToolbar()
-        {
-            WarehouseLayoutProbe.Count(WarehouseLayoutProbe.Counter.MatchToolbar);
-            if (controls.Width == 0) return;
-            var content = controls.GetPreferredSize(new Size(controls.Width, 0));
-            var height = Math.Max(Zoomed(33), content.Height);
-            if (matchToolbar.Height == height) return;
-            matchToolbar.Height = height;
-            ResizeAirbaseViewport();
-        }
 
         int AirbaseHeightFor(int weaponHeight)
         {
@@ -474,6 +477,15 @@ internal sealed partial class MainForm
             if (locations.Height != height) locations.Height = height;
         }
 
+        void RefreshCatalog()
+        {
+            var catalog = WarehouseWeaponCatalog.Value.Entries;
+            extraWeapons.UnionWith(settings.Rules.Values.SelectMany(rules => rules.Keys)
+                .Concat(selectedWeapons).Where(id => !catalog.ContainsKey(id)));
+            weaponIndex = null;
+            RefreshWeapons();
+        }
+
         void RefreshWeapons()
         {
             using var trace = WarehouseLayoutProbe.Enter("refresh weapon results");
@@ -483,6 +495,7 @@ internal sealed partial class MainForm
             var visible = selectedOnly ? selectedWeapons.Order(StringComparer.Ordinal).ToArray() : matches;
             if (!((string[])weapons.Tag!).AsSpan().SequenceEqual(visible))
             {
+                weapons.ClearCellHover();
                 weapons.Tag = visible;
                 if (weapons.RowCount != visible.Length) weapons.RowCount = visible.Length;
                 if (visible.Length > 0 && weapons.FirstDisplayedScrollingRowIndex > 0)
@@ -490,10 +503,7 @@ internal sealed partial class MainForm
                 weapons.ClearSelection();
             }
             weapons.Invalidate();
-            selectMatches.Enabled = !selectedOnly && matches.Length > 0;
-            selectMatches.Text = $"Select all {matches.Length} matches";
-            matchCount.Text = $"{matches.Length} {(matches.Length == 1 ? "match" : "matches")}";
-            showSelected.Text = selectedOnly ? "Show matches" : $"Show selected ({selectedWeapons.Count})";
+            updateMatchToolbar(matches.Length, selectedWeapons.Count, selectedOnly);
         }
 
         void RefreshMapDetails(bool locationChecksChanged = false)
@@ -539,7 +549,7 @@ internal sealed partial class MainForm
                 settings.Rules[name] = new(previousRules, StringComparer.Ordinal);
                 var addedWeapon = false;
                 foreach (var id in previousRules.Keys)
-                    if (!WarehouseWeaponCatalog.Value.ContainsKey(id)) addedWeapon |= extraWeapons.Add(id);
+                    if (!WarehouseWeaponCatalog.Value.Entries.ContainsKey(id)) addedWeapon |= extraWeapons.Add(id);
                 if (addedWeapon)
                 {
                     weaponIndex = null;
@@ -598,12 +608,13 @@ internal sealed partial class MainForm
             WireEquipmentChoiceToggle(list, Toggle);
         }
 
-        void ShowLocationRows(DataGridView list, string[] values, bool checksChanged)
+        void ShowLocationRows(SmoothDataGridView list, string[] values, bool checksChanged)
         {
             var current = (string[])list.Tag!;
             list.Tag = values;
             if (!ReferenceEquals(current, values) && !current.AsSpan().SequenceEqual(values))
             {
+                list.ClearCellHover();
                 if (list.RowCount != values.Length) list.RowCount = values.Length;
                 if (values.Length > 0 && list.FirstDisplayedScrollingRowIndex > 0)
                     list.FirstDisplayedScrollingRowIndex = 0;
@@ -628,11 +639,14 @@ internal sealed partial class MainForm
             }
 
             var changes = new List<string>();
-            if (add > 0) changes.Add($"Add {add} {(add == 1 ? "rule" : "rules")}");
-            if (update > 0) changes.Add($"Update {update} {(update == 1 ? "rule" : "rules")}");
-            summary.Text = changes.Count > 0 ? string.Join(" · ", changes) : "No rule changes";
-            detail.Text = $"{selectedWeapons.Count} selected · {selectedLocations.Count} {(selectedLocations.Count == 1 ? "warehouse" : "warehouses")} allowed"
-                + (update > 0 ? ". Updating replaces the existing warehouse list." : "");
+            if (add > 0) changes.Add(add == 1 ? ManagerLocalization.Translate("Add 1 rule") : ManagerLocalization.Translate("Add {0} rules", add));
+            if (update > 0) changes.Add(update == 1 ? ManagerLocalization.Translate("Update 1 rule") : ManagerLocalization.Translate("Update {0} rules", update));
+            summary.Text = changes.Count > 0 ? string.Join(" · ", changes) : ManagerLocalization.Translate("No rule changes");
+            detail.Text = selectedLocations.Count == 1
+                ? ManagerLocalization.Translate("{0} selected · 1 warehouse allowed", selectedWeapons.Count)
+                : ManagerLocalization.Translate("{0} selected · {1} warehouses allowed", selectedWeapons.Count, selectedLocations.Count);
+            if (update > 0)
+                detail.Text = ManagerLocalization.Translate("{0}. Updating replaces the existing warehouse list.", detail.Text);
             detail.Tag = update > 0;
             detail.ForeColor = update > 0 ? UndoMutedText : HelpTextColor;
             var restrictedCount = 0;
@@ -648,9 +662,14 @@ internal sealed partial class MainForm
             {
                 var restriction = restrictions[firstRestricted];
                 var otherCount = restrictedCount - 1;
-                selectionWarning.Text = $"{WeaponLabel(firstRestricted)} {restriction.Reason}. This location rule has no effect"
-                    + (restriction.Key == "ForbiddWeaponsInAllEra" ? "." : " in this era.")
-                    + (otherCount == 0 ? "" : $" {otherCount} more selected {(otherCount == 1 ? "weapon is" : "weapons are")} also restricted or forbidden.");
+                var weapon = WeaponLabel(firstRestricted);
+                selectionWarning.Text = restriction.Key == "ForbiddWeaponsInAllEra"
+                    ? ManagerLocalization.Translate("{0} {1}. This location rule has no effect.", weapon, restriction.Reason)
+                    : ManagerLocalization.Translate("{0} {1}. This location rule has no effect in this era.", weapon, restriction.Reason);
+                if (otherCount > 0)
+                    selectionWarning.Text += " " + (otherCount == 1
+                        ? ManagerLocalization.Translate("1 more selected weapon is also restricted or forbidden.")
+                        : ManagerLocalization.Translate("{0} more selected weapons are also restricted or forbidden.", otherCount));
                 canReview = CanReviewRestriction(restriction.Key);
             }
             summary.Visible = firstRestricted is null;
@@ -658,7 +677,6 @@ internal sealed partial class MainForm
             selectionReview.Visible = canReview;
             selectionReview.Tag = canReview ? (Action)(() => ReviewRestriction(firstRestricted!, () => selectionReview)) : null;
             apply.Enabled = add + update > 0;
-            if (!selectedOnly) showSelected.Text = $"Show selected ({selectedWeapons.Count})";
         }
 
         void ApplySelection()
@@ -713,7 +731,7 @@ internal sealed partial class MainForm
                 var warehouseNames = new Label
                 {
                     Name = "WarehouseRuleLocations", AutoSize = true, Font = GetConfigValueFont(.6f),
-                    Margin = new Padding(0, Zoomed(2), 0, 0), Text = "Allowed warehouses · " + string.Join(", ", names)
+                    Margin = new Padding(0, Zoomed(2), 0, 0), Text = ManagerLocalization.Translate("Allowed warehouses · {0}", string.Join(", ", names))
                 };
                 text.Controls.Add(warehouseNames);
                 var badge = WarningLabel("");
@@ -724,7 +742,7 @@ internal sealed partial class MainForm
                 badge.SizeChanged += (_, _) => RoundRuleBadge(badge);
                 RoundRuleBadge(badge);
                 caption.Controls.Add(badge);
-                var review = RestrictionLink("Review restriction");
+                var review = RestrictionLink(ManagerLocalization.Translate("Review restriction"));
                 review.Tag = (Action)(() => ReviewRestriction(id, () => FindSavedReviewTarget(name, id)));
                 text.Controls.Add(review);
                 var rule = new SavedWarehouseRule(id, badge, review);
@@ -732,7 +750,7 @@ internal sealed partial class MainForm
                 UpdateRuleRestriction(rule);
                 text.SizeChanged += (_, _) => warehouseNames.MaximumSize = new Size(Math.Max(1, text.Width - Zoomed(8)), 0);
                 ruleRow.Controls.Add(text, 0, 0);
-                var edit = RuleAction("Edit", () =>
+                var edit = RuleAction(ManagerLocalization.Translate("Edit"), () =>
                 {
                     loadingSavedRule = true;
                     try { mission.SelectedItem = name; }
@@ -745,9 +763,10 @@ internal sealed partial class MainForm
                     RefreshWeapons();
                     RefreshMapDetails(locationChecksChanged: true);
                 });
+                edit.Name = "WarehouseEditRule";
                 edit.Enabled = settings.Catalog.ContainsKey(name);
                 ruleRow.Controls.Add(edit, 1, 0);
-                var remove = RuleAction("Remove", () =>
+                var remove = RuleAction(ManagerLocalization.Translate("Remove"), () =>
                 {
                     if (!CommitRules(name, edited => edited.Remove(id)) || !Equals(mission.SelectedItem, name)) return;
                     selectedWeapons.Remove(id);
@@ -777,14 +796,16 @@ internal sealed partial class MainForm
             var era = ConfigConditions.Normalize(ConfigConditions.FindSource(document, "Era")?.ValueText ?? "");
             var (key, eraLabel) = era switch
             {
-                "Coldwar" => ("restrictedWeapons", "Cold War"),
-                "Gulfwar" => ("restrictedWeapons", "Gulf War"),
-                "Vietnam" => (restrictionTables.ContainsKey("restrictedWeaponsVietnam") ? "restrictedWeaponsVietnam" : "restrictedWeapons", "Vietnam"),
+                "Coldwar" => ("restrictedWeapons", ManagerLocalization.Translate("Cold War")),
+                "Gulfwar" => ("restrictedWeapons", ManagerLocalization.Translate("Gulf War")),
+                "Vietnam" => (restrictionTables.ContainsKey("restrictedWeaponsVietnam") ? "restrictedWeaponsVietnam" : "restrictedWeapons", ManagerLocalization.Translate("Vietnam")),
                 _ => ("", "")
             };
-            AddRestrictions("ForbiddWeaponsInAllEra", "Forbidden in all eras", "is forbidden in all eras");
+            AddRestrictions("ForbiddWeaponsInAllEra", ManagerLocalization.Translate("Forbidden in all eras"),
+                ManagerLocalization.Translate("is forbidden in all eras"));
             eraRestrictionKey = key;
-            AddRestrictions(key, "Inactive in " + eraLabel, "is restricted in " + eraLabel);
+            AddRestrictions(key, ManagerLocalization.Translate("Inactive in {0}", eraLabel),
+                ManagerLocalization.Translate("is restricted in {0}", eraLabel));
         }
 
         void AddRestrictions(string key, string badge, string reason)
@@ -841,7 +862,7 @@ internal sealed partial class MainForm
                 header.ColumnCount = 2;
                 header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
                 header.Controls.Add(RuleTitle(table.GuiLabel ?? GetConfiguredGroupLabel(table.Key)), 0, 0);
-                var back = RestrictionLink("Back to location rule");
+                var back = RestrictionLink(ManagerLocalization.Translate("Back to location rule"));
                 back.Name = "WarehouseRestrictionBack:" + table.Key;
                 back.Margin = new Padding(Zoomed(8), 0, 0, 0);
                 back.Anchor = AnchorStyles.Right;
@@ -899,7 +920,7 @@ internal sealed partial class MainForm
             var row = map?.Controls.Cast<Control>().FirstOrDefault(control =>
                 control.Tag is SavedWarehouseRule rule && rule.WeaponId == id);
             if (row?.Tag is SavedWarehouseRule savedRule && savedRule.Review.CanFocus) return savedRule.Review;
-            return row?.Controls.OfType<Button>().FirstOrDefault(button => button.Enabled && button.Text == "Edit");
+            return row?.Controls.OfType<Button>().FirstOrDefault(button => button.Enabled && button.Name == "WarehouseEditRule");
         }
 
         void CloseReview()
@@ -1021,7 +1042,7 @@ internal sealed partial class MainForm
                 return false;
             }
 
-            SetUndoAction("warehouse weapon locations", () =>
+            SetUndoAction(UndoDescription("Ui.Common.WarehouseWeaponLocations2"), () =>
             {
                 if (document.SetWarehouseWeaponRulesText(previous))
                     WarehouseRulesRestored?.Invoke(document, name, previousRules);
@@ -1072,7 +1093,7 @@ internal sealed partial class MainForm
             var expanded = initiallyExpanded;
             var toggle = ActionButton(expanded ? "▾" : "▸");
             toggle.Name = name;
-            toggle.AccessibleName = (expanded ? "Collapse " : "Expand ") + label;
+            toggle.AccessibleName = expanded ? ManagerLocalization.Translate("Collapse {0}", label) : ManagerLocalization.Translate("Expand {0}", label);
             content.Visible = expanded;
             update?.Invoke(expanded);
             toggle.Font = GetConfigValueFont(2.85f, FontStyle.Bold);
@@ -1094,7 +1115,7 @@ internal sealed partial class MainForm
                     try
                     {
                         toggle.Text = expanded ? "▾" : "▸";
-                        toggle.AccessibleName = (expanded ? "Collapse " : "Expand ") + label;
+                        toggle.AccessibleName = expanded ? ManagerLocalization.Translate("Collapse {0}", label) : ManagerLocalization.Translate("Expand {0}", label);
                         content.Visible = expanded;
                         update?.Invoke(expanded);
                     }
@@ -1110,17 +1131,36 @@ internal sealed partial class MainForm
         PreviewButton ActionButton(string label, Action? action = null) => MakeWarehouseActionButton(label, action);
     }
 
+    private static string EquipmentMatchCount(int count) => count == 1
+        ? ManagerLocalization.Translate("1 match") : ManagerLocalization.Translate("{0} matches", count);
+
     private SmoothDataGridView MakeEquipmentChoiceGrid(string name, string label,
         Func<DataGridView, int, string?>? statusText = null, bool virtualMode = false,
-        Func<DataGridView, int, string?>? dcsId = null, Func<DataGridView, int, string?>? pendingStatus = null)
+        Func<DataGridView, int, string?>? dcsId = null, Func<DataGridView, int, string?>? pendingStatus = null,
+        Func<int, bool>? flightTemplateCanToggle = null, Func<int, bool>? flightTemplateIsSelected = null)
     {
-        var rowFont = GetConfigValueFont(.6f);
+        var rowFont = GetConfigValueFont(flightTemplateCanToggle is null ? 1.6f : .6f);
         var badgeFont = pendingStatus is null ? rowFont : GetConfigValueFont(-1f, FontStyle.Bold);
         var annotationGap = Zoomed(6);
         var badgePadding = Zoomed(4);
         var rowHeight = Math.Max(Zoomed(30), rowFont.Height + Zoomed(7));
+        var activatedCaption = statusText is null ? "" : ManagerLocalization.Translate("Activated for AI");
+        var usedCaption = statusText is null ? "" : ManagerLocalization.Translate("Used by AI");
+        var newCaption = statusText is null ? "" : ManagerLocalization.Translate("New");
+        var addedCaption = pendingStatus is null ? "" : ManagerLocalization.Translate("ADDED");
+        var removedCaption = pendingStatus is null ? "" : ManagerLocalization.Translate("REMOVED");
+        var checkboxSize = Zoomed(13);
+        var checkboxStroke = Zoomed(2);
+        var badgeRadius = Zoomed(3);
+        var badgeHeightPadding = Zoomed(2);
+        const TextFormatFlags badgeMeasure = TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
+        var addedSize = flightTemplateCanToggle is null ? Size.Empty :
+            TextRenderer.MeasureText(addedCaption, badgeFont, Size.Empty, badgeMeasure);
+        var removedSize = flightTemplateCanToggle is null ? Size.Empty :
+            TextRenderer.MeasureText(removedCaption, badgeFont, Size.Empty, badgeMeasure);
         var list = new SmoothDataGridView
         {
+            HoverOutlineRadius = Zoomed(4),
             EquipmentRowId = dcsId ?? statusText,
             EquipmentRowChange = pendingStatus,
             Name = name, AccessibleName = label, Dock = DockStyle.Top, Margin = Padding.Empty,
@@ -1128,11 +1168,12 @@ internal sealed partial class MainForm
             AllowUserToResizeRows = false, ReadOnly = true, VirtualMode = virtualMode, MultiSelect = false, StandardTab = true, RowHeadersVisible = false,
             ColumnHeadersVisible = false, ScrollBars = ScrollBars.Vertical, BorderStyle = BorderStyle.None,
             RowTemplate = { Height = rowHeight }, CellBorderStyle = DataGridViewCellBorderStyle.None,
+            DefaultCellStyle = { Font = rowFont },
             SelectionMode = DataGridViewSelectionMode.FullRowSelect
         };
         list.Columns.Add(new DataGridViewCheckBoxColumn
         {
-            HeaderText = "Selected", Width = Zoomed(24), MinimumWidth = Zoomed(24), FlatStyle = FlatStyle.Flat
+            HeaderText = ManagerLocalization.Translate("Selected"), Width = Zoomed(24), MinimumWidth = Zoomed(24), FlatStyle = FlatStyle.Flat
         });
         list.Columns.Add(new DataGridViewTextBoxColumn
         {
@@ -1154,6 +1195,17 @@ internal sealed partial class MainForm
                 ? e.Value is true
                 : list.Rows[e.RowIndex].Cells[0].Value is true;
             var bounds = e.CellBounds;
+            if (flightTemplateCanToggle is not null)
+            {
+                var pending = e.ColumnIndex == 1 ? pendingStatus?.Invoke(list, e.RowIndex) : null;
+                var size = pending == "ADDED" ? addedSize : removedSize;
+                var caption = pending switch { "ADDED" => addedCaption, "REMOVED" => removedCaption, _ => pending };
+                var badgeSize = new Size(size.Width + 2 * badgePadding, size.Height + badgeHeightPadding);
+                PaintAiFlightCell(list, e, rowFont, isChecked, flightTemplateCanToggle(e.RowIndex),
+                    list.IsCellHovered(e.ColumnIndex, e.RowIndex), flightTemplateIsSelected?.Invoke(e.RowIndex) == true,
+                    checkboxSize, checkboxStroke, pending, badgeFont, badgeSize, badgeRadius, annotationGap, caption);
+                return;
+            }
             var background = isChecked ? ConfigSearchSurface.ColorBlend(EditorBackground, SelectionBackground, .45f) : EditorBackground;
             using var fill = new SolidBrush(background);
             graphics.FillRectangle(fill, bounds);
@@ -1161,21 +1213,7 @@ internal sealed partial class MainForm
             graphics.DrawLine(border, bounds.Left, bounds.Bottom - 1, bounds.Right, bounds.Bottom - 1);
             if (e.ColumnIndex == 0)
             {
-                var size = Zoomed(13);
-                var check = new Rectangle(bounds.X + (bounds.Width - size) / 2,
-                    bounds.Y + (bounds.Height - size) / 2, size, size);
-                using var checkFill = new SolidBrush(isChecked ? ConfigSearchSurface.ColorBlend(BrandColor, Color.White, .32f) : InputBackground);
-                graphics.FillRectangle(checkFill, check);
-                graphics.DrawRectangle(border, check);
-                if (isChecked)
-                {
-                    using var mark = new Pen(Color.FromArgb(20, 40, 60), Math.Max(1, Zoomed(2)));
-                    var start = new Point(check.X + size / 5, check.Y + size / 2);
-                    var middle = new Point(check.X + size * 2 / 5, check.Y + size * 3 / 4);
-                    var end = new Point(check.X + size * 4 / 5, check.Y + size / 4);
-                    graphics.DrawLine(mark, start, middle);
-                    graphics.DrawLine(mark, middle, end);
-                }
+                PaintEquipmentCheckbox(graphics, bounds, checkboxSize, checkboxStroke, isChecked, border);
             }
             else
             {
@@ -1188,11 +1226,19 @@ internal sealed partial class MainForm
                     var status = statusText?.Invoke(list, e.RowIndex);
                     var pending = pendingStatus?.Invoke(list, e.RowIndex);
                     var trailingSpace = textBounds.Width / 2;
-                    var badgeSize = pending is null ? Size.Empty : TextRenderer.MeasureText(graphics, pending, badgeFont, textBounds.Size, flags);
+                    var pendingCaption = pending switch { "ADDED" => addedCaption, "REMOVED" => removedCaption, _ => pending };
+                    var badgeSize = pending is null ? Size.Empty : TextRenderer.MeasureText(graphics, pendingCaption, badgeFont, textBounds.Size, flags);
                     var badgeWidth = pending is null ? 0 : badgeSize.Width + badgePadding * 2;
                     if (badgeWidth + annotationGap > trailingSpace) badgeWidth = 0;
                     if (badgeWidth > 0) trailingSpace -= badgeWidth + annotationGap;
-                    var annotation = status is null ? "" : "· " + status;
+                    var statusCaption = status switch
+                    {
+                        "Activated for AI" => activatedCaption,
+                        "Used by AI" => usedCaption,
+                        "New" => newCaption,
+                        _ => status
+                    };
+                    var annotation = statusCaption is null ? "" : "· " + statusCaption;
                     var annotationWidth = status is null ? 0 : Math.Min(Math.Max(0, trailingSpace - annotationGap),
                         TextRenderer.MeasureText(graphics, annotation, rowFont, textBounds.Size, flags).Width);
                     if (annotationWidth > 0) trailingSpace -= annotationWidth + annotationGap;
@@ -1205,19 +1251,9 @@ internal sealed partial class MainForm
                             TextRenderer.MeasureText(graphics, label, rowFont, labelBounds.Size, flags).Width) + annotationGap;
                         if (badgeWidth > 0)
                         {
-                            var height = Math.Min(badgeSize.Height + Zoomed(2), textBounds.Height);
+                            var height = Math.Min(badgeSize.Height + badgeHeightPadding, textBounds.Height);
                             var badgeBounds = new Rectangle(x, textBounds.Y + (textBounds.Height - height) / 2, badgeWidth, height);
-                            var dark = IsDarkPalette();
-                            var (badgeBackground, badgeForeground) = pending == "ADDED"
-                                ? dark ? (Color.FromArgb(35, 61, 53), Color.FromArgb(160, 230, 191))
-                                       : (Color.FromArgb(212, 240, 225), Color.FromArgb(11, 87, 56))
-                                : dark ? (Color.FromArgb(69, 53, 34), Color.FromArgb(255, 207, 135))
-                                       : (Color.FromArgb(250, 233, 201), Color.FromArgb(120, 67, 0));
-                            using var badgeFill = new SolidBrush(badgeBackground);
-                            using var badgeShape = ConfigSearchSurface.RoundedRectangle(badgeBounds, Zoomed(3));
-                            graphics.FillPath(badgeFill, badgeShape);
-                            TextRenderer.DrawText(graphics, pending!, badgeFont, badgeBounds, badgeForeground,
-                                flags | TextFormatFlags.HorizontalCenter);
+                            PaintEquipmentChangeBadge(graphics, pending!, badgeFont, badgeBounds, badgeRadius, pendingCaption);
                             x += badgeWidth + annotationGap;
                         }
                         if (annotationWidth > 0)
@@ -1234,23 +1270,61 @@ internal sealed partial class MainForm
             e.Handled = true;
         };
         return list;
+
     }
 
-    private Control MakeEquipmentListResizeGrip(DataGridView grid, DataGridView pairedGrid, Control layout,
+    private static void PaintEquipmentChangeBadge(Graphics graphics, string status, Font font, Rectangle bounds, int radius, string? caption = null)
+    {
+        var dark = IsDarkPalette();
+        var (background, foreground) = status == "ADDED"
+            ? dark ? (Color.FromArgb(35, 61, 53), Color.FromArgb(160, 230, 191))
+                   : (Color.FromArgb(212, 240, 225), Color.FromArgb(11, 87, 56))
+            : dark ? (Color.FromArgb(69, 53, 34), Color.FromArgb(255, 207, 135))
+                   : (Color.FromArgb(250, 233, 201), Color.FromArgb(120, 67, 0));
+        using var fill = new SolidBrush(background);
+        using var shape = ConfigSearchSurface.RoundedRectangle(bounds, radius);
+        graphics.FillPath(fill, shape);
+        TextRenderer.DrawText(graphics, caption ?? status, font, bounds, foreground,
+            TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter |
+            TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.HorizontalCenter);
+    }
+
+    private static void PaintEquipmentCheckbox(Graphics graphics, Rectangle bounds, int size, int stroke, bool isChecked, Pen border)
+    {
+        var check = new Rectangle(bounds.X + (bounds.Width - size) / 2,
+            bounds.Y + (bounds.Height - size) / 2, size, size);
+        using var checkFill = new SolidBrush(isChecked ? ConfigSearchSurface.ColorBlend(BrandColor, Color.White, .32f) : InputBackground);
+        graphics.FillRectangle(checkFill, check);
+        graphics.DrawRectangle(border, check);
+        if (!isChecked) return;
+
+        using var mark = new Pen(Color.FromArgb(20, 40, 60), stroke);
+        var start = new Point(check.X + size / 5, check.Y + size / 2);
+        var middle = new Point(check.X + size * 2 / 5, check.Y + size * 3 / 4);
+        var end = new Point(check.X + size * 4 / 5, check.Y + size / 4);
+        graphics.DrawLine(mark, start, middle);
+        graphics.DrawLine(mark, middle, end);
+    }
+
+    private Control MakeEquipmentListResizeGrip(DataGridView grid, DataGridView? pairedGrid, Control layout,
         int defaultRows, Func<int, int>? pairedHeightFor = null, int minimumRows = 3, string? preferenceKey = null)
     {
         const int maximumRows = 30;
         var grip = new EquipmentListResizeGrip
         {
             Name = "EquipmentResize:" + grid.Name,
-            AccessibleName = "Resize " + grid.AccessibleName + " and " + pairedGrid.AccessibleName,
-            AccessibleDescription = "Drag vertically or use the Up and Down arrow keys to resize both lists.",
+            AccessibleName = pairedGrid is null ? ManagerLocalization.Translate("Resize {0}", grid.AccessibleName)
+                : ManagerLocalization.Translate("Resize {0} and {1}", grid.AccessibleName, pairedGrid.AccessibleName),
+            AccessibleDescription = pairedGrid is null
+                ? ManagerLocalization.Translate("Drag vertically or use the Up and Down arrow keys to resize the list.")
+                : ManagerLocalization.Translate("Drag vertically or use the Up and Down arrow keys to resize both lists."),
             Dock = DockStyle.Top,
             Height = Zoomed(14),
             Margin = Padding.Empty,
             Cursor = Cursors.SizeNS
         };
-        _toolTip.SetToolTip(grip, "Drag up or down to resize both lists.");
+        _toolTip.SetToolTip(grip, pairedGrid is null ? ManagerLocalization.Translate("Drag up or down to resize the list.")
+            : ManagerLocalization.Translate("Drag up or down to resize both lists."));
         var rowHeight = grid.RowTemplate.Height;
         var heightKey = preferenceKey ?? grid.Name;
         var preferredHeight = Math.Clamp(_settings.EquipmentListRows.GetValueOrDefault(heightKey, defaultRows),
@@ -1265,19 +1339,19 @@ internal sealed partial class MainForm
         void ApplyHeight()
         {
             var pairedHeight = pairedHeightFor?.Invoke(preferredHeight) ?? preferredHeight;
-            if (grid.Height == preferredHeight && pairedGrid.Height == pairedHeight) return;
+            if (grid.Height == preferredHeight && (pairedGrid is null || pairedGrid.Height == pairedHeight)) return;
             using var trace = WarehouseLayoutProbe.Enabled
                 ? WarehouseLayoutProbe.Enter("set equipment list height", $"grid={grid.Name} old={grid.Height} new={preferredHeight} count={grid.RowCount}")
                 : null;
             var firstPane = grid.Parent;
-            var secondPane = pairedGrid.Parent;
+            var secondPane = pairedGrid?.Parent;
             layout.SuspendLayout();
             firstPane?.SuspendLayout();
             secondPane?.SuspendLayout();
             try
             {
                 grid.Height = preferredHeight;
-                pairedGrid.Height = pairedHeight;
+                if (pairedGrid is not null) pairedGrid.Height = pairedHeight;
             }
             finally
             {
@@ -1432,7 +1506,7 @@ internal sealed partial class MainForm
         protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
     }
 
-    private PreviewButton MakeWarehouseActionButton(string label, Action? action = null)
+    private PreviewButton MakeWarehouseActionButton(string label, Action? action = null, bool equipmentAction = false)
     {
         var button = new PreviewButton
         {
@@ -1441,11 +1515,90 @@ internal sealed partial class MainForm
             MinimumSize = new Size(0, Zoomed(28))
         };
         StyleButton(button);
+        if (equipmentAction)
+        {
+            button.Font = GetConfigSectionFont();
+            button.Padding = new Padding(Zoomed(12), Zoomed(3), Zoomed(12), Zoomed(3));
+            button.MinimumSize = new Size(0, Zoomed(34));
+            button.Size = button.PreferredSize;
+        }
         if (action is not null) button.Click += (_, _) => action();
         return button;
     }
 
-    private Control MakeEquipmentSearchRow(TextBox search, WheelSafeComboBox? typeFilter)
+    private (TableLayoutPanel Row, Action<int, int, bool> Update, Action<Action, Action, Action> Wire)
+        MakeWeaponSelectionToolbar(string key, bool showMatchCount = false)
+    {
+        var selectMatches = MakeWarehouseActionButton(ManagerLocalization.Lookup("Ui.Common.SelectAll0Matches", "0000"));
+        selectMatches.Name = "WeaponSelectMatches:" + key;
+        var showSelected = MakeWarehouseActionButton(ManagerLocalization.Lookup("Ui.Common.ShowSelected0", "0000"));
+        showSelected.Name = "WeaponShowSelected:" + key;
+        foreach (var button in new[] { selectMatches, showSelected })
+        {
+            button.Size = button.GetPreferredSize(Size.Empty);
+            button.AutoSize = false;
+        }
+        var clear = new LinkLabel
+        {
+            Name = "WeaponClearSelection:" + key, AutoSize = true,
+            Text = ManagerLocalization.Lookup("Ui.Common.ClearSelection"), LinkBehavior = LinkBehavior.HoverUnderline,
+            Margin = new Padding(Zoomed(4), Zoomed(6), 0, 0)
+        };
+        var controls = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill, WrapContents = true, Margin = Padding.Empty,
+            Controls = { selectMatches, showSelected, clear }
+        };
+        var minimumHeight = Zoomed(33);
+        var row = new TableLayoutPanel
+        {
+            Name = "WeaponSelectionToolbar:" + key, Dock = DockStyle.Top,
+            Height = minimumHeight, ColumnCount = showMatchCount ? 2 : 1, Margin = Padding.Empty
+        };
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        row.Controls.Add(controls, 0, 0);
+        Label? matchCount = null;
+        if (showMatchCount)
+        {
+            matchCount = new Label
+            {
+                AutoSize = false, Width = Math.Max(Zoomed(88), TextRenderer.MeasureText(ManagerLocalization.Translate("{0} matches", "0000"), Font).Width),
+                Height = Zoomed(22), TextAlign = ContentAlignment.TopRight,
+                Margin = new Padding(Zoomed(4), Zoomed(7), 0, 0)
+            };
+            row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            row.Controls.Add(matchCount, 1, 0);
+        }
+        controls.SizeChanged += (_, _) => Resize();
+        selectMatches.SizeChanged += (_, _) => Resize();
+        showSelected.SizeChanged += (_, _) => Resize();
+        return (row, Update, Wire);
+
+        void Wire(Action select, Action toggleView, Action clearSelection)
+        {
+            selectMatches.Click += (_, _) => select();
+            showSelected.Click += (_, _) => toggleView();
+            clear.LinkClicked += (_, _) => clearSelection();
+        }
+
+        void Resize()
+        {
+            WarehouseLayoutProbe.Count(WarehouseLayoutProbe.Counter.MatchToolbar);
+            if (controls.Width == 0) return;
+            var height = Math.Max(minimumHeight, controls.GetPreferredSize(new Size(controls.Width, 0)).Height);
+            if (row.Height != height) row.Height = height;
+        }
+        void Update(int matches, int selected, bool selectedOnly)
+        {
+            selectMatches.Enabled = !selectedOnly && matches > 0;
+            selectMatches.Text = ManagerLocalization.Lookup("Ui.Common.SelectAll0Matches", matches);
+            showSelected.Text = selectedOnly ? ManagerLocalization.Lookup("Ui.Common.ShowMatches")
+                : ManagerLocalization.Lookup("Ui.Common.ShowSelected0", selected);
+            if (matchCount is not null) matchCount.Text = EquipmentMatchCount(matches);
+        }
+    }
+
+    private Control MakeEquipmentSearchRow(TextBox search, WheelSafeComboBox? typeFilter, PreviewButton? action = null)
     {
         var searchFrame = new ConfigSearchSurface(search)
         {
@@ -1463,13 +1616,21 @@ internal sealed partial class MainForm
         typeFilter.Anchor = AnchorStyles.Left | AnchorStyles.Right;
         var searchRow = new TableLayoutPanel
         {
-            Dock = DockStyle.Top, ColumnCount = 2, Height = Math.Max(searchFrame.Height, typeFilter.Height),
+            Dock = DockStyle.Top, ColumnCount = action is null ? 2 : 3, Height = Math.Max(searchFrame.Height, typeFilter.Height),
             Margin = new Padding(0, 0, 0, Zoomed(4))
         };
         searchRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         searchRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, typeFilter.Width));
         searchRow.Controls.Add(searchFrame, 0, 0);
         searchRow.Controls.Add(typeFilter, 1, 0);
+        if (action is not null)
+        {
+            searchRow.Height = Math.Max(searchRow.Height, action.PreferredSize.Height);
+            action.Margin = new Padding(Zoomed(6), 0, 0, 0);
+            action.Anchor = AnchorStyles.Left;
+            searchRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            searchRow.Controls.Add(action, 2, 0);
+        }
         return searchRow;
     }
 
@@ -1494,6 +1655,7 @@ internal sealed partial class MainForm
         private readonly bool _outlined;
         internal bool Shaded { get; }
         internal Control? SectionHeading { get; set; }
+        internal Color OutlineColor { get; set; }
 
         internal WarehouseCard(int radius, bool outlined = true, bool shaded = false)
         {
@@ -1521,7 +1683,7 @@ internal sealed partial class MainForm
                 {
                     switch (child)
                     {
-                        case WarehouseCard or ConfigSearchSurface:
+                        case WarehouseCard or ConfigSearchSurface or AiFlightEditor:
                         case Label badge when Equals(badge.Tag, ImportedNewBadgeTag):
                             break;
                         case DataGridView grid:
@@ -1576,7 +1738,7 @@ internal sealed partial class MainForm
             base.OnPaint(e);
             if (!_outlined || ClientSize.Width < 2 * _radius || ClientSize.Height < 2 * _radius) return;
             using var outline = ConfigSearchSurface.RoundedRectangle(new RectangleF(.5f, .5f, Width - 1, Height - 1), _radius);
-            using var pen = new Pen(BorderColor);
+            using var pen = new Pen(OutlineColor.IsEmpty ? BorderColor : OutlineColor);
             if (SectionHeading is { } heading)
             {
                 // Keep the existing content insets while extending the header fill to the rounded outline.
@@ -1595,7 +1757,7 @@ internal sealed partial class MainForm
     }
 
     private static string WeaponLabel(string id) =>
-        WarehouseWeaponCatalog.Value.TryGetValue(id, out var entry) ? entry.Label : WarehouseWeaponName(id);
+        WarehouseWeaponCatalog.Value.Entries.TryGetValue(id, out var entry) ? entry.Label : WarehouseWeaponName(id);
 
     private static string WarehouseWeaponName(string id) => id switch
     {
@@ -1624,13 +1786,15 @@ internal sealed partial class MainForm
     }
 
     private static bool IsWarehouseRestrictionList(string key) =>
-        key is "ForbiddWeaponsInAllEra" or "restrictedWeapons" or "restrictedWeaponsVietnam";
+        ConfigStringListTable.IsWeaponRestrictionKey(key);
 
     private static bool IsWeaponList(string key) =>
-        IsWarehouseRestrictionList(key) || key == "WarehouseWeaponCaps";
+        ConfigStringListTable.IsWeaponListKey(key);
 
     private static bool IsEquipmentList(string key) =>
         IsWeaponList(key) || key.StartsWith("allowedPlanes", StringComparison.Ordinal) || key == "restockAircraft";
+
+    private readonly Dictionary<string, (string Text, int TypeIndex)> _restrictionFilters = new(StringComparer.Ordinal);
 
     private Control BuildEquipmentChecklist(ConfigStringListTable table, string categoryName)
     {
@@ -1639,8 +1803,11 @@ internal sealed partial class MainForm
         var title = metadata?.Label ?? table.GuiLabel ?? GetConfiguredGroupLabel(table.Key);
         var helpText = !string.IsNullOrWhiteSpace(metadata?.Help) ? metadata.Help : table.Description;
         var weapons = IsWeaponList(table.Key);
-        var itemName = weapons ? "weapon" : "aircraft";
-        var itemsName = weapons ? "weapons" : "aircraft";
+        var caps = table.Key == CapsTableKey;
+        var inAircraftWeapons = categoryName.Equals(WarehouseWeaponCategory, StringComparison.OrdinalIgnoreCase);
+        var rememberFilter = inAircraftWeapons && IsWarehouseRestrictionList(table.Key);
+        var savedFilter = rememberFilter ? _restrictionFilters.GetValueOrDefault(table.Key) : default;
+        var inlineWeaponActions = inAircraftWeapons && weapons;
         var group = new WarehouseCard(Zoomed(5), outlined: false);
         group.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         void AddRow(Control control)
@@ -1654,14 +1821,15 @@ internal sealed partial class MainForm
         {
             Dock = DockStyle.Top, AutoSize = true, Margin = Padding.Empty, Padding = GetTableHeaderPadding()
         };
-        header.Controls.Add(new Label { Text = title, AutoSize = true, Margin = GetTableHeaderLabelMargin() });
+        header.Controls.Add(new Label { Text = _localization.ConfigText(table.Key, "Label", title), AutoSize = true, Margin = GetTableHeaderLabelMargin() });
         if (!string.IsNullOrWhiteSpace(helpText)) header.Controls.Add(MakeHelpButton(title, helpText, table.Key));
         AddRow(header);
         ConfigureTableHeaderSizing(group, header);
 
         StringListRequirementBinding? binding = null;
-        var activeLabel = table.GuiActiveLabel ?? (weapons ? "Saved rules" : "Allowed aircraft");
-        var availableLabel = weapons ? "Available weapons" : "Available aircraft";
+        var activeLabel = table.GuiActiveLabel is { } guiLabel ? ManagerLocalization.Translate(guiLabel)
+            : weapons ? ManagerLocalization.Translate("Saved rules") : ManagerLocalization.Translate("Allowed aircraft");
+        var availableLabel = weapons ? ManagerLocalization.Translate("Available weapons") : ManagerLocalization.Translate("Available aircraft");
         var activeCount = MakeCount("EquipmentActiveCount:");
         var count = MakeCount("EquipmentMatchCount:");
         Func<DataGridView, int, string?>? weaponId = weapons ? (list, row) => GetBucketItem(list, row)?.Value : null;
@@ -1670,23 +1838,31 @@ internal sealed partial class MainForm
         var grid = MakeEquipmentChoiceGrid("EquipmentChoices:" + table.Key, availableLabel, StatusText,
             virtualMode: true, dcsId: weaponId, pendingStatus: PendingStatus);
         var checklist = new EquipmentChecklist(active, grid, weapons, activeCount, count);
+        if (weapons)
+        {
+            WarehouseWeaponCatalogChanged += checklist.RefreshCatalog;
+            group.Disposed += (_, _) => WarehouseWeaponCatalogChanged -= checklist.RefreshCatalog;
+        }
         EquipmentChecklists.Add(active, checklist);
         EquipmentChecklists.Add(grid, checklist);
         grid.RowPostPaint += PaintOptionsRowMarker;
 
         var searchInput = new TextBox
         {
-            Name = "EquipmentSearch:" + table.Key, AccessibleName = "Search " + itemsName,
-            PlaceholderText = weapons ? "Search by weapon, aircraft, or DCS ID" : "Search by aircraft name or DCS ID"
+            Name = "EquipmentSearch:" + table.Key,
+            AccessibleName = weapons ? ManagerLocalization.Translate("Search weapons") : ManagerLocalization.Translate("Search aircraft"),
+            PlaceholderText = weapons ? ManagerLocalization.Translate("Search by weapon, aircraft, or DCS ID")
+                : ManagerLocalization.Translate("Search by aircraft name or DCS ID"),
+            Text = savedFilter.Text ?? string.Empty
         };
         var typeFilter = weapons ? MakeEquipmentWeaponTypeFilter("EquipmentType:" + table.Key) : null;
-        var searchRow = MakeEquipmentSearchRow(searchInput, typeFilter);
-        searchRow.Margin = new Padding(0, Zoomed(6), 0, Zoomed(8));
+        if (typeFilter is not null && savedFilter.Text is not null) typeFilter.SelectedIndex = savedFilter.TypeIndex;
 
         var customId = new TextBox
         {
-            Name = "EquipmentCustomId:" + table.Key, AccessibleName = "Custom DCS " + itemName + " ID",
-            PlaceholderText = "Exact DCS " + itemName + " ID"
+            Name = "EquipmentCustomId:" + table.Key,
+            AccessibleName = weapons ? ManagerLocalization.Translate("Custom DCS weapon ID") : ManagerLocalization.Translate("Custom DCS aircraft ID"),
+            PlaceholderText = weapons ? ManagerLocalization.Translate("Exact DCS weapon ID") : ManagerLocalization.Translate("Exact DCS aircraft ID")
         };
         var customFrame = new ConfigSearchSurface(customId, isSearch: false)
         {
@@ -1694,34 +1870,60 @@ internal sealed partial class MainForm
         };
         ApplyConfigInputMetrics(customFrame);
         var custom = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Margin = Padding.Empty };
-        var addCustom = MakeWarehouseActionButton("+ Add custom " + itemName, () =>
+        var addCustom = MakeWarehouseActionButton(weapons ? ManagerLocalization.Translate("+ Add custom weapon")
+            : ManagerLocalization.Translate("+ Add custom aircraft"), () =>
         {
             custom.Visible = !custom.Visible;
             if (custom.Visible) customId.Focus();
-        });
-        var add = MakeWarehouseActionButton("Add", AddCustom);
-        add.MinimumSize = new Size(add.MinimumSize.Width, customFrame.Height);
+        }, equipmentAction: inAircraftWeapons);
+        var add = MakeWarehouseActionButton(ManagerLocalization.Translate("Add"), AddCustom, equipmentAction: inAircraftWeapons);
+        add.MinimumSize = new Size(add.MinimumSize.Width, Math.Max(add.MinimumSize.Height, customFrame.Height));
         custom.Controls.Add(customFrame);
         custom.Controls.Add(add);
         DataGridView selectedGrid = grid;
-        var remove = MakeWarehouseActionButton("Remove entry…", () => RemoveStringListItemRow(table, active, grid, selectedGrid));
+        var remove = MakeWarehouseActionButton(ManagerLocalization.Translate("Remove entry…"), () => RemoveStringListItemRow(table, active, grid, selectedGrid),
+            equipmentAction: inAircraftWeapons);
         remove.Enabled = false;
-        AddRow(new FlowLayoutPanel
+        var actions = new FlowLayoutPanel
         {
             Name = "EquipmentActions:" + table.Key, Dock = DockStyle.Top, AutoSize = true, Margin = Padding.Empty,
             Controls = { addCustom, remove }
-        });
-        AddRow(custom);
+        };
+        var searchRow = MakeEquipmentSearchRow(searchInput, typeFilter, inlineWeaponActions ? addCustom : null);
+        searchRow.Margin = new Padding(0, Zoomed(6), 0, Zoomed(8));
+        if (!inlineWeaponActions)
+        {
+            AddRow(actions);
+            AddRow(custom);
+        }
         custom.Visible = false;
 
         AddRow(searchRow);
+        if (inlineWeaponActions) AddRow(custom);
+        PreviewButton? applyRules = null;
+        if (weapons)
+        {
+            var (toolbar, update, wire) = MakeWeaponSelectionToolbar(table.Key);
+            wire(checklist.SelectAllMatches, checklist.ToggleSelectedView, checklist.ClearWeaponSelection);
+            var apply = MakeWarehouseActionButton(ManagerLocalization.Lookup("Ui.Common.ApplyRules"), ApplySelectedWeapons,
+                equipmentAction: inAircraftWeapons);
+            apply.Name = "WeaponApplySelection:" + table.Key;
+            apply.Enabled = false;
+            apply.Anchor = AnchorStyles.Right;
+            applyRules = apply;
+            checklist.WeaponSelectionChanged += (matches, selected, selectedOnly) =>
+            {
+                update(matches, selected, selectedOnly);
+                apply.Enabled = selected > 0;
+            };
+            AddRow(toolbar);
+        }
 
         var lists = new TableLayoutPanel
         {
             Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 2, RowCount = 1, Margin = Padding.Empty
         };
-        var inAircraftWeapons = categoryName.Equals(WarehouseWeaponCategory, StringComparison.OrdinalIgnoreCase);
         var availableShare = inAircraftWeapons ? 50 : 54;
         lists.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, availableShare));
         lists.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100 - availableShare));
@@ -1746,6 +1948,19 @@ internal sealed partial class MainForm
             ? WarehouseWeaponCategory + ":" + grid.Name
             : null;
         AddRow(MakeEquipmentListResizeGrip(grid, active, lists, defaultRows, preferenceKey: preferenceKey));
+        if (applyRules is not null)
+        {
+            var footer = new TableLayoutPanel
+            {
+                Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 2, RowCount = 1, Margin = Padding.Empty
+            };
+            footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            if (inlineWeaponActions) footer.Controls.Add(actions, 0, 0);
+            footer.Controls.Add(applyRules, 1, 0);
+            AddRow(footer);
+        }
 
         if (table.RequiredValueRules.Count > 0)
         {
@@ -1786,7 +2001,8 @@ internal sealed partial class MainForm
             active.CurrentCell = active.Rows[row].Cells[0];
             DeactivateStringListItemRow(table, active, grid);
         }, checkboxOnly: true);
-        WireEquipmentChoiceToggle(grid, row =>
+        if (weapons) WireEquipmentChoiceToggle(grid, checklist.ToggleWeaponSelection);
+        else WireEquipmentChoiceToggle(grid, row =>
         {
             if (checklist.ItemAt(grid, row) is null) return;
             grid.CurrentCell = grid.Rows[row].Cells[0];
@@ -1794,12 +2010,17 @@ internal sealed partial class MainForm
         }, checkboxOnly: true);
 
         BindManagedStringListRefresh(table, group, values => RefreshStringListGrids(active, grid, table, values));
+        if (savedFilter.Text is not null) Filter(remember: false);
         RefreshStringListGrids(active, grid, table);
         return group;
 
         Label MakeCount(string name) => new()
         {
-            Name = name + table.Key, AutoSize = true, Anchor = AnchorStyles.Right, Margin = Padding.Empty
+            Name = name + table.Key, AutoSize = !inAircraftWeapons, Anchor = AnchorStyles.Right, Margin = Padding.Empty,
+            Size = inAircraftWeapons
+                ? TextRenderer.MeasureText(name == "EquipmentMatchCount:" ? ManagerLocalization.Translate("{0} matches", "0000000000") : "0000000000", Font)
+                : Size.Empty,
+            TextAlign = inAircraftWeapons ? ContentAlignment.MiddleRight : ContentAlignment.TopLeft
         };
 
         WarehouseCard MakeListPane(string label, Label itemCount, DataGridView choices)
@@ -1834,14 +2055,20 @@ internal sealed partial class MainForm
         {
             if (binding is not null) ShowRequiredValueReasons(binding, selectedGrid);
             else if (GetBucketItem(selectedGrid, selectedGrid.CurrentCellAddress.Y) is { } item)
-                remove.Enabled = item.Item is not null || !weapons || !WarehouseWeaponCatalog.Value.ContainsKey(item.Value);
+                remove.Enabled = item.Item is not null || !weapons || !WarehouseWeaponCatalog.Value.Entries.ContainsKey(item.Value);
             else remove.Enabled = false;
         }
 
-        void Filter()
+        void Filter(bool remember = true)
         {
-            var prefix = typeFilter is null ? null : WarehouseWeaponTypes[typeFilter.SelectedIndex].Prefix;
-            checklist.Filter(new EquipmentSearchQuery(searchInput.Text, prefix));
+            var text = searchInput.Text;
+            var typeIndex = typeFilter?.SelectedIndex ?? 0;
+            if (remember && rememberFilter)
+            {
+                if (text.Length == 0 && typeIndex == 0) _restrictionFilters.Remove(table.Key);
+                else _restrictionFilters[table.Key] = (text, typeIndex);
+            }
+            checklist.Filter(new EquipmentSearchQuery(text, typeFilter is null ? null : WarehouseWeaponTypes[typeIndex].Prefix));
         }
 
         void AddCustom()
@@ -1856,6 +2083,69 @@ internal sealed partial class MainForm
             customId.Clear();
             custom.Visible = false;
             addCustom.Focus();
+        }
+
+        void ApplySelectedWeapons()
+        {
+            if (_document is not { } document) return;
+            var matches = checklist.GetSelectedWeapons();
+            if (matches.Length == 0) return;
+            var dialogTitle = caps ? ManagerLocalization.Translate("Inventory caps") : _localization.ConfigText(table.Key, "Label", title);
+            var confirmationKey = caps ? "Ui.InventoryCaps.ConfirmAllWeapons" : "Ui.WeaponRestrictions.ConfirmAllWeapons";
+            if (checklist.AllAvailableWeaponsSelected && MessageBox.Show(this,
+                    ManagerLocalization.Lookup(confirmationKey, matches.Length), dialogTitle,
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+                return;
+
+            try
+            {
+                var values = Array.ConvertAll(matches, item => item.Value);
+                var restore = document.ActivateStringListBatch(table, values, _stringListCatalog.GetValues(document, table.Key));
+                var newValues = matches.Where(item => item.IsNew).Select(item => item.Value).ToArray();
+                var undoKey = caps ? "Ui.Undo.CapWeaponMatches" : "Ui.Undo.RestrictWeaponMatches";
+                SetUndoAction(UndoDescription(undoKey, values.Length), () =>
+                {
+                    restore();
+                    UpdateNewMarkers(restoring: true);
+                }, RefreshWeaponLists, () =>
+                {
+                    var required = document.ResolveRequiredValues(table);
+                    foreach (var value in values)
+                        if (required.IsRequired(value)) return required.RemovalMessage(value);
+                    return null;
+                });
+                UpdateNewMarkers(restoring: false);
+                RefreshWeaponLists();
+                SetChangedStatus();
+
+                void UpdateNewMarkers(bool restoring)
+                {
+                    if (_pendingNewItemSession is not { } session) return;
+                    var changed = false;
+                    foreach (var value in newValues)
+                        changed |= restoring ? session.Restore(table.Key, value) : session.Resolve(table.Key, value);
+                    if (!changed) return;
+                    RefreshNewCategoryVisibility(categoryName, GetDesignerItems(categoryName, includeTableRows: false));
+                    _categoryList.Invalidate();
+                }
+
+                void RefreshWeaponLists()
+                {
+                    if (!grid.IsDisposed)
+                    {
+                        RefreshStringListGrids(active, grid, table);
+                        return;
+                    }
+                    if (_categoryPanelCache.GetValueOrDefault(categoryName) is { } panel &&
+                        panel.Controls.Find(active.Name, searchAllChildren: true).FirstOrDefault() is DataGridView currentActive &&
+                        panel.Controls.Find(grid.Name, searchAllChildren: true).FirstOrDefault() is DataGridView currentAvailable)
+                        RefreshStringListGrids(currentActive, currentAvailable, table);
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, ex.Message, dialogTitle, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
         }
 
         string? StatusText(DataGridView choiceGrid, int row)
@@ -1879,11 +2169,11 @@ internal sealed partial class MainForm
     {
         var type = new WheelSafeComboBox
         {
-            Name = name, AccessibleName = "Weapon type",
+            Name = name, AccessibleName = ManagerLocalization.Translate("Weapon type"),
             Width = Zoomed(150), Margin = Padding.Empty, DropDownStyle = ComboBoxStyle.DropDownList
         };
         StyleConfigDropdown(type);
-        type.Items.AddRange(WarehouseWeaponTypes.Select(item => (object)item.Label).ToArray());
+        type.Items.AddRange(WarehouseWeaponTypes.Select(item => (object)item.Label()).ToArray());
         type.SelectedIndex = 0;
         return type;
     }
@@ -1898,22 +2188,41 @@ internal sealed partial class MainForm
 
     private sealed class EquipmentChecklist
     {
-        private readonly DataGridView _active;
-        private readonly DataGridView _grid;
+        private readonly SmoothDataGridView _active;
+        private readonly SmoothDataGridView _grid;
         private readonly bool _weapons;
         private readonly Label _activeCount;
         private readonly Label _count;
         private EquipmentSearch<StringListBucketItem>? _index;
+        private Dictionary<string, StringListBucketItem>? _configuredWeapons;
+        private StringListBucketItem[] _availableCustomWeapons = [];
+        private EquipmentSearch<StringListBucketItem>? _customWeaponIndex;
         private StringListBucketItem[] _visible = [];
         private EquipmentSearchQuery _query = new("", null);
         private StringListBucketItem[] _selected = [];
+        private readonly HashSet<string>? _weaponDraft;
+        private StringListBucketItem[] _weaponMatches = [];
+        private bool _showSelectedWeapons;
+        internal event Action<int, int, bool>? WeaponSelectionChanged;
 
-        internal EquipmentChecklist(DataGridView active, DataGridView grid, bool weapons, Label activeCount,
+        internal bool AllAvailableWeaponsSelected
+        {
+            get
+            {
+                var catalog = WarehouseWeaponCatalog.Value.Entries;
+                var count = _weaponDraft!.Count;
+                return count >= catalog.Count - _selected.Length &&
+                    count == catalog.Count + _availableCustomWeapons.Length - _selected.Count(item => catalog.ContainsKey(item.Value));
+            }
+        }
+
+        internal EquipmentChecklist(SmoothDataGridView active, SmoothDataGridView grid, bool weapons, Label activeCount,
             Label count)
         {
             _active = active;
             _grid = grid;
             _weapons = weapons;
+            if (weapons) _weaponDraft = new(StringComparer.Ordinal);
             _activeCount = activeCount;
             _count = count;
             active.CellValueNeeded += SupplyCellValue;
@@ -1922,8 +2231,11 @@ internal sealed partial class MainForm
 
         private void SupplyCellValue(object? sender, DataGridViewCellValueEventArgs e)
         {
-            if (ItemAt((DataGridView)sender!, e.RowIndex) is { } item)
-                e.Value = e.ColumnIndex == 0 ? item.IsActive : _weapons ? WeaponLabel(item.Value) : item.Value;
+            var grid = (DataGridView)sender!;
+            if (ItemAt(grid, e.RowIndex) is { } item)
+                e.Value = e.ColumnIndex == 0
+                    ? item.IsActive || (ReferenceEquals(grid, _grid) && _weaponDraft?.Contains(item.Value) == true)
+                    : _weapons ? WeaponLabel(item.Value) : item.Value;
         }
 
         internal StringListBucketItem? ItemAt(DataGridView grid, int index)
@@ -1932,16 +2244,87 @@ internal sealed partial class MainForm
             return (uint)index < (uint)rows.Length ? rows[index] : null;
         }
 
+        internal void SelectAllMatches()
+        {
+            _weaponDraft!.UnionWith(_weaponMatches.Select(item => item.Value));
+            _grid.Invalidate();
+            NotifyWeaponSelection();
+        }
+
+        internal void ToggleSelectedView()
+        {
+            _showSelectedWeapons = !_showSelectedWeapons;
+            ShowWeaponRows();
+        }
+
+        internal void ClearWeaponSelection()
+        {
+            _weaponDraft!.Clear();
+            _showSelectedWeapons = false;
+            ShowWeaponRows(repaint: true);
+        }
+
+        internal void ToggleWeaponSelection(int row)
+        {
+            if (ItemAt(_grid, row) is not { } item) return;
+            if (!_weaponDraft!.Remove(item.Value)) _weaponDraft.Add(item.Value);
+            if (_showSelectedWeapons) ShowWeaponRows();
+            else
+            {
+                _grid.InvalidateRow(row);
+                NotifyWeaponSelection();
+            }
+        }
+
+        internal StringListBucketItem[] GetSelectedWeapons() => _weaponDraft!.Order(StringComparer.Ordinal)
+            .Select(id => _configuredWeapons!.GetValueOrDefault(id) ?? new StringListBucketItem(id, null, false, true, false))
+            .ToArray();
+
+        private void ShowWeaponRows(bool repaint = false)
+        {
+            if (!UpdateGrid(_grid, ref _visible, _showSelectedWeapons ? GetSelectedWeapons() : _weaponMatches) && repaint)
+                _grid.Invalidate();
+            NotifyWeaponSelection();
+        }
+
+        private void NotifyWeaponSelection() =>
+            WeaponSelectionChanged?.Invoke(_weaponMatches.Length, _weaponDraft!.Count, _showSelectedWeapons);
+
+        internal void RefreshCatalog()
+        {
+            if (_configuredWeapons is { } configured) SetItems(configured.Values);
+        }
+
         internal void SetItems(IEnumerable<StringListBucketItem> items)
         {
             var configured = new Dictionary<string, StringListBucketItem>(StringComparer.Ordinal);
             foreach (var item in items) configured.TryAdd(item.Value, item);
             var ids = configured.Keys.OrderBy(id => _weapons ? WeaponLabel(id) : id, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(id => id, StringComparer.Ordinal);
-            var selected = ids.Select(id => configured[id]).Where(item => item.IsActive).ToArray();
-            var rows = (_weapons ? EquipmentWeaponIds(ids) : ids).Select(id => configured.GetValueOrDefault(id)
-                ?? new StringListBucketItem(id, null, IsActive: false, CatalogOnly: true, IsNew: false));
-            _index = new EquipmentSearch<StringListBucketItem>(rows.Where(item => !item.IsActive), item => item.Value, _weapons);
+            var sorted = ids.Select(id => configured[id]).ToArray();
+            var selected = sorted.Where(item => item.IsActive).ToArray();
+            if (_weapons)
+            {
+                _configuredWeapons = configured;
+                var snapshot = WarehouseWeaponCatalog.Value;
+                _index = snapshot.Index.Value;
+                var catalog = snapshot.Entries;
+                if (_weaponDraft!.Count > 0 &&
+                    _weaponDraft.RemoveWhere(id => configured.TryGetValue(id, out var item) ? item.IsActive : !catalog.ContainsKey(id)) > 0 &&
+                    _weaponDraft.Count == 0)
+                    _showSelectedWeapons = false;
+                var custom = sorted.Where(item => !item.IsActive && !catalog.ContainsKey(item.Value)).ToArray();
+                if (!_availableCustomWeapons.AsSpan().SequenceEqual(custom))
+                {
+                    _availableCustomWeapons = custom;
+                    _customWeaponIndex = custom.Length == 0 ? null :
+                        new EquipmentSearch<StringListBucketItem>(custom, item => item.Value, weapons: true);
+                }
+            }
+            else
+            {
+                _index = new EquipmentSearch<StringListBucketItem>(sorted.Where(item => !item.IsActive), item => item.Value, weapons: false);
+            }
             _activeCount.Text = selected.Length.ToString();
             UpdateGrid(_active, ref _selected, selected);
             RefreshRows();
@@ -1949,7 +2332,13 @@ internal sealed partial class MainForm
 
         internal void Filter(EquipmentSearchQuery query)
         {
+            if (_query == query)
+            {
+                if (_showSelectedWeapons) ToggleSelectedView();
+                return;
+            }
             _query = query;
+            _showSelectedWeapons = false;
             RefreshRows();
         }
 
@@ -1957,22 +2346,36 @@ internal sealed partial class MainForm
         {
             if (_index is null) return;
             var visible = _index.Filter(_query);
-            UpdateGrid(_grid, ref _visible, visible);
-            _count.Text = visible.Length == 0 ? "No matches" :
-                $"{visible.Length} {(visible.Length == 1 ? "match" : "matches")}";
+            if (_configuredWeapons is { } configured)
+            {
+                var matches = new List<StringListBucketItem>(visible.Length);
+                foreach (var match in visible)
+                {
+                    var item = configured.GetValueOrDefault(match.Value) ?? match;
+                    if (!item.IsActive) matches.Add(item);
+                }
+                if (_customWeaponIndex is not null) matches.AddRange(_customWeaponIndex.Filter(_query));
+                visible = matches.ToArray();
+                _weaponMatches = visible;
+                ShowWeaponRows();
+            }
+            else UpdateGrid(_grid, ref _visible, visible);
+            _count.Text = visible.Length == 0 ? ManagerLocalization.Translate("No matches") : EquipmentMatchCount(visible.Length);
         }
 
-        private static void UpdateGrid(DataGridView grid, ref StringListBucketItem[] current, StringListBucketItem[] rows)
+        private static bool UpdateGrid(SmoothDataGridView grid, ref StringListBucketItem[] current, StringListBucketItem[] rows)
         {
-            if (current.AsSpan().SequenceEqual(rows)) return;
+            if (current.AsSpan().SequenceEqual(rows)) return false;
+            grid.ClearCellHover();
             var index = grid.CurrentCellAddress.Y;
             var selected = (uint)index < (uint)current.Length ? current[index].Value : null;
-            grid.CurrentCell = null;
+            if (index >= 0) grid.CurrentCell = null;
             current = rows;
             if (grid.RowCount != rows.Length) grid.RowCount = rows.Length;
-            grid.CurrentCell = null;
+            if (grid.CurrentCellAddress.Y >= 0) grid.CurrentCell = null;
             if (selected is not null) SelectBucketRowByValue(grid, selected);
             grid.Invalidate();
+            return true;
         }
     }
 
@@ -2006,7 +2409,7 @@ internal sealed partial class MainForm
             _items = items.ToArray();
             _index = new IndexedItem[_items.Length];
             _weapons = weapons;
-            var catalog = weapons ? WarehouseWeaponCatalog.Value : null;
+            var catalog = weapons ? WarehouseWeaponCatalog.Value.Entries : null;
             for (var i = 0; i < _items.Length; i++)
             {
                 var id = getId(_items[i]);

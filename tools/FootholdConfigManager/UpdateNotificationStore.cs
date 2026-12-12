@@ -14,6 +14,7 @@ internal sealed record UpdateFeedResult<T>(
     string? Error = null) where T : class;
 
 internal sealed record ManagerUpdateInfo(string Name, Version Version, string ApiUrl, string DownloadUrl, string HtmlUrl, string Sha, long Size);
+internal sealed record ManualDownloadInfo(string Name, Version Version, Uri DownloadUri, string GitBlobSha, long Size);
 internal sealed record FootholdReleaseInfo(long Id, string Tag, string Title, string HtmlUrl)
 {
     public IReadOnlyList<MissionReleaseAsset> Assets { get; init; } = [];
@@ -34,6 +35,7 @@ internal sealed record UpdateNotificationState
     public string? HighestImportedFootholdTag { get; init; }
     public string? SkippedManagerVersion { get; init; }
     public UpdateFeedResult<ManagerUpdateInfo> Manager { get; init; } = new();
+    public UpdateFeedResult<ManualDownloadInfo> Manual { get; init; } = new();
     public UpdateFeedResult<FootholdReleaseInfo> Foothold { get; init; } = new();
     public UpdateFeedResult<FilePatchEnvelope> FilesEnvelope { get; init; } = new();
     public string? FilesEnvelopeAssetIdentity { get; init; }
@@ -44,6 +46,7 @@ internal sealed record UpdateCheckResult(UpdateNotificationState State, Version?
     public bool ManagerCheckedThisOperation { get; init; }
     public bool AllowUnknownMissionNotice { get; init; }
     public UpdateFeedResult<ManagerUpdateInfo> Manager => State.Manager;
+    public UpdateFeedResult<ManualDownloadInfo> Manual => State.Manual;
     public UpdateFeedResult<FootholdReleaseInfo> Foothold => State.Foothold;
     public UpdateFeedResult<FilePatchEnvelope> FilesEnvelope => State.FilesEnvelope;
     public bool ManagerVerifiedCurrent => Manager.Status == UpdateFeedStatus.Fresh && Manager.Error is null
@@ -86,16 +89,16 @@ internal sealed class UpdateNotificationStore
     {
         if (!File.Exists(Path)) return new();
         var info = new FileInfo(Path);
-        if (info.Length > MaximumStoreBytes) throw new InvalidDataException("The update cache is too large.");
+        if (info.Length > MaximumStoreBytes) throw new InvalidDataException(ManagerLocalization.Translate("The update cache is too large."));
         var state = JsonSerializer.Deserialize<UpdateNotificationState>(File.ReadAllText(Path), JsonOptions)
-            ?? throw new InvalidDataException("The update cache is empty.");
+            ?? throw new InvalidDataException(ManagerLocalization.Translate("The update cache is empty."));
         return GitHubUpdateChecker.ValidateCachedState(state);
     }
 
     public void Save(UpdateNotificationState state)
     {
         var json = JsonSerializer.Serialize(state, JsonOptions);
-        if (System.Text.Encoding.UTF8.GetByteCount(json) > MaximumStoreBytes) throw new InvalidDataException("The update cache is too large.");
+        if (System.Text.Encoding.UTF8.GetByteCount(json) > MaximumStoreBytes) throw new InvalidDataException(ManagerLocalization.Translate("The update cache is too large."));
         AtomicFile.WriteUtf8Text(Path, json);
     }
 }

@@ -28,16 +28,16 @@ internal static class MissionRecycleBin
         var path = Path.GetFullPath(source.Path);
         if (!source.Exists || source.Sha256 is null || !(path.EndsWith(".miz", StringComparison.OrdinalIgnoreCase)
             || path.EndsWith(".miz.orig", StringComparison.OrdinalIgnoreCase)))
-            throw new InvalidDataException("Select a previously checked MIZ file.");
+            throw new InvalidDataException(ManagerLocalization.Lookup("Ui.RecycleBin.SelectCheckedMission"));
         var root = Path.GetPathRoot(path)!;
         if (root.StartsWith(@"\\", StringComparison.Ordinal) || new DriveInfo(root).DriveType != DriveType.Fixed)
-            throw new IOException("The Recycle Bin is unavailable for this location. The file was not deleted.");
+            throw new IOException(ManagerLocalization.Lookup("Ui.RecycleBin.LocationUnavailable"));
         var attributes = File.GetAttributes(path);
         if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
-            throw new IOException("Folders and linked files cannot be recycled here.");
+            throw new IOException(ManagerLocalization.Lookup("Ui.RecycleBin.FolderOrLinkNotAllowed"));
         for (var directory = Path.GetDirectoryName(path); directory is not null; directory = Path.GetDirectoryName(directory))
             if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
-                throw new IOException("Linked folders cannot be recycled here.");
+                throw new IOException(ManagerLocalization.Lookup("Ui.RecycleBin.LinkedFolderNotAllowed"));
         IFileOperation? operation = null; IShellItem? item = null;
         using var sink = new RecycleSink(source);
         try
@@ -51,7 +51,7 @@ internal static class MissionRecycleBin
             operation.DeleteItem(item, sink); operation.PerformOperations();
             operation.GetAnyOperationsAborted(out var aborted);
             if (aborted || sink.Error is not null || sink.RecycledPath is null)
-                throw new IOException(sink.Error ?? "The Recycle Bin operation was cancelled or unavailable. No permanent deletion was attempted.");
+                throw new IOException(sink.Error ?? ManagerLocalization.Lookup("Ui.RecycleBin.CancelledOrUnavailable"));
             return sink.RecycledPath;
         }
         catch (COMException error) when (sink.Error is not null) { throw new IOException(sink.Error, error); }
@@ -71,11 +71,11 @@ internal static class MissionRecycleBin
         public int PreDeleteItem(uint flags, IShellItem item)
         {
             // TSF_DELETE_RECYCLE_IF_POSSIBLE must be present in the actual shell operation.
-            if ((flags & 0x80) == 0) { Error = "The Recycle Bin is unavailable. The file was not deleted."; return unchecked((int)0x80004004); }
+            if ((flags & 0x80) == 0) { Error = ManagerLocalization.Lookup("Ui.RecycleBin.Unavailable"); return unchecked((int)0x80004004); }
             try
             {
                 item.GetDisplayName(0x80058000, out var path);
-                if (!path.Equals(source.Path, StringComparison.OrdinalIgnoreCase)) throw new IOException("The selected source path changed.");
+                if (!path.Equals(source.Path, StringComparison.OrdinalIgnoreCase)) throw new IOException(ManagerLocalization.Lookup("Ui.RecycleBin.SourcePathChanged"));
                 _held = new FileStream(source.Path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
                 source.RequireUnchanged(_held);
                 return 0;
@@ -85,7 +85,7 @@ internal static class MissionRecycleBin
         public int PostDeleteItem(uint flags, IShellItem item, int result, IShellItem? recycled)
         {
             Dispose();
-            if (result < 0) Error = Marshal.GetExceptionForHR(result)?.Message ?? "Could not recycle the selected file.";
+            if (result < 0) Error = Marshal.GetExceptionForHR(result)?.Message ?? ManagerLocalization.Lookup("Ui.RecycleBin.MoveFailed");
             else if (recycled is not null)
                 try { recycled.GetDisplayName(0x80058000, out var path); RecycledPath = path; }
                 catch (COMException error) { Error = error.Message; }

@@ -19,6 +19,7 @@ internal sealed partial class MainForm
     private Label? _missionReleaseStatus;
     private object? _missionReleaseRefreshContext;
     private Label? _missionDownloadResultDetails;
+    private Func<string>? _missionDownloadResultSummary;
     private Button? _missionDownloadResultsToggle, _missionDownloadOpenLocation;
     private string? _missionDownloadResultFolder;
     private TableLayoutPanel? _missionTargets;
@@ -40,7 +41,8 @@ internal sealed partial class MainForm
     private int _missionNextProfileId;
     private readonly Dictionary<(float Points, FontStyle Style), Font> _missionPresentationFonts = new();
     private bool _missionCustomFolderEnabled;
-    private string? _missionCustomOutputFolder, _missionCustomOutputError;
+    private string? _missionCustomOutputFolder;
+    private Func<string>? _missionCustomOutputError;
     private CheckBox? _missionDownloadCustomFolder, _missionFilesCustomFolder;
     private Button? _missionDownloadChooseOutputFolder, _missionFilesChooseOutputFolder;
     private Label? _missionDownloadCustomOutputPath, _missionFilesCustomOutputPath;
@@ -49,20 +51,20 @@ internal sealed partial class MainForm
     {
         try { _missionCustomOutputFolder = MissionOutputFolderStore.Load(); }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Text.Json.JsonException)
-        { _missionCustomOutputError = "Could not load the custom output folder: " + error.Message; }
+        { _missionCustomOutputError = () => ManagerLocalization.Translate("Could not load the custom output folder: {0}", MissionOutputFolderStore.GetLocalizedErrorDetail(error)); }
     }
 
     private string? CaptureCustomMissionOutputDirectory()
     {
         if (!_missionCustomFolderEnabled) return null;
-        if (_missionCustomOutputError is { } error) throw new InvalidDataException(error);
+        if (_missionCustomOutputError is { } error) throw new InvalidDataException(error());
         return _missionCustomOutputFolder ?? throw new InvalidDataException(
-            "Choose a Custom Folder before creating missions.");
+            ManagerLocalization.Translate("Choose a Custom Folder before creating missions."));
     }
 
     private void ApplyCustomMissionOutputFolder(string folder)
     {
-        if (_missionDownloadBusy) throw new InvalidOperationException("Wait for the current mission operation to finish before changing its output folder.");
+        if (_missionDownloadBusy) throw new InvalidOperationException(ManagerLocalization.Translate("Wait for the current mission operation to finish before changing its output folder."));
         _missionCustomOutputFolder = MissionOutputFolderStore.Save(folder);
         _missionCustomOutputError = null;
         RefreshCustomMissionOutputControls();
@@ -71,13 +73,13 @@ internal sealed partial class MainForm
     private void ChooseCustomMissionOutputFolder()
     {
         if (_missionDownloadBusy) return;
-        using var dialog = new FolderBrowserDialog { Description = "Choose where to save new mission copies",
+        using var dialog = new FolderBrowserDialog { Description = ManagerLocalization.Translate("Choose where to save new mission copies"),
             SelectedPath = _missionCustomOutputFolder ?? RuntimeSettings.GetBestInitialDirectory() };
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
         try { ApplyCustomMissionOutputFolder(dialog.SelectedPath); }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
-            _missionCustomOutputError = "Could not remember the custom output folder: " + error.Message;
+            _missionCustomOutputError = () => ManagerLocalization.Translate("Could not remember the custom output folder: {0}", MissionOutputFolderStore.GetLocalizedErrorDetail(error));
             RefreshCustomMissionOutputControls();
         }
     }
@@ -90,9 +92,10 @@ internal sealed partial class MainForm
         RefreshServerRegistrationChoices();
     }
 
-    private void RefreshCustomMissionOutputControls()
+    private void RefreshCustomMissionOutputControls(bool retainResultSummary = false)
     {
         if (_missionDownloadCustomFolder is null && _missionFilesCustomFolder is null) return;
+        var errorCaption = _missionCustomOutputError?.Invoke();
         UpdateMissionDownloadPresentation(() =>
         {
             _missionFilesCard?.SuspendLayout();
@@ -105,7 +108,7 @@ internal sealed partial class MainForm
                     if (check is null) continue;
                     check.Checked = _missionCustomFolderEnabled;
                     check.Enabled = !_missionDownloadBusy;
-                    path!.Text = _missionCustomOutputError ?? _missionCustomOutputFolder ?? "Choose a folder for the new mission copies.";
+                    path!.Text = errorCaption ?? _missionCustomOutputFolder ?? ManagerLocalization.Translate("Choose a folder for the new mission copies.");
                     path.Visible = _missionCustomFolderEnabled || _missionCustomOutputError is not null;
                     choose!.Visible = _missionCustomFolderEnabled;
                     choose.Enabled = !_missionDownloadBusy;
@@ -113,7 +116,7 @@ internal sealed partial class MainForm
             }
             finally { _missionFilesCard?.ResumeLayout(true); }
         });
-        RefreshMissionDownloadSelection();
+        RefreshMissionDownloadSelection(retainResultSummary);
     }
 
     private const float MissionPageLabelScale = .72f;
@@ -144,10 +147,10 @@ internal sealed partial class MainForm
         await RunConfigLoadingAsync((progress, token) =>
         {
             token.ThrowIfCancellationRequested();
-            progress.Report(new LoadingProgress("Loading release…"));
+            progress.Report(new LoadingProgress(ManagerLocalization.Translate("Loading release…")));
             ShowMissionDownloads(release);
             return Task.CompletedTask;
-        }, _updatesLifetime.Token, "Loading release…", errorTitle: "Download missions");
+        }, _updatesLifetime.Token, ManagerLocalization.Translate("Loading release…"), errorTitle: ManagerLocalization.Translate("Download missions"));
         if (!IsDisposed && !Disposing) RefreshMissionReleaseActions();
         await EnsureMissionWarehouseSourcesAsync();
     }
@@ -185,11 +188,11 @@ internal sealed partial class MainForm
     {
         if (_missionRefreshRelease is null) return;
         var idle = !_updatesBusy && !_missionDownloadBusy && !_updatesInstalling && !_configLoadingOperation;
-        _missionRefreshRelease.Text = _updatesBusy ? "Refreshing…" : "Refresh release";
+        _missionRefreshRelease.Text = _updatesBusy ? ManagerLocalization.Translate("Refreshing…") : ManagerLocalization.Translate("Refresh release");
         _missionRefreshRelease.Enabled = idle && _missionDownloadRelease is not null;
         _missionChangelog!.Enabled = idle && _missionDownloadRelease is not null;
-        _missionReleaseStatus!.Text = _updatesBusy ? "Checking GitHub…" : _updatesError
-            ?? (_updatesResult is { } result ? FeedDetail(result.Foothold, "Release information is up to date.") : "");
+        _missionReleaseStatus!.Text = _updatesBusy ? ManagerLocalization.Translate("Checking GitHub…") : _updatesError
+            ?? (_updatesResult is { } result ? FeedDetail(result.Foothold, ManagerLocalization.Translate("Release information is up to date.")) : "");
     }
     private void UpdateMissionDownloadPresentation(Action change)
     {
@@ -289,7 +292,7 @@ internal sealed partial class MainForm
                     _missionAssetRows.RowCount = 0;
                     _missionDownloadRelease = release with { Assets = Array.AsReadOnly(release.Assets.ToArray()) };
                     _missionMapProgressContext = null;
-                    _missionDownloadSubtitle!.Text = "Full mission download • Foothold " + release.Tag.TrimStart('v', 'V');
+                    _missionDownloadSubtitle!.Text = ManagerLocalization.Translate("Full mission download • Foothold {0}", release.Tag.TrimStart('v', 'V'));
                     foreach (var asset in _missionDownloadRelease.Assets)
                     {
                         var caption = MissionAssetCaption(asset);
@@ -400,7 +403,7 @@ internal sealed partial class MainForm
         {
             PopulateMissionProfileChoice(box);
             box.Parent!.Controls.OfType<Label>().Single().Text = box.SelectedItem is WeatherNamedProfile profile
-                ? MissionProfileSummary(profile) : "Choose a saved profile.";
+                ? MissionProfileSummary(profile) : ManagerLocalization.Translate("Choose a saved profile.");
         }
         _missionProfilesSource = source;
     }
@@ -430,16 +433,18 @@ internal sealed partial class MainForm
 
     private static (string Title, string Eras) MissionAssetCaption(MissionReleaseAsset asset)
     {
-        var title = MissionWarehouseService.GetMapVariant(asset.Name) ?? asset.Name;
-        var eras = new[] { ("Coldwar", "Cold War"), ("Gulfwar", "Gulf War"), ("Modern", "Modern"), ("Vietnam", "Vietnam"), ("WWII", "WWII") }
+        var map = MissionWarehouseService.GetMapVariant(asset.Name);
+        var title = map == "Syria Extended" ? "Syria" : map ?? asset.Name;
+        var eras = new[] { ("Coldwar", ManagerLocalization.Translate("Cold War")), ("Gulfwar", ManagerLocalization.Translate("Gulf War")),
+            ("Modern", ManagerLocalization.Translate("Modern")), ("Vietnam", ManagerLocalization.Translate("Vietnam")), ("WWII", ManagerLocalization.Translate("WWII")) }
             .Where(pair => asset.Name.Contains(pair.Item1, StringComparison.OrdinalIgnoreCase)).Select(pair => pair.Item2);
         var description = string.Join(" · ", eras);
-        return (title, description.Length == 0 ? "ZIP from this release" : description);
+        return (title, description.Length == 0 ? ManagerLocalization.Translate("ZIP from this release") : description);
     }
 
     private sealed class MissionMapCheckBox : CheckBox
     {
-        internal string Eras { get; init; } = "";
+        internal string Eras { get; set; } = "";
         internal string SizeText { get; init; } = "";
         internal string CompletionText { get; set; } = "";
         internal Font? TitleFont { get; set; }
@@ -514,6 +519,8 @@ internal sealed partial class MainForm
             check.Checked = ReferenceEquals(check.Tag, destination);
     }
 
+    private Button LocalizedMissionButton(string text, Action action) => BindMissionText(MakeButton("", action), text);
+
     private void BuildMissionDownloads()
     {
         _missionDownloadsPanel = new MissionDownloadSurface { Name = "MissionDownloadsPanel", Dock = DockStyle.Fill, AutoScroll = true, Visible = false };
@@ -568,7 +575,7 @@ internal sealed partial class MainForm
         header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         header.Controls.Add(title, 0, 0);
         header.SetColumnSpan(title, 2);
-        var back = MakeButton("Back to Updates", () =>
+        var back = LocalizedMissionButton("Back to Updates", () =>
         {
             UpdateMissionDownloadPresentation(() =>
             {
@@ -598,16 +605,19 @@ internal sealed partial class MainForm
         _missionSelectionActions.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         _missionSelectionActions.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         _missionSelectionLinks = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false };
-        var remaining = MakeButton("Select remaining", SelectRemainingMissionMaps);
+        var remaining = LocalizedMissionButton("Select remaining", SelectRemainingMissionMaps);
         remaining.Name = "MissionDownloadSelectRemaining";
         _missionSelectionLinks.Controls.Add(remaining);
-        _missionSelectionLinks.Controls.Add(MakeButton("Select all", () => SelectMissionMaps(true)));
-        _missionSelectionLinks.Controls.Add(MakeButton("Clear", () => SelectMissionMaps(false)));
+        var selectAll = LocalizedMissionButton("Select all", () => SelectMissionMaps(true));
+        selectAll.Name = "MissionDownloadSelectAll";
+        var clear = LocalizedMissionButton("Clear", () => SelectMissionMaps(false));
+        clear.Name = "MissionDownloadClear";
+        _missionSelectionLinks.Controls.AddRange([selectAll, clear]);
         _missionReleaseActions = new FlowLayoutPanel { Name = "MissionDownloadReleaseActions", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
             WrapContents = false, Anchor = AnchorStyles.Top | AnchorStyles.Right };
-        _missionRefreshRelease = MakeButton("Refresh release", () => _ = RefreshMissionDownloadReleaseAsync());
+        _missionRefreshRelease = MakeButton(ManagerLocalization.Translate("Refresh release"), () => _ = RefreshMissionDownloadReleaseAsync());
         _missionRefreshRelease.Name = "MissionDownloadRefreshRelease";
-        _missionChangelog = MakeButton("Changelog", () => _ = OpenFootholdReleaseAsync(_missionDownloadRelease!));
+        _missionChangelog = LocalizedMissionButton("Changelog", () => _ = OpenFootholdReleaseAsync(_missionDownloadRelease!));
         _missionChangelog.Name = "MissionDownloadChangelog";
         _missionReleaseActions.Controls.Add(_missionRefreshRelease);
         _missionReleaseActions.Controls.Add(_missionChangelog);
@@ -636,10 +646,11 @@ internal sealed partial class MainForm
         _missionZipNames = Text("");
         _missionZipNames.Name = "MissionDownloadZipNames";
         _missionZipNames.Visible = false;
-        _missionZipToggle = MakeButton("▸ Show release ZIP filenames", () =>
+        _missionZipToggle = MakeButton(ManagerLocalization.Translate("▸ Show release ZIP filenames"), () =>
         {
             _missionZipNames.Visible = !_missionZipNames.Visible;
-            _missionZipToggle!.Text = (_missionZipNames.Visible ? "▾ Hide" : "▸ Show") + " release ZIP filenames";
+            _missionZipToggle!.Text = _missionZipNames.Visible ? ManagerLocalization.Translate("▾ Hide release ZIP filenames")
+                : ManagerLocalization.Translate("▸ Show release ZIP filenames");
         });
         _missionZipToggle.Name = "MissionDownloadZipToggle";
         _missionZipToggle.Dock = DockStyle.None;
@@ -673,10 +684,10 @@ internal sealed partial class MainForm
             e.Graphics.DrawRectangle(border, 0, 0, _missionDirectory.Width - 1, _missionDirectory.Height - 1);
         };
         Add(folder, _missionDirectory);
-        var change = MakeButton("Change folder…", () =>
+        var change = LocalizedMissionButton("Change folder…", () =>
         {
             var destination = (_missionDestination.SelectedItem as InstanceItem)?.Profile ?? GetMissionDownloadFallback();
-            using var dialog = new FolderBrowserDialog { Description = "Choose this instance's mission destination",
+            using var dialog = new FolderBrowserDialog { Description = ManagerLocalization.Translate("Choose this instance's mission destination"),
                 SelectedPath = RuntimeSettings.ResolveMissionsDirectory(destination) ?? RuntimeSettings.GetBestInitialDirectory() };
             if (dialog.ShowDialog(this) != DialogResult.OK) return;
             ApplyMissionDownloadFolder(destination, dialog.SelectedPath);
@@ -687,7 +698,7 @@ internal sealed partial class MainForm
         var folderActions = new FlowLayoutPanel { Name = "MissionDownloadFolderActions", AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Top, WrapContents = true };
         folderActions.Controls.Add(change);
-        _missionDownloadOpenFolder = MakeButton("Open folder", () =>
+        _missionDownloadOpenFolder = LocalizedMissionButton("Open folder", () =>
         {
             if (_missionDownloadOpenFolder!.Tag is string directory) OpenMissionDownloadFolder(directory);
         });
@@ -695,14 +706,14 @@ internal sealed partial class MainForm
         _missionDownloadOpenFolder.Enabled = false;
         folderActions.Controls.Add(_missionDownloadOpenFolder);
         Add(folder, folderActions);
-        _missionDownloadCustomFolder = new WeatherCheckBox { Name = "MissionDownloadCustomFolder", Text = "Custom Folder",
-            AutoSize = true, Dock = DockStyle.Top, DisabledTextColor = HelpTextColor };
+        _missionDownloadCustomFolder = BindMissionText(new WeatherCheckBox { Name = "MissionDownloadCustomFolder",
+            AutoSize = true, Dock = DockStyle.Top, DisabledTextColor = HelpTextColor }, "Custom Folder");
         _missionDownloadCustomFolder.CheckedChanged += (_, _) => SetCustomMissionOutputMode(_missionDownloadCustomFolder!.Checked);
         Add(folder, _missionDownloadCustomFolder);
         _missionDownloadCustomOutputPath = Text("");
         _missionDownloadCustomOutputPath.Name = "MissionDownloadCustomOutputPath";
         Add(folder, _missionDownloadCustomOutputPath);
-        _missionDownloadChooseOutputFolder = MakeButton("Choose Folder…", ChooseCustomMissionOutputFolder);
+        _missionDownloadChooseOutputFolder = LocalizedMissionButton("Choose Folder…", ChooseCustomMissionOutputFolder);
         _missionDownloadChooseOutputFolder.Name = "MissionDownloadChooseOutputFolder";
         _missionDownloadChooseOutputFolder.Click += async (_, _) => await RefreshDedicatedRegistrationTargetsAsync();
         _missionDownloadChooseOutputFolder.Dock = DockStyle.None;
@@ -714,7 +725,7 @@ internal sealed partial class MainForm
         Add(_missionDownloadRight, _missionProfileHint);
         _missionProfileRows = Column();
         Add(_missionDownloadRight, _missionProfileRows);
-        _missionAddProfile = MakeButton("+ Add profile", AddMissionProfileRow);
+        _missionAddProfile = LocalizedMissionButton("+ Add profile", AddMissionProfileRow);
         _missionAddProfile.Name = "MissionDownloadAddProfile";
         Add(_missionDownloadRight, _missionAddProfile);
         AddMissionProfileRow();
@@ -727,7 +738,7 @@ internal sealed partial class MainForm
         _missionUpdateConfig = Check("MissionDownloadUpdateConfig", "Update Config after download", false);
         Add(changes, _missionUpdateConfig);
         Add(changes, Text("Keep each instance’s current settings"));
-        _missionChooseTargets = MakeButton("▸ Config instances to update", () =>
+        _missionChooseTargets = MakeButton(ManagerLocalization.Translate("▸ Config instances to update"), () =>
         {
             _missionTargetsExpanded = !_missionTargetsExpanded;
             RefreshMissionDownloadSelection();
@@ -749,8 +760,7 @@ internal sealed partial class MainForm
         _missionFileOptions = Column();
         Add(_missionDownloadRight, _missionFileOptions);
         _missionCollision = Choice("MissionDownloadCollision");
-        _missionCollision.Items.AddRange(new object[] { "Keep both — rename the new file", "Replace only after review", "Skip existing files" });
-        _missionCollision.SelectedIndex = 0;
+        RefreshMissionDownloadCollisionChoices();
         _missionKeepZip = Check("MissionDownloadKeepZip", "Keep downloaded ZIPs", false);
         _missionOpenFolder = Check("MissionDownloadOpenFolder", "Open the result folder when finished", false);
         _missionZipOnly = Check("MissionDownloadZipOnly", "Save ZIPs only", false);
@@ -768,7 +778,7 @@ internal sealed partial class MainForm
         _missionDownloadSummary = Text(""); _missionDownloadSummary.Name = "MissionDownloadSummary";
         Add(selectionSummary, _missionDownloadSummary);
         _missionDownloadAction.Controls.Add(selectionSummary, 0, 0);
-        _missionPrepare = MakeButton("Download and install", () => _missionDownloadJob = RunMissionDownloadJobAsync());
+        _missionPrepare = LocalizedMissionButton("Download and install", () => _missionDownloadJob = RunMissionDownloadJobAsync());
         _missionPrepare.Name = "MissionDownloadPrepare";
         _missionPrepare.Enabled = false;
         _missionPrepare.AutoSize = false;
@@ -777,16 +787,17 @@ internal sealed partial class MainForm
         _missionPrepare.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         Add(_missionDownloadPage, _missionDownloadAction);
         _missionDownloadAction.Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top;
-        _missionDownloadResultsToggle = MakeButton("Show installed files", () => UpdateMissionDownloadPresentation(() =>
+        _missionDownloadResultsToggle = MakeButton(ManagerLocalization.Translate("Show installed files"), () => UpdateMissionDownloadPresentation(() =>
         {
             _missionDownloadResultDetails!.Visible = !_missionDownloadResultDetails.Visible;
-            _missionDownloadResultsToggle!.Text = _missionDownloadResultDetails.Visible ? "Hide installed files" : "Show installed files";
+            _missionDownloadResultsToggle!.Text = _missionDownloadResultDetails.Visible
+                ? ManagerLocalization.Translate("Hide installed files") : ManagerLocalization.Translate("Show installed files");
         }));
         _missionDownloadResultsToggle.Name = "MissionDownloadResultsToggle";
         _missionDownloadResultsToggle.Visible = false;
         var resultActions = new FlowLayoutPanel { Name = "MissionDownloadResultActions", AutoSize = true, Dock = DockStyle.Top, WrapContents = true };
         resultActions.Controls.Add(_missionDownloadResultsToggle);
-        _missionDownloadOpenLocation = MakeButton("Open mission location", () =>
+        _missionDownloadOpenLocation = LocalizedMissionButton("Open mission location", () =>
         {
             if (_missionDownloadResultFolder is { } folder) OpenMissionDownloadFolder(folder);
         });
@@ -813,9 +824,9 @@ internal sealed partial class MainForm
             column.Controls.Add(control, 0, column.RowCount++);
         }
         static Panel Separator() => new() { Dock = DockStyle.Top, Height = 1, Tag = ToolbarSeparatorTag };
-        static Label Text(string text) => new() { Text = text, AutoSize = true, Dock = DockStyle.Top,
-            Tag = text is "Install to instance" or "Mission folder" or "If a file with the same name exists" ? "MissionDownloadCaption" : "MissionDownloadMuted" };
-        static Label Heading(string text) => new() { Text = text, AutoSize = true, Dock = DockStyle.Top, Tag = "MissionDownloadHeading" };
+        Label Text(string text) => BindMissionText(new Label { AutoSize = true, Dock = DockStyle.Top,
+            Tag = text is "Install to instance" or "Mission folder" or "If a file with the same name exists" ? "MissionDownloadCaption" : "MissionDownloadMuted" }, text);
+        Label Heading(string text) => BindMissionText(new Label { AutoSize = true, Dock = DockStyle.Top, Tag = "MissionDownloadHeading" }, text);
         void SelectMissionMaps(bool selected)
         {
             var changed = _missionAssetChecks.Values.Where(check => check.Checked != selected).ToArray();
@@ -830,7 +841,8 @@ internal sealed partial class MainForm
         }
         CheckBox Check(string name, string text, bool value)
         {
-            var box = new WeatherCheckBox { Name = name, Text = text, Checked = value, AutoSize = true, Dock = DockStyle.Top, DisabledTextColor = HelpTextColor };
+            var box = BindMissionText(new WeatherCheckBox { Name = name, Checked = value, AutoSize = true,
+                Dock = DockStyle.Top, DisabledTextColor = HelpTextColor }, text);
             box.CheckedChanged += (_, _) =>
             {
                 if (_missionDownloadsRendering) return;
@@ -846,6 +858,23 @@ internal sealed partial class MainForm
             return box;
         }
         static ComboBox Choice(string name) => new WeatherChoiceBox { Name = name, DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Top };
+    }
+
+    private void RefreshMissionDownloadCollisionChoices()
+    {
+        if (_missionCollision is not { } collision) return;
+        var selected = collision.SelectedIndex;
+        collision.BeginUpdate();
+        try
+        {
+            collision.Items.Clear();
+            collision.Items.AddRange([
+                ManagerLocalization.Translate("Keep both — rename the new file"),
+                ManagerLocalization.Translate("Replace only after review"),
+                ManagerLocalization.Translate("Skip existing files")]);
+            collision.SelectedIndex = Math.Max(0, selected);
+        }
+        finally { collision.EndUpdate(); }
     }
 
     private void ApplyMissionDownloadFolder(ServerProfileSettings destination, string folder)
@@ -915,17 +944,17 @@ internal sealed partial class MainForm
                 });
             });
             remove.Name = "MissionDownloadRemoveProfile-" + id;
-            remove.AccessibleName = "Remove profile";
+            remove.AccessibleName = ManagerLocalization.Translate("Remove profile");
             row.Controls.Add(choice, 0, 0); row.Controls.Add(remove, 1, 0);
             var summary = new Label { Name = "MissionProfileSummary-" + id, AutoSize = true, Dock = DockStyle.Top, Tag = "MissionDownloadMuted" };
             row.Controls.Add(summary, 0, 1);
             row.SetColumnSpan(summary, 2);
             _missionProfileChoices.Add(choice);
             PopulateMissionProfileChoice(choice);
-            summary.Text = choice.SelectedItem is WeatherNamedProfile selected ? MissionProfileSummary(selected) : "Choose a saved profile.";
+            summary.Text = choice.SelectedItem is WeatherNamedProfile selected ? MissionProfileSummary(selected) : ManagerLocalization.Translate("Choose a saved profile.");
             choice.SelectedIndexChanged += (_, _) =>
             {
-                summary.Text = choice.SelectedItem is WeatherNamedProfile profile ? MissionProfileSummary(profile) : "Choose a saved profile.";
+                summary.Text = choice.SelectedItem is WeatherNamedProfile profile ? MissionProfileSummary(profile) : ManagerLocalization.Translate("Choose a saved profile.");
                 RefreshMissionDownloadSelection();
             };
             if (_missionDownloadAppearance is not null)
@@ -943,12 +972,12 @@ internal sealed partial class MainForm
     private static string MissionProfileSummary(WeatherNamedProfile profile)
     {
         var settings = profile.Settings;
-        var weather = settings.CloudMode == "clear" ? "Clear sky" : settings.CloudMode == "preset"
-            ? "Saved cloud preset" : "Custom clouds";
+        var weather = settings.CloudMode == "clear" ? ManagerLocalization.Translate("Clear sky") : settings.CloudMode == "preset"
+            ? ManagerLocalization.Translate("Saved cloud preset") : ManagerLocalization.Translate("Custom clouds");
         var time = settings.ChangeDateTime
-            ? (settings.ChangeStartTime != false ? TimeSpan.FromSeconds(settings.StartTimeSeconds).ToString(@"hh\:mm", System.Globalization.CultureInfo.InvariantCulture) : "Keep mission time")
-                + " · " + (settings.ChangeMissionDate ? settings.MissionDate.ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture) : "Keep mission date")
-            : "Keep mission date & time";
+            ? (settings.ChangeStartTime != false ? TimeSpan.FromSeconds(settings.StartTimeSeconds).ToString(@"hh\:mm", System.Globalization.CultureInfo.InvariantCulture) : ManagerLocalization.Translate("Keep mission time"))
+                + " · " + (settings.ChangeMissionDate ? settings.MissionDate.ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture) : ManagerLocalization.Translate("Keep mission date"))
+            : ManagerLocalization.Translate("Keep mission date & time");
         return weather + " · " + time;
     }
 
@@ -962,7 +991,7 @@ internal sealed partial class MainForm
             ?? (firstPopulation ? box.Items.Cast<object>().FirstOrDefault() : null);
     }
 
-    private void RefreshMissionDownloadSelection()
+    private void RefreshMissionDownloadSelection(bool retainResultSummary = false)
     {
         if (_missionDownloadsRendering || _missionDirectory is null) return;
         UpdateMissionDownloadPresentation(() =>
@@ -971,8 +1000,8 @@ internal sealed partial class MainForm
             var missionDirectory = destination is null ? null : RuntimeSettings.ResolveMissionsDirectory(destination);
             var hasMissionOutput = destination is not null && (_missionCustomFolderEnabled
                 ? _missionCustomOutputFolder is not null && _missionCustomOutputError is null : missionDirectory is not null);
-            _missionDirectory.Text = destination is null ? "Choose a destination instance." :
-                missionDirectory ?? "Choose the Missions folder for this instance.";
+            _missionDirectory.Text = destination is null ? ManagerLocalization.Translate("Choose a destination instance.")
+                : missionDirectory ?? ManagerLocalization.Translate("Choose the Missions folder for this instance.");
             if (_missionDownloadOpenFolder is not null)
             {
                 _missionDownloadOpenFolder.Tag = hasMissionOutput ? _missionCustomFolderEnabled ? _missionCustomOutputFolder : missionDirectory : null;
@@ -1006,10 +1035,12 @@ internal sealed partial class MainForm
             if (_missionChooseTargets is not null)
             {
                 _missionChooseTargets.Visible = showTargets;
-                _missionChooseTargets.Text = (_missionTargetsExpanded ? "▾" : "▸") + " Config instances to update (" + _missionTargetChecks.Count(check => check.Checked) + ")";
+                _missionChooseTargets.Text = ManagerLocalization.Translate("{0} Config instances to update ({1})",
+                    _missionTargetsExpanded ? "▾" : "▸", _missionTargetChecks.Count(check => check.Checked));
             }
             if (_missionFileOptions is not null) _missionFileOptions.Visible = _missionFileOptionsExpanded;
-            if (_missionFileOptionsToggle is not null) _missionFileOptionsToggle.Text = (_missionFileOptionsExpanded ? "▾" : "▸") + " Files and download options";
+            if (_missionFileOptionsToggle is not null) _missionFileOptionsToggle.Text =
+                ManagerLocalization.Translate("{0} Files and download options", _missionFileOptionsExpanded ? "▾" : "▸");
             RefreshMissionWarehousePresentation();
             if (_missionPrepare is not null && (_missionCopyWarehouses?.Checked != true || zipOnly))
                 _missionPrepare.Enabled = !_missionDownloadBusy && !_updatesInstalling && !_updatesBusy
@@ -1017,13 +1048,18 @@ internal sealed partial class MainForm
                     && (zipOnly || _missionUseProfiles?.Checked != true || _missionProfileChoices.All(choice => choice.SelectedItem is WeatherNamedProfile));
             if (_missionDownloadSummary is not null)
             {
+                if (!retainResultSummary) _missionDownloadResultSummary = null;
                 var selectedCount = _missionAssetChecks.Values.Count(check => check.Checked);
-                var selectionUnit = zipOnly ? "ZIP" : "map";
-                _missionDownloadSelectionCount!.Text = $"{selectedCount} {selectionUnit}{(selectedCount == 1 ? "" : "s")} selected";
-                _missionDownloadSummary.Text = (zipOnly ? "ZIPs only; no mission installation." : _missionUseProfiles?.Checked == true
-                        ? _missionProfileChoices.Count + " profile(s) per selected mission template." : "One mission per selected template.")
-                    + Environment.NewLine + "If a mission filename exists, choose Overwrite, Rename, or Cancel."
-                    + (!zipOnly && !hasConfig ? Environment.NewLine + "Open a Config to use saved profiles, Mission options, or Config updates." : "");
+                _missionDownloadSelectionCount!.Text = zipOnly
+                    ? selectedCount == 1 ? ManagerLocalization.Translate("1 ZIP selected") : ManagerLocalization.Translate("{0} ZIPs selected", selectedCount)
+                    : selectedCount == 1 ? ManagerLocalization.Translate("1 map selected") : ManagerLocalization.Translate("{0} maps selected", selectedCount);
+                _missionDownloadSummary.Text = _missionDownloadResultSummary?.Invoke() ??
+                    ((zipOnly ? ManagerLocalization.Translate("ZIPs only; no mission installation.") : _missionUseProfiles?.Checked == true
+                        ? ManagerLocalization.Translate("{0} profile(s) per selected mission template.", _missionProfileChoices.Count)
+                        : ManagerLocalization.Translate("One mission per selected template."))
+                    + Environment.NewLine + ManagerLocalization.Translate("If a mission filename exists, choose Overwrite, Rename, or Cancel.")
+                    + (!zipOnly && !hasConfig ? Environment.NewLine + ManagerLocalization.Translate(
+                        "Open a Config to use saved profiles, Mission options, or Config updates.") : ""));
             }
             ApplyMissionWarehousePrepareGate();
             RefreshMissionReleaseActions();
@@ -1125,8 +1161,9 @@ internal sealed partial class MainForm
                 }
                 if (control.Parent is TableLayoutPanel rowParent && rowParent.Name.StartsWith("MissionProfileRow-", StringComparison.Ordinal)) continue;
                 control.Margin = control is TableLayoutPanel or FlowLayoutPanel ? Padding.Empty : new Padding(0, 0, 0, Zoomed(12));
-                var link = control is Button action && (action.Text is "Select remaining" or "Select all" or "Clear"
-                    || action.Name is "MissionDownloadZipToggle" or "MissionDownloadChooseTargets" or "MissionDownloadFileOptionsToggle" or "MissionDownloadResultsToggle" or "MissionDownloadOpenLocation");
+                var selectionLink = control.Name is "MissionDownloadSelectRemaining" or "MissionDownloadSelectAll" or "MissionDownloadClear";
+                var link = control is Button && (selectionLink || control.Name is "MissionDownloadZipToggle" or "MissionDownloadChooseTargets"
+                    or "MissionDownloadFileOptionsToggle" or "MissionDownloadResultsToggle" or "MissionDownloadOpenLocation");
                 if (control is not ComboBox and not TextBoxBase and not ListBox)
                     control.BackColor = control.Name == "MissionDownloadDirectory" ? InputBackground : inCard ? EditorBackground : MainBackground;
                 control.ForeColor = control.Name != "MissionDownloadDirectory" && (link || control is Label { Tag: "MissionDownloadMuted" })
@@ -1134,7 +1171,7 @@ internal sealed partial class MainForm
                 if (control is Label text)
                     text.Font = text.Name == "MissionDownloadTitle" ? titleFont : text.Name == "MissionDownloadDirectory" ? bodyFont
                         : Equals(text.Tag, "MissionDownloadHeading") ? sectionFont : Equals(text.Tag, "MissionDownloadMuted") ? smallFont : bodyFont;
-                else if (control is Button actionButton) actionButton.Font = actionButton.Text is "Select remaining" or "Select all" or "Clear" ? linkFont : bodyFont;
+                else if (control is Button actionButton) actionButton.Font = selectionLink ? linkFont : bodyFont;
                 else if (control is CheckBox or TableLayoutPanel or FlowLayoutPanel) control.Font = bodyFont;
                 if (control is WeatherCheckBox themedCheck)
                 {
@@ -1215,7 +1252,7 @@ internal sealed partial class MainForm
                         button.FlatAppearance.MouseOverBackColor = inCard ? InputBackground : EditorBackground;
                         button.Padding = Padding.Empty;
                         var caption = ReferenceEquals(button, _missionChooseTargets)
-                            ? "▾ Config instances to update (" + _missionTargetChecks.Count + ")" : button.Text;
+                            ? ManagerLocalization.Translate("{0} Config instances to update ({1})", "▾", _missionTargetChecks.Count) : button.Text;
                         button.Width = Math.Min(columnWidth, TextRenderer.MeasureText(caption, button.Font).Width + Zoomed(16));
                         button.TextAlign = ContentAlignment.MiddleLeft;
                         button.ForeColor = HelpTextColor;

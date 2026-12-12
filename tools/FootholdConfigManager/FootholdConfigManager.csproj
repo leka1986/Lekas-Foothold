@@ -16,6 +16,15 @@
   <PropertyGroup Condition="'$(FootholdBuildMode)' == 'user'">
     <DefineConstants>$(DefineConstants);FOOTHOLD_USER_BUILD</DefineConstants>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(FootholdBuildMode)' == 'admin'">
+    <DefineConstants>$(DefineConstants);FOOTHOLD_ADMIN_BUILD</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(FootholdLocalizationPreview)' == 'true'">
+    <DefineConstants>$(DefineConstants);FOOTHOLD_LOCALIZATION_PREVIEW</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(FootholdBuildMode)' != 'user' And '$(FootholdAdminSourceDirectory)' != ''">
+    <AssemblyMetadata Include="FootholdAdminSourceDirectory" Value="$(FootholdAdminSourceDirectory)" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Loretta.CodeAnalysis.Lua" Version="0.2.13" />
   </ItemGroup>
@@ -33,6 +42,8 @@
     <EmbeddedResource Include="Foothold Config.gui.json" LogicalName="FootholdConfigManager.DefaultGuiMetadata.json" Condition="Exists('Foothold Config.gui.json') And ('$(FootholdBuildMode)' != 'user' Or !Exists('EmbeddedGuiMetadata.json'))" />
     <EmbeddedResource Include="EmbeddedGuiMetadata.json" LogicalName="FootholdConfigManager.EmbeddedGuiMetadata.json" Condition="Exists('EmbeddedGuiMetadata.json')" />
     <EmbeddedResource Include="EmbeddedBuildMode.txt" LogicalName="FootholdConfigManager.EmbeddedBuildMode.txt" Condition="Exists('EmbeddedBuildMode.txt')" />
+    <EmbeddedResource Include="ManagerStrings.*.json" WithCulture="false" LogicalName="FootholdConfigManager.Localization.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="ManagerTextAliases.json" LogicalName="FootholdConfigManager.Localization.ManagerTextAliases.json" />
     <EmbeddedResource Include="ManagerVersion.txt" LogicalName="FootholdConfigManager.ManagerVersion.txt" />
     <EmbeddedResource Include="ThirdPartyNotices.txt" LogicalName="FootholdConfigManager.ThirdPartyNotices.txt" />
     <EmbeddedResource Include="../test-configs/Foothold Config.lua" LogicalName="FootholdConfigManager.Preview.Foothold Config.lua" Condition="'$(FootholdBuildMode)' != 'user'" />

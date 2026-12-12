@@ -7,7 +7,8 @@ internal sealed class WeatherNamedProfile
 {
     public string Name { get; set; } = "";
     public WeatherSettings Settings { get; set; } = new();
-    public override string ToString() => Name;
+    internal Func<string>? LocalizedName { get; init; }
+    public override string ToString() => LocalizedName?.Invoke() ?? Name;
 }
 
 internal sealed class WeatherPreferences
@@ -34,14 +35,14 @@ internal sealed class WeatherPreferences
     {
         if (Current is null || Profiles is null || MissionOptions is null
             || Profiles.Any(profile => profile is null || profile.Settings is null || string.IsNullOrWhiteSpace(profile.Name)))
-            throw new InvalidDataException("The weather profiles file contains an invalid profile or mission options.");
+            throw new InvalidDataException(ManagerLocalization.Translate("The weather profiles file contains an invalid profile or mission options."));
         Current.Validate();
         MissionOptions.Validate();
         DateTime?.Validate();
         foreach (var profile in Profiles) profile.Settings.Validate();
         if (WorkspaceTab is < 0 or > 2 || WeatherTab is < 0 or > 3 || CloudBaseUnit is < 0 or > 1
             || PressureUnit is < 0 or > 2 || WindConvention is < 0 or > 1)
-            throw new InvalidDataException("The mission settings file contains an invalid view selection.");
+            throw new InvalidDataException(ManagerLocalization.Translate("The mission settings file contains an invalid view selection."));
     }
 }
 
@@ -52,6 +53,8 @@ internal sealed class WeatherProfileStore
         WriteIndented = true,
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
+    private string? _savedJson;
+
     public string FilePath { get; }
     public WeatherProfileStore(string? directory = null) =>
         FilePath = Path.Combine(directory ?? RuntimeSettings.SettingsDirectory, "weather.json");
@@ -62,16 +65,20 @@ internal sealed class WeatherProfileStore
         try
         {
             var preferences = JsonSerializer.Deserialize<WeatherPreferences>(File.ReadAllText(FilePath), Json)
-                ?? throw new InvalidDataException("The weather profiles file is empty.");
+                ?? throw new InvalidDataException(ManagerLocalization.Translate("The weather profiles file is empty."));
             preferences.Validate();
+            _savedJson = JsonSerializer.Serialize(preferences, Json);
             return preferences;
         }
-        catch (JsonException ex) { throw new InvalidDataException("The weather profiles file could not be read. It has been left unchanged.", ex); }
+        catch (JsonException ex) { throw new InvalidDataException(ManagerLocalization.Translate("The weather profiles file could not be read. It has been left unchanged."), ex); }
     }
 
     public void Save(WeatherPreferences preferences)
     {
         preferences.Validate();
-        AtomicFile.WriteUtf8Text(FilePath, JsonSerializer.Serialize(preferences, Json));
+        var json = JsonSerializer.Serialize(preferences, Json);
+        if (StringComparer.Ordinal.Equals(json, _savedJson)) return;
+        AtomicFile.WriteUtf8Text(FilePath, json);
+        _savedJson = json;
     }
 }

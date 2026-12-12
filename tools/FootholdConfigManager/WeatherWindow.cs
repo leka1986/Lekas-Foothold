@@ -20,7 +20,7 @@ internal sealed partial class WeatherWindow : Form
     private bool _profileStorageAvailable = true;
     private DcsWeatherCatalog? _catalog;
     private string? _lastOutput;
-    private string? _startupWarning;
+    private Func<string>? _startupWarning;
     private Button _deleteProfile = null!;
     private Action? _backToConfig;
     private Func<string?>? _exportDestinationProvider;
@@ -46,9 +46,9 @@ internal sealed partial class WeatherWindow : Form
         {
             _preferences = new WeatherPreferences();
             _profileStorageAvailable = false;
-            _startupWarning = "Weather profiles could not be read and have been left unchanged: " + ex.Message;
+            _startupWarning = () => ManagerLocalization.Translate("Weather profiles could not be read and have been left unchanged: {0}", ex.Message);
         }
-        Text = "Mission settings · Foothold Config Manager";
+        BindText(this, () => ManagerLocalization.Translate("Mission settings · Foothold Config Manager"));
         Name = "WeatherWindow";
         DoubleBuffered = true;
         StartPosition = FormStartPosition.CenterParent;
@@ -58,7 +58,16 @@ internal sealed partial class WeatherWindow : Form
         MinimumSize = new Size(Math.Min(S(850), area.Width - 30), Math.Min(S(650), area.Height - 60));
         ClientSize = new Size(Math.Min(S(1000), area.Width - 50), Math.Min(S(820), area.Height - 80));
         _missionOptions = _preferences.MissionOptions;
+        _fogInFeet = _preferences.CloudBaseUnit == 0;
         BuildShell();
+        _registerLanguageBindings = false;
+        RefreshInstallationStatus();
+        foreach (var control in Descendants(_weatherBody))
+        {
+            var points = WeatherTextPoints(control);
+            if (points > 0)
+                control.Font = GetCachedZoomFont(font.FontFamily.Name, points * _uiScale, control.Font.Style);
+        }
         _baseUnit.SelectedIndex = _preferences.CloudBaseUnit;
         _pressureUnit.SelectedIndex = _preferences.PressureUnit;
         _windConvention.SelectedIndex = _preferences.WindConvention;
@@ -91,7 +100,7 @@ internal sealed partial class WeatherWindow : Form
             if (TopLevel) FitWeatherToScreen();
             try { await EnsureInitializedAsync(CancellationToken.None); }
             catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException)
-            { if (!IsDisposed) SetStatus("Mission settings could not finish loading. " + error.Message, true); }
+            { if (!IsDisposed) SetStatus(() => ManagerLocalization.Translate("Mission settings could not finish loading. {0}", error.Message), true); }
         };
         FormClosing += (_, args) => args.Cancel = !SaveBeforeLeaving();
         RefreshOptionVisibility();
@@ -136,11 +145,17 @@ internal sealed partial class WeatherWindow : Form
         return _initializationTask.WaitAsync(cancellationToken);
     }
 
+    private IntPtr _preparedViewsHandle;
+    internal bool ViewsPrepared => IsHandleCreated && _preparedViewsHandle == Handle;
+
     internal async Task PrepareViewsAsync(CancellationToken cancellationToken)
     {
         await EnsureInitializedAsync(cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         ObjectDisposedException.ThrowIf(IsDisposed, this);
+        if (ViewsPrepared) return;
+        var windowHandle = Handle;
+        var catalog = _catalog;
         var tabs = Descendants(_workspaceTabs).OfType<TabControl>().Prepend(_workspaceTabs)
             .Select(tab => (Control: tab, Selected: tab.SelectedIndex)).ToArray();
         try
@@ -162,6 +177,8 @@ internal sealed partial class WeatherWindow : Form
             if (!IsDisposed)
                 foreach (var tab in tabs.Reverse()) tab.Control.SelectedIndex = tab.Selected;
         }
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!IsDisposed && ReferenceEquals(catalog, _catalog)) _preparedViewsHandle = windowHandle;
     }
 
     internal int SelectedWeatherTab { get => _preferences.WeatherTab; set => _preferences.WeatherTab = Math.Clamp(value, 0, 2); }
@@ -182,7 +199,7 @@ internal sealed partial class WeatherWindow : Form
         Dock = DockStyle.Fill;
         Margin = Padding.Empty;
         _zoomGeometry.Remove(this);
-        _close.Text = "Back to Config";
+        _close.Text = ManagerLocalization.Translate("Back to Config");
         MainForm.SizeNavigationButton(_close, Font, _uiScale);
         _workspaceTabs.ItemSize = new Size(_workspaceTabs.ItemSize.Width, _close.Height + S(6));
         _zoomGeometry.Remove(_close);
@@ -190,24 +207,30 @@ internal sealed partial class WeatherWindow : Form
 
     internal bool SaveBeforeLeaving(bool requireSaved = false)
     {
-        if (_busy) { SetStatus("Please wait for the current weather operation to finish."); return false; }
+        if (_busy) { SetStatus(() => ManagerLocalization.Translate("Please wait for the current weather operation to finish.")); return false; }
         try { CommitSelectedMissionDate(); }
         catch (InvalidDataException ex)
         {
-            SetStatus((requireSaved ? "Zoom could not change. " : "Mission settings could not be saved. ") + ex.Message, true);
+            SetStatus(() => requireSaved ? ManagerLocalization.Translate("Zoom could not change. {0}", ex.Message)
+                : ManagerLocalization.Translate("Mission settings could not be saved. {0}", ex.Message), true);
             return false;
         }
         if (requireSaved && (!_profileStorageAvailable || (_applyWeather.Checked && _catalog is null)))
         {
-            SetStatus("Zoom could not change because the current weather settings cannot be saved yet.", true);
+            SetStatus(() => ManagerLocalization.Translate("Zoom could not change because the current weather settings cannot be saved yet."), true);
             return false;
         }
         if (_profileStorageAvailable)
         {
-            try { SavePreferences(_legacyDynamicSettings ?? (_catalog is null ? null : ReadSettings())); }
+            try
+            {
+                var settings = _legacyDynamicSettings ?? (_catalog is null ? null : CaptureSettings(commitMissionDate: false));
+                SavePreferences(settings, dateAlreadyCommitted: true);
+            }
             catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException)
             {
-                SetStatus((requireSaved ? "Zoom could not change. " : "Mission settings could not be saved. ") + ex.Message, true);
+                SetStatus(() => requireSaved ? ManagerLocalization.Translate("Zoom could not change. {0}", ex.Message)
+                : ManagerLocalization.Translate("Mission settings could not be saved. {0}", ex.Message), true);
                 return false;
             }
         }
@@ -233,12 +256,13 @@ internal sealed partial class WeatherWindow : Form
             _installation.Items.Clear();
             foreach (var path in installations) _installation.Items.Add(path);
             _updating = false;
-            _installStatus.Text = installations.Count == 0 ? "DCS installation · choose a folder to load presets" : "DCS installation · loading presets…";
+            SetInstallationStatus(() => installations.Count == 0 ? ManagerLocalization.Translate("DCS installation · choose a folder to load presets")
+                : ManagerLocalization.Translate("DCS installation · loading presets…"));
         }
         catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException)
         {
             installations = Array.Empty<string>();
-            if (!IsDisposed) SetStatus("DCS detection could not finish. Choose the installation folder manually. " + ex.Message, true);
+            if (!IsDisposed) SetStatus(() => ManagerLocalization.Translate("DCS detection could not finish. Choose the installation folder manually. {0}", ex.Message), true);
         }
         finally { if (!IsDisposed) { _updating = false; SetBusy(false); } }
         if (!IsDisposed && installations.Count > 0)
@@ -254,10 +278,11 @@ internal sealed partial class WeatherWindow : Form
         SetBusy(true);
         try
         {
-            var settings = _legacyDynamicSettings ?? (_catalog is null ? _preferences.Current : ReadSettings());
+            var settings = _legacyDynamicSettings ?? (_catalog is null ? _preferences.Current : CaptureSettings(commitMissionDate: false));
             var timeSelection = (_changeTime.Checked, ChangeDate: _changeDate.Checked, Date: _date.Value, Draft: _date.DateDraftText, Start: SelectedStartTime);
             var catalog = await Task.Run(() => DcsWeatherCatalog.Load(path));
             if (IsDisposed) return;
+            _preparedViewsHandle = IntPtr.Zero;
             _catalog = catalog;
             _updating = true;
             if (!_installation.Items.Contains(catalog.InstallationPath)) _installation.Items.Add(catalog.InstallationPath);
@@ -278,8 +303,10 @@ internal sealed partial class WeatherWindow : Form
             RefreshSummary();
             _preferences.DcsInstallationPath = catalog.InstallationPath;
             if (explicitSelection.HasValue) _preferences.DcsInstallationIsExplicit = explicitSelection.Value;
-            _installStatus.Text = "DCS installation · " + catalog.CloudPresets.Count + " cloud presets loaded"
-                + (catalog.UsesClientPreviewAssets ? " · previews from client installation" : "");
+            var clientPreviews = catalog.UsesClientPreviewAssets;
+            SetInstallationStatus(() => clientPreviews
+                ? ManagerLocalization.Translate("DCS installation · {0} cloud presets loaded · previews from client installation", catalog.CloudPresets.Count)
+                : ManagerLocalization.Translate("DCS installation · {0} cloud presets loaded", catalog.CloudPresets.Count));
             _style(this);
             ApplyWeatherChrome(this);
             RenderCloudSelection();
@@ -293,7 +320,7 @@ internal sealed partial class WeatherWindow : Form
                 if (_catalog is not null) _installation.SelectedItem = _catalog.InstallationPath;
                 _updating = false;
                 SetStatus(ex.Message, true);
-                if (_catalog is null) _installStatus.Text = "DCS installation · presets not loaded";
+                if (_catalog is null) SetInstallationStatus(() => ManagerLocalization.Translate("DCS installation · presets not loaded"));
             }
         }
         finally { if (!IsDisposed) { _updating = false; SetBusy(false); RefreshSummary(); } }
@@ -304,7 +331,7 @@ internal sealed partial class WeatherWindow : Form
         if (_busy) return;
         using var dialog = new FolderBrowserDialog
         {
-            Description = "Choose the main DCS installation folder (not Saved Games).",
+            Description = ManagerLocalization.Translate("Choose the main DCS installation folder (not Saved Games)."),
             SelectedPath = _catalog?.InstallationPath ?? @"C:\Games\DCS World Server",
             UseDescriptionForTitle = true
         };
@@ -320,7 +347,7 @@ internal sealed partial class WeatherWindow : Form
     private async void BrowseMiz()
     {
         if (_busy) return;
-        if (SelectMizPath("Apply mission settings to a MIZ") is { } path) await ApplyMizAsync(path);
+        if (SelectMizPath(ManagerLocalization.Translate("Apply mission settings to a MIZ")) is { } path) await ApplyMizAsync(path);
     }
 
     internal async Task ApplyMizAsync(string path)
@@ -332,39 +359,40 @@ internal sealed partial class WeatherWindow : Form
         try
         {
             CommitSelectedMissionDate();
-            settings = _applyWeather.Checked ? ReadSettings() : null;
+            settings = _applyWeather.Checked ? CaptureSettings(commitMissionDate: false) : null;
             options = _applyMissionOptions.Checked ? ReadMissionOptions() : null;
             dateTime = _changeTime.Checked || _changeDate.Checked ? new MissionDateTimeSettings { ChangeStartTime = _changeTime.Checked, ChangeDate = _changeDate.Checked, MissionDate = _date.Value.Date, StartTimeSeconds = SelectedStartTime.TotalSeconds } : null;
             dateTime?.Validate();
-            if (settings is null && options is null && dateTime is null) throw new InvalidDataException("Choose Weather, Date & time, Mission options, or a combination to apply.");
+            if (settings is null && options is null && dateTime is null) throw new InvalidDataException(ManagerLocalization.Translate("Choose Weather, Date & time, Mission options, or a combination to apply."));
         }
         catch (Exception ex) when (ex is InvalidDataException or IOException or ArgumentException)
         { SetStatus(ex.Message, true); return; }
         SetBusy(true);
-        SetStatus("Preparing mission settings for " + Path.GetFileName(path) + "…");
+        SetStatus(() => ManagerLocalization.Translate("Preparing mission settings for {0}…", Path.GetFileName(path)));
         try
         {
             string? preferenceWarning = null;
             if (_profileStorageAvailable)
             {
-                try { SavePreferences(settings, options); }
+                try { SavePreferences(settings, options, dateAlreadyCommitted: true); }
                 catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
-                { preferenceWarning = " Settings could not be remembered: " + ex.Message; }
+                { preferenceWarning = ex.Message; }
             }
             var era = _eraProvider?.Invoke();
-            var cloudName = _cloudPreset.SelectedItem?.ToString();
+            var cloudName = (_cloudPreset.SelectedItem as CloudChoice)?.Name;
             var result = await Task.Run(() => WeatherMizService.ApplySettingsToDestination(path, settings, options, dateTime,
                 context => (WeatherMizExportChoice?)Invoke(new Func<WeatherMizExportChoice?>(() => PromptExportName(context, settings, era, cloudName, dateTime, options is not null)))));
-            if (result is null) { if (!IsDisposed) SetStatus("Export cancelled. Original mission unchanged."); return; }
+            if (result is null) { if (!IsDisposed) SetStatus(() => ManagerLocalization.Translate("Export cancelled. Original mission unchanged.")); return; }
             if (IsDisposed) return;
             _lastOutput = result.OutputPath;
             _openOutput.Visible = true;
-            SetStatus("Created: " + result.OutputPath + preferenceWarning);
+            SetStatus(() => preferenceWarning is null ? ManagerLocalization.Translate("Created: {0}", result.OutputPath)
+                : ManagerLocalization.Translate("Created: {0} Settings could not be remembered: {1}", result.OutputPath, preferenceWarning));
         }
         catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException
             or NotSupportedException or System.Security.SecurityException)
         {
-            if (!IsDisposed) SetStatus("Mission settings were not applied. " + ex.Message, true);
+            if (!IsDisposed) SetStatus(() => ManagerLocalization.Translate("Mission settings were not applied. {0}", ex.Message), true);
         }
         finally { if (!IsDisposed) SetBusy(false); }
     }
@@ -390,14 +418,15 @@ internal sealed partial class WeatherWindow : Form
 
     private void SetStatus(string text, bool error = false)
     {
+        _localizedStatusText = null;
         _status.Text = text;
         _status.Visible = !string.IsNullOrWhiteSpace(text);
         _status.ForeColor = error ? (BackColor.GetBrightness() < .5f ? Color.FromArgb(255, 135, 135) : Color.Firebrick) : ForeColor;
     }
 
-    private void SavePreferences(WeatherSettings? settings, MissionOptionsSettings? options = null)
+    private void SavePreferences(WeatherSettings? settings, MissionOptionsSettings? options = null, bool dateAlreadyCommitted = false)
     {
-        CommitSelectedMissionDate();
+        if (!dateAlreadyCommitted) CommitSelectedMissionDate();
         _preferences.Current = settings is not null && !ReferenceEquals(settings, _legacyDynamicSettings) ? settings
             : System.Text.Json.JsonSerializer.Deserialize<WeatherSettings>(System.Text.Json.JsonSerializer.Serialize(settings ?? _preferences.Current))!;
         _preferences.DateTime = new MissionDateTimeSettings
@@ -443,13 +472,13 @@ internal sealed partial class WeatherWindow : Form
         NamedProfilesRevision++;
         _updating = true;
         _profiles.Items.Clear();
-        _profiles.Items.Add("Custom weather");
-        _profiles.Items.Add(new WeatherNamedProfile { Name = "Clear & calm", Settings = new WeatherSettings
+        _profiles.Items.Add(new LocalizedWeatherChoice(() => ManagerLocalization.Translate("Custom weather")));
+        _profiles.Items.Add(new WeatherNamedProfile { Name = "Clear & calm", LocalizedName = () => ManagerLocalization.Translate("Clear & calm"), Settings = new WeatherSettings
         {
             CloudMode = "clear", TemperatureC = 20, GroundWind = new(), Wind2000 = new(), Wind8000 = new()
         }});
-        _profiles.Items.Add(new WeatherNamedProfile { Name = "Scattered & breezy", Settings = new WeatherSettings() });
-        _profiles.Items.Add(new WeatherNamedProfile { Name = "Overcast & rain", Settings = new WeatherSettings
+        _profiles.Items.Add(new WeatherNamedProfile { Name = "Scattered & breezy", LocalizedName = () => ManagerLocalization.Translate("Scattered & breezy"), Settings = new WeatherSettings() });
+        _profiles.Items.Add(new WeatherNamedProfile { Name = "Overcast & rain", LocalizedName = () => ManagerLocalization.Translate("Overcast & rain"), Settings = new WeatherSettings
         {
             CloudPreset = "RainyPreset1", CloudBaseMeters = 900, TemperatureC = 10, FogMode = "auto",
             GroundWind = new() { SpeedMps = 8 * WeatherSettings.KnotsToMps, DirectionTo = 138 },
@@ -466,25 +495,25 @@ internal sealed partial class WeatherWindow : Form
     {
         try
         {
-            if (!_profileStorageAvailable) throw new InvalidDataException(_startupWarning ?? "Weather profile storage is unavailable.");
+            if (!_profileStorageAvailable) throw new InvalidDataException(_startupWarning?.Invoke() ?? ManagerLocalization.Translate("Weather profile storage is unavailable."));
             var settings = ReadSettings();
-            using var dialog = new Form { Text = "Save weather profile", StartPosition = FormStartPosition.CenterParent,
+            using var dialog = new Form { Text = ManagerLocalization.Translate("Save weather profile"), StartPosition = FormStartPosition.CenterParent,
                 ClientSize = new Size(S(420), S(150)), MinimumSize = new Size(S(420), 0), AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink, Font = Font, MinimizeBox = false, MaximizeBox = false };
             var name = new TextBox { Name = "WeatherProfileSaveName", Dock = DockStyle.Top, Margin = new Padding(0, 8, 0, 12) };
             var includeTime = new WeatherCheckBox { Name = "WeatherProfileIncludeTime", AutoSize = true,
-                Text = "Include start time · " + SelectedStartTime.ToString(@"hh\:mm"), Checked = settings.ChangeDateTime && settings.ChangeStartTime != false, Margin = new Padding(0, 0, 0, S(8)) };
+                Text = ManagerLocalization.Translate("Include start time · {0}", SelectedStartTime.ToString(@"hh\:mm")), Checked = settings.ChangeDateTime && settings.ChangeStartTime != false, Margin = new Padding(0, 0, 0, S(8)) };
             var includeDate = new WeatherCheckBox { Name = "WeatherProfileIncludeDate", AutoSize = true,
-                Text = "Include mission date · " + _date.DateDraftSummary, Checked = _changeDate.Checked, Margin = new Padding(0, 0, 0, S(8)) };
+                Text = ManagerLocalization.Translate("Include mission date · {0}", _date.DateDraftSummary), Checked = _changeDate.Checked, Margin = new Padding(0, 0, 0, S(8)) };
             var body = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 Padding = new Padding(S(14)), ColumnCount = 1, RowCount = 5 };
             body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            body.Controls.Add(new Label { Text = "Profile name", AutoSize = true }, 0, 0);
+            body.Controls.Add(new Label { Text = ManagerLocalization.Translate("Profile name"), AutoSize = true }, 0, 0);
             body.Controls.Add(name, 0, 1);
             body.Controls.Add(includeTime, 0, 2);
             body.Controls.Add(includeDate, 0, 3);
-            var save = Button("Save", () => { if (!string.IsNullOrWhiteSpace(name.Text)) dialog.DialogResult = DialogResult.OK; }, "WeatherProfileSave");
-            var cancel = Button("Cancel", () => dialog.DialogResult = DialogResult.Cancel, "WeatherProfileCancel");
+            var save = Button(ManagerLocalization.Translate("Save"), () => { if (!string.IsNullOrWhiteSpace(name.Text)) dialog.DialogResult = DialogResult.OK; }, "WeatherProfileSave");
+            var cancel = Button(ManagerLocalization.Translate("Cancel"), () => dialog.DialogResult = DialogResult.Cancel, "WeatherProfileCancel");
             body.Controls.Add(Row(save, cancel), 0, 4);
             dialog.Controls.Add(body);
             dialog.AcceptButton = save;
@@ -494,10 +523,10 @@ internal sealed partial class WeatherWindow : Form
             if (dialog.ShowDialog(DialogOwner) != DialogResult.OK) return;
             var label = name.Text.Trim();
             if (label is "Clear & calm" or "Scattered & breezy" or "Overcast & rain" or "Custom weather")
-                throw new InvalidDataException("Choose a different name for your saved profile.");
+                throw new InvalidDataException(ManagerLocalization.Translate("Choose a different name for your saved profile."));
             var profile = _preferences.Profiles.FirstOrDefault(item => item.Name.Equals(label, StringComparison.OrdinalIgnoreCase));
             if (profile?.Settings.DynamicWeather == true)
-                throw new InvalidDataException("That name belongs to an unsupported dynamic profile. Choose a new name to keep the original profile.");
+                throw new InvalidDataException(ManagerLocalization.Translate("That name belongs to an unsupported dynamic profile. Choose a new name to keep the original profile."));
             settings.ChangeDateTime = includeTime.Checked || includeDate.Checked;
             settings.ChangeStartTime = includeTime.Checked;
             settings.ChangeMissionDate = includeDate.Checked;
@@ -522,7 +551,7 @@ internal sealed partial class WeatherWindow : Form
             _updating = true;
             try { _profiles.SelectedItem = profile; }
             finally { _updating = false; }
-            SetStatus("Saved weather profile: " + label);
+            SetStatus(() => ManagerLocalization.Translate("Saved weather profile: {0}", label));
         }
         catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException)
         { SetStatus(ex.Message, true); }
@@ -532,7 +561,7 @@ internal sealed partial class WeatherWindow : Form
     {
         if (_busy || !_profileStorageAvailable || _profiles.SelectedItem is not WeatherNamedProfile profile
             || !_preferences.Profiles.Contains(profile)) return;
-        if (MessageBox.Show(DialogOwner, "Delete the saved weather profile \"" + profile.Name + "\"?", "Delete weather profile",
+        if (MessageBox.Show(DialogOwner, ManagerLocalization.Translate("Delete the saved weather profile \"{0}\"?", profile.Name), ManagerLocalization.Translate("Delete weather profile"),
             MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
         try
         {
@@ -549,7 +578,7 @@ internal sealed partial class WeatherWindow : Form
             }
             PopulateProfiles();
             RefreshApplyAvailability();
-            SetStatus("Deleted weather profile: " + profile.Name);
+            SetStatus(() => ManagerLocalization.Translate("Deleted weather profile: {0}", profile.Name));
         }
         catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException)
         { SetStatus(ex.Message, true); }

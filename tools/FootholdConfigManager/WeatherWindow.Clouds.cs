@@ -4,7 +4,8 @@ internal sealed partial class WeatherWindow
 {
     private sealed record CloudChoice(string Mode, DcsCloudPreset? Preset)
     {
-        public override string ToString() => Preset?.Name ?? (Mode == "clear" ? "No clouds" : "Custom / legacy clouds");
+        public string Name => Preset?.Name ?? (Mode == "clear" ? "No clouds" : "Custom / legacy clouds");
+        public override string ToString() => Preset?.Name ?? (Mode == "clear" ? ManagerLocalization.Translate("No clouds") : ManagerLocalization.Translate("Custom / legacy clouds"));
     }
 
     internal string? CachedCloudPresetName(string? id) => _catalog?.CloudPresets.FirstOrDefault(preset => preset.Id == id)?.Name;
@@ -30,20 +31,20 @@ internal sealed partial class WeatherWindow
     {
         _gallery.SizeChanged += (_, _) => LayoutCloudCards();
         _base = Number("WeatherCloudBase", 0, 100000, 17913, notify: false);
-        _baseUnit = Choice("WeatherCloudBaseUnit", false, "feet", "metres");
+        _baseUnit = Choice("WeatherCloudBaseUnit", false, () => ManagerLocalization.Translate("feet"), () => ManagerLocalization.Translate("metres"));
         _thickness = Number("WeatherCloudThickness", 200, 2000, 610);
         _density = Number("WeatherCloudDensity", 0, 10, 5);
-        _precipitation = Choice("WeatherPrecipitation", "None", "Rain", "Thunderstorm", "Snow", "Snowstorm");
+        _precipitation = Choice("WeatherPrecipitation", () => ManagerLocalization.Translate("None"), () => ManagerLocalization.Translate("Rain"), () => ManagerLocalization.Translate("Thunderstorm"), () => ManagerLocalization.Translate("Snow"), () => ManagerLocalization.Translate("Snowstorm"));
         _preview.Height = W(88);
         _cloudLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, MinimumSize = new Size(0, W(220)) };
         _cloudLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         _cloudLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         _cloudLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 0));
         var left = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = new Padding(0, 0, W(12), 0) };
-        left.RowStyles.Add(new RowStyle(SizeType.Absolute, W(66)));
+        left.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         left.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        var choice = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
-        choice.Controls.Add(new Label { Text = "Cloud preset", AutoSize = true }, 0, 0);
+        var choice = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1, RowCount = 2 };
+        choice.Controls.Add(BindText(new Label { AutoSize = true }, () => ManagerLocalization.Translate("Cloud preset")), 0, 0);
         choice.Controls.Add(_cloudPreset, 0, 1);
         left.Controls.Add(choice, 0, 0);
         left.Controls.Add(new WeatherScrollHost(_gallery) { Dock = DockStyle.Fill }, 0, 1);
@@ -61,7 +62,7 @@ internal sealed partial class WeatherWindow
         previewRow.Controls.Add(_preview, 0, 0);
         previewRow.Controls.Add(_selectedCloud, 1, 0);
         side.Controls.Add(previewRow, 0, 0);
-        side.Controls.Add(new Label { Text = "Cloud base", AutoSize = true, Margin = new Padding(0, W(10), 0, W(6)) }, 0, 1);
+        side.Controls.Add(BindText(new Label { AutoSize = true, Margin = new Padding(0, W(10), 0, W(6)) }, () => ManagerLocalization.Translate("Cloud base")), 0, 1);
         var baseRow = new TableLayoutPanel { Dock = DockStyle.Top, Height = W(48), ColumnCount = 2 };
         baseRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         baseRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, W(86)));
@@ -69,11 +70,12 @@ internal sealed partial class WeatherWindow
         baseRow.Controls.Add(_baseUnit, 1, 0);
         side.Controls.Add(baseRow, 0, 2);
         side.Controls.Add(_baseSlider, 0, 3);
+        _baseRange.Font = _captionFont;
         side.Controls.Add(_baseRange, 0, 4);
         var wind = BuildWind();
         wind.Margin = new Padding(0, W(18), 0, 0);
         side.Controls.Add(wind, 0, 5);
-        _legacyFields = Fields(("Thickness (metres)", _thickness), ("Density (0–10)", _density), ("Precipitation", _precipitation));
+        _legacyFields = Fields((() => ManagerLocalization.Translate("Thickness (metres)"), _thickness), (() => ManagerLocalization.Translate("Density (0–10)"), _density), (() => ManagerLocalization.Translate("Precipitation"), _precipitation));
         _legacyFields.Visible = false;
         _cloudLayout.SizeChanged += (_, _) => UpdateCloudMinimum();
         _cloudLayout.ParentChanged += (_, _) =>
@@ -97,7 +99,12 @@ internal sealed partial class WeatherWindow
             RenderBase();
             OptionsChanged();
         };
-        _baseUnit.SelectedIndexChanged += (_, _) => { if (!_updating) { RenderBase(); OptionsChanged(); } };
+        _baseUnit.SelectedIndexChanged += (_, _) =>
+        {
+            if (_updating || !ApplyFogUnit()) return;
+            RenderBase();
+            RefreshSummary();
+        };
         EventHandler commitBaseSlider = (_, _) =>
         {
             if (_updating) return;
@@ -121,6 +128,7 @@ internal sealed partial class WeatherWindow
     {
         var wasUpdating = _updating;
         _updating = true;
+        _gallery.SuspendLayout();
         try
         {
             _preview.Image = null;
@@ -138,7 +146,7 @@ internal sealed partial class WeatherWindow
                 _cloudPreset.Items.Add(choice);
                 var button = new WeatherCloudCard
                 {
-                    Text = preset.Name, Tag = preset.Id, Width = W(178), Height = W(125),
+                    Text = preset.Name, Tag = preset.Id, Font = WeatherCaptionFont, Width = W(178), Height = W(125),
                     Margin = new Padding(W(4)), TextAlign = ContentAlignment.BottomCenter,
                     ImageAlign = ContentAlignment.TopCenter, TextImageRelation = TextImageRelation.ImageAboveText,
                     FlatStyle = FlatStyle.Flat, Image = GetImage(preset.ThumbnailPath, thumbnail: true, preset.ClientThumbnailPath, preset.EmbeddedThumbnailName),
@@ -154,7 +162,11 @@ internal sealed partial class WeatherWindow
             _cloudPreset.SelectedItem = selected ?? _cloudPreset.Items.Cast<CloudChoice>().First(choice => choice.Preset is not null);
             _baseMeters = settings.CloudBaseMeters;
         }
-        finally { _updating = wasUpdating; }
+        finally
+        {
+            _updating = wasUpdating;
+            _gallery.ResumeLayout();
+        }
         LayoutCloudCards();
         RenderCloudSelection();
     }
@@ -222,10 +234,14 @@ internal sealed partial class WeatherWindow
             _baseSlider.Minimum = (int)min;
             _baseSlider.Value = Math.Clamp((int)_base.Value, (int)min, (int)max);
             _base.Enabled = _baseSlider.Enabled = choice.Mode != "clear" && min != max;
-            _baseRange.Text = choice.Mode == "clear" ? "Clear sky" : "Range: " + min.ToString("N0") + "–" + max.ToString("N0") + " " + (_baseUnit.SelectedIndex == 0 ? "ft" : "m");
+            RefreshBaseRangeText(choice, min, max);
         }
         finally { _updating = wasUpdating; }
     }
+
+    private void RefreshBaseRangeText(CloudChoice choice, decimal min, decimal max) =>
+        _baseRange.Text = choice.Mode == "clear" ? ManagerLocalization.Translate("Clear sky")
+            : ManagerLocalization.Translate("Range: {0:N0}–{1:N0} {2}", min, max, _baseUnit.SelectedIndex == 0 ? "ft" : "m");
 
     private Image? GetImage(string? path, bool thumbnail, string? clientPath = null, string? embeddedName = null)
     {

@@ -13,7 +13,10 @@ internal sealed partial class MainForm
         Dictionary<ConfigStringListTable, RequiredValueResolution> Facts, List<AutomaticAircraftChange> Changes);
     private readonly Dictionary<(string Table, string Value), AutomaticAircraftChange> _automaticAircraftChanges = new();
 
-    private RequiredAircraftUpdate ActivateRequiredAircraft(ConfigEntry? source)
+    private RequiredAircraftUpdate ActivateRequiredAircraft(ConfigEntry? source) => ActivateRequiredAircraft(source, null);
+
+    private RequiredAircraftUpdate ActivateRequiredAircraft(ConfigEntry? source,
+        Func<string, List<(string SourceKey, List<string> Values)>>? getParsedRules)
     {
         EnsureOptionsBaseline();
         var document = _document!;
@@ -21,7 +24,7 @@ internal sealed partial class MainForm
         RequiredValueSources GetSources() => sources ??= new RequiredValueSources(document.Entries);
         var targetKeys = source is null
             ? document.StringListTables.Where(table => table.RequiredValueRules.Count > 0).Select(table => table.Key).ToList()
-            : GetDependentEditorTargetKeysCore(source, GetSources);
+            : GetDependentEditorTargetKeysCore(source, GetSources, getParsedRules);
         var keys = targetKeys.ToHashSet(StringComparer.Ordinal);
         var factsByTable = new Dictionary<ConfigStringListTable, RequiredValueResolution>();
         var changes = new List<AutomaticAircraftChange>();
@@ -62,7 +65,9 @@ internal sealed partial class MainForm
         }
         var document = _document!;
         var changes = update.Changes;
-        SetUndoAction(source is null ? "activate required aircraft" : "edit " + source.DisplayName + " and required aircraft", () =>
+        SetUndoAction(source is null
+            ? UndoDescription("Ui.Common.ActivateRequiredAircraft")
+            : ConfigUndoDescription("Ui.Common.Edit0AndRequiredAircraft", source.DisplayKey, source.DisplayName), () =>
         {
             foreach (var step in steps) step.Action();
             if (source is not null && sourceUndo is null) source.ValueText = oldValue!;
@@ -126,7 +131,7 @@ internal sealed partial class MainForm
         if (confirmed.Count == 0) return true;
         using var dialog = new Form
         {
-            Text = "Review automatic aircraft changes", StartPosition = FormStartPosition.CenterParent,
+            Text = ManagerLocalization.Translate("Review automatic aircraft changes"), StartPosition = FormStartPosition.CenterParent,
             ShowInTaskbar = false, MinimizeBox = false, MaximizeBox = false,
             Size = new Size(Zoomed(670), Zoomed(360)), MinimumSize = new Size(Zoomed(520), Zoomed(300)),
             BackColor = MainBackground, ForeColor = PrimaryTextColor, Font = Font
@@ -135,10 +140,11 @@ internal sealed partial class MainForm
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        var title = new Label { AutoSize = true, Text = "Saving includes " + confirmed.Count.ToString(CultureInfo.InvariantCulture) + " automatic aircraft change" + (confirmed.Count == 1 ? "" : "s"), Margin = new Padding(0, 0, 0, Zoomed(14)) };
+        var title = new Label { AutoSize = true, Text = confirmed.Count == 1 ? ManagerLocalization.Translate("Saving includes 1 automatic aircraft change")
+            : ManagerLocalization.Translate("Saving includes {0} automatic aircraft changes", confirmed.Count.ToString(CultureInfo.InvariantCulture)), Margin = new Padding(0, 0, 0, Zoomed(14)) };
         var details = new ListView { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true,
             BackColor = EditorBackground, ForeColor = PrimaryTextColor, HeaderStyle = ColumnHeaderStyle.Nonclickable };
-        details.Columns.Add("Aircraft", Zoomed(180)); details.Columns.Add("Activated in", Zoomed(160)); details.Columns.Add("Required by AI", Zoomed(230));
+        details.Columns.Add(ManagerLocalization.Translate("Aircraft"), Zoomed(180)); details.Columns.Add(ManagerLocalization.Translate("Activated in"), Zoomed(160)); details.Columns.Add(ManagerLocalization.Translate("Required by AI"), Zoomed(230));
         foreach (var change in confirmed)
             details.Items.Add(new ListViewItem(new[] { change.Value, change.Table.GuiLabel ?? change.Table.Key, change.Reason }));
         var actions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, Padding = new Padding(0, Zoomed(14), 0, 0) };
@@ -149,9 +155,9 @@ internal sealed partial class MainForm
                 BackColor = ButtonBackground, ForeColor = PrimaryTextColor, FlatStyle = FlatStyle.Flat, Margin = new Padding(Zoomed(7), 0, 0, 0) };
             button.FlatAppearance.BorderColor = BorderColor;return button;
         }
-        var cancel = Action("Cancel", DialogResult.Cancel);
-        var save = Action("Save these changes", DialogResult.Yes);
-        var review = Action("Review aircraft", DialogResult.Retry);
+        var cancel = Action(ManagerLocalization.Translate("Cancel"), DialogResult.Cancel);
+        var save = Action(ManagerLocalization.Translate("Save these changes"), DialogResult.Yes);
+        var review = Action(ManagerLocalization.Translate("Review aircraft"), DialogResult.Retry);
         actions.Controls.AddRange(new Control[] { cancel, save, review });
         layout.Controls.Add(title, 0, 0); layout.Controls.Add(details, 0, 1); layout.Controls.Add(actions, 0, 2);
         dialog.Controls.Add(layout); dialog.AcceptButton = save; dialog.CancelButton = cancel;

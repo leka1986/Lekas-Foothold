@@ -179,8 +179,8 @@ internal sealed partial class MainForm
             var bounds = new RectangleF(inset, (int)Math.Round(_hoverTop) + verticalInset,
                 ClientSize.Width - 2 * inset - 1, ItemHeight - 2 * verticalInset - 1);
             if (bounds.Width <= 0 || bounds.Height <= 0) return;
-            var border = IsDarkPalette() ? Color.FromArgb(93, 122, 151) : ControlBorderColor;
-            using var pen = new Pen(Color.FromArgb((int)Math.Round(255 * _opacity), border));
+            var border = InteractionHoverColor;
+            using var pen = new Pen(Color.FromArgb((int)Math.Round(255 * _opacity), border), InteractionHoverWidth);
             using var path = ConfigSearchSurface.RoundedRectangle(bounds, 3 * PixelScale);
             graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
             graphics.DrawPath(pen, path);

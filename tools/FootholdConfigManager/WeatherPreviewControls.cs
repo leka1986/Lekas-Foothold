@@ -15,6 +15,35 @@ internal sealed class WeatherPreviewTabs : TabControl
     internal Color LineColor { get; set; } = Color.FromArgb(57, 72, 91);
     internal Color SelectedSurface { get; set; } = Color.FromArgb(24, 32, 43);
 
+    private int _hoveredTab = -1;
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        var hovered = -1;
+        for (var i = 0; i < TabCount; i++)
+        {
+            if (!GetTabRect(i).Contains(e.Location)) continue;
+            hovered = i;
+            break;
+        }
+        SetHoveredTab(hovered);
+    }
+
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        base.OnMouseLeave(e);
+        SetHoveredTab(-1);
+    }
+
+    private void SetHoveredTab(int tab)
+    {
+        if (_hoveredTab == tab) return;
+        if (_hoveredTab >= 0 && _hoveredTab < TabCount) Invalidate(GetTabRect(_hoveredTab));
+        _hoveredTab = tab;
+        if (tab >= 0) Invalidate(GetTabRect(tab));
+    }
+
     protected override void OnSelectedIndexChanged(EventArgs e)
     {
         base.OnSelectedIndexChanged(e);
@@ -36,6 +65,11 @@ internal sealed class WeatherPreviewTabs : TabControl
                 e.Graphics.FillRectangle(surface, rect);
                 using var accent = new SolidBrush(Accent);
                 e.Graphics.FillRectangle(accent, rect.Left, rect.Bottom - 3, rect.Width, 3);
+            }
+            if (Enabled && TabPages[i].Enabled && i == _hoveredTab)
+            {
+                using var hover = new Pen(MainForm.InteractionHoverColor, MainForm.InteractionHoverWidth);
+                e.Graphics.DrawRectangle(hover, Rectangle.Inflate(rect, -1, -1));
             }
             TextRenderer.DrawText(e.Graphics, TabPages[i].Text, Font, rect,
                 TabPages[i].Enabled ? ForeColor : SystemColors.GrayText,
@@ -104,8 +138,8 @@ internal sealed class WeatherInputFrame : Panel
     {
         base.OnPaint(e);
         var focused = Input is ComboBox combo ? MainForm.InputChrome.ShowChoiceFocus(combo) : Input.ContainsFocus;
-        var line = Input.Enabled && (focused || _hover) ? FocusColor : BorderColor;
-        MainForm.InputChrome.DrawFrame(e.Graphics, ClientRectangle, BackColor, line, DeviceDpi / 96f);
+        var line = Input.Enabled && focused ? FocusColor : BorderColor;
+        MainForm.InputChrome.DrawFrame(e.Graphics, ClientRectangle, BackColor, line, DeviceDpi / 96f, Input.Enabled && _hover);
     }
 }
 internal sealed class WeatherCloudCard : Button
@@ -120,7 +154,9 @@ internal sealed class WeatherCloudCard : Button
         if (Image is not null) e.Graphics.DrawImage(Image, new Rectangle(2, 2, Width - 4, Math.Max(1, imageHeight)));
         TextRenderer.DrawText(e.Graphics, Text, Font, new Rectangle(8, imageHeight + 7, Width - 16, Height - imageHeight - 9), ForeColor,
             TextFormatFlags.WordBreak | TextFormatFlags.Left | TextFormatFlags.NoPrefix);
-        using var border = new Pen(FlatAppearance.BorderColor, FlatAppearance.BorderSize);
+        var showHover = Enabled && _hover;
+        using var border = new Pen(showHover ? MainForm.InteractionHoverColor : FlatAppearance.BorderColor,
+            showHover ? MainForm.InteractionHoverWidth : FlatAppearance.BorderSize);
         e.Graphics.DrawRectangle(border, 1, 1, Width - 2, Height - 2);
         if (Focused) ControlPaint.DrawFocusRectangle(e.Graphics, Rectangle.Inflate(ClientRectangle, -5, -5), ForeColor, BackColor);
     }
@@ -129,6 +165,7 @@ internal sealed class WeatherCheckBox : CheckBox
 {
     private bool _hot, _pressed;
     internal Color DisabledTextColor { get; set; } = Color.FromArgb(145, 160, 177);
+    internal bool UseValueFont { get; init; }
     public WeatherCheckBox() => DoubleBuffered = true;
     protected override void OnMouseEnter(EventArgs e) { _hot = true; Invalidate(); base.OnMouseEnter(e); }
     protected override void OnMouseLeave(EventArgs e) { _hot = _pressed = false; Invalidate(); base.OnMouseLeave(e); }
@@ -155,17 +192,17 @@ internal sealed class WeatherCheckBox : CheckBox
         var right = align is ContentAlignment.TopRight or ContentAlignment.MiddleRight or ContentAlignment.BottomRight;
         var x = right ? c.Width - size - 1 : align == ContentAlignment.MiddleCenter ? (c.Width - size) / 2 : 1;
         var box = new Rectangle(x, (c.Height - size) / 2, size, size);
-        var edge = c.Enabled && hot ? accent : outline;
+        var showHover = c.Enabled && hot;
         var fill = selected ? (c.Enabled ? hot ? pressed ? ControlPaint.Dark(accent, .1f) : ControlPaint.Light(accent, .2f) : accent : outline) : hot && c.Enabled ? ControlPaint.Light(c.BackColor, pressed ? .2f : .1f) : c.BackColor;
         if (radio)
         {
-            using var brush = new SolidBrush(hot && c.Enabled ? ControlPaint.Light(c.BackColor, .1f) : c.BackColor); using var pen = new Pen(selected && c.Enabled ? accent : edge, c.DeviceDpi / 96f);
+            using var brush = new SolidBrush(hot && c.Enabled ? ControlPaint.Light(c.BackColor, .1f) : c.BackColor); using var pen = new Pen(showHover ? MainForm.InteractionHoverColor : selected && c.Enabled ? accent : outline, showHover ? MainForm.InteractionHoverWidth : c.DeviceDpi / 96f);
             graphics.FillEllipse(brush, box); graphics.DrawEllipse(pen, box);
             if (selected) { using var dot = new SolidBrush(c.Enabled ? accent : outline); graphics.FillEllipse(dot, Rectangle.Inflate(box, -3, -3)); }
         }
         else
         {
-            MainForm.InputChrome.DrawFrame(graphics, box, fill, selected ? fill : edge, c.DeviceDpi / 96f);
+            MainForm.InputChrome.DrawFrame(graphics, box, fill, selected ? fill : outline, c.DeviceDpi / 96f, showHover);
             if (selected)
             {
                 using var tick = new Pen(c.BackColor, Math.Max(1.6f, size / 8f)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
@@ -219,6 +256,8 @@ internal sealed class WeatherNumberBox : WheelSafeNumericUpDown
 
 internal sealed class WeatherChoiceBox : WheelSafeComboBox
 {
+    internal void RefreshLocalizedItems() => RefreshItems();
+
     protected override void OnMouseWheel(MouseEventArgs e)
     {
         base.OnMouseWheel(e);

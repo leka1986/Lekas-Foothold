@@ -40,7 +40,7 @@ internal sealed partial class MainForm
     }
     private void AddRequiredStatusColumn(DataGridView grid)
     {
-        grid.Columns.Add("required", "Status");
+        grid.Columns.Add("required", ManagerLocalization.Translate("Status"));
         grid.Columns["required"].Width = Zoomed(108);
         grid.Columns["required"].SortMode = DataGridViewColumnSortMode.NotSortable;
     }
@@ -73,7 +73,8 @@ internal sealed partial class MainForm
             {
                 var activated = automatic?.ContainsKey(item.Value) == true;
                 var cell = row.Cells["required"];
-                cell.Value = activated ? "Activated for AI" : binding.Facts.IsRequired(item.Value) ? "Used by AI" : "";
+                cell.Value = activated ? ManagerLocalization.Translate("Activated for AI")
+                    : binding.Facts.IsRequired(item.Value) ? ManagerLocalization.Translate("Used by AI") : "";
                 cell.Style.BackColor = activated ? IsDarkPalette() ? Color.FromArgb(35, 59, 80) : Color.FromArgb(225, 240, 250) : Color.Empty;
                 cell.Style.ForeColor = activated ? BrandColor : Color.Empty;
             }
@@ -91,6 +92,7 @@ internal sealed partial class MainForm
         { binding.BlockedValue = null; binding.ExpandedValue = null; }
         var blocked = value is not null && binding.BlockedValue == value;
         var expanded = value is not null && binding.ExpandedValue == value;
+        var here = expanded ? ManagerLocalization.Lookup("Ui.RequiredAircraft.Here") : "";
         var maximumWidth = Math.Max(Zoomed(240), binding.Reasons.Parent!.Width - Zoomed(24));
         var reasons = new List<RequiredReasonPresentation>();
         if (item is not null)
@@ -100,9 +102,13 @@ internal sealed partial class MainForm
             var source = reason.Source;
             var sourceIsField = source is not null && (string.IsNullOrEmpty(source.ParentKey) || ShouldRenderRecordTableAsEntries(source.ParentKey, reason.SourceEntries));
             var admitted = source is not null && IsRequiredSourceAdmitted(source, sourceIsField);
-            var context = source is not null && admitted && !string.IsNullOrEmpty(source.ParentKey) ? GetConfiguredGroupLabel(source.ParentKey) + " / " + reason.Text : reason.Text;
-            var text = "Used by AI · " + (source is not null && !admitted ? "Enabled option" : context);
-            reasons.Add(new(source, sourceIsField, admitted, reason.Text, text + (admitted ? " · Here" : "")));
+            var reasonText = ManagerLocalization.Translate(reason.Text);
+            var context = source is not null && admitted && !string.IsNullOrEmpty(source.ParentKey)
+                ? _localization.ConfigText(source.ParentKey, "Label", GetConfiguredGroupLabel(source.ParentKey)) + " / " + reasonText
+                : reasonText;
+            var text = ManagerLocalization.Translate("Used by AI · {0}",
+                source is not null && !admitted ? ManagerLocalization.Translate("Enabled option") : context);
+            reasons.Add(new(source, sourceIsField, admitted, reason.Text, admitted && expanded ? ManagerLocalization.Translate("{0} · {1}", text, here) : text));
         }
         if (binding.Presentation is { } shown && ReferenceEquals(shown.Selected, selected) && shown.Value == value &&
             shown.MaximumWidth == maximumWidth && shown.Zoom == _uiZoomPercent && shown.Font.Equals(binding.Reasons.Font) &&
@@ -116,16 +122,16 @@ internal sealed partial class MainForm
                 BackColor = blocked ? IsDarkPalette() ? Color.FromArgb(48, 42, 36) : Color.FromArgb(255, 245, 222) : EditorBackground };
             var headingFont = new Font(Font, FontStyle.Bold);
             var heading = new Label { Name = "RequiredAircraftNotice", AutoSize = true, MaximumSize = new Size(Math.Max(1, maximumWidth - Zoomed(30)), 0),
-                Text = blocked ? "Cannot deactivate " + value : value + " is required by AI", Font = headingFont,
+                Text = blocked ? ManagerLocalization.Translate("Cannot deactivate {0}", value) : ManagerLocalization.Translate("{0} is required by AI", value), Font = headingFont,
                 ForeColor = blocked ? IsDarkPalette() ? Color.FromArgb(255, 199, 120) : Color.FromArgb(128, 75, 0) : PrimaryTextColor };
             heading.Disposed += (_, _) => headingFont.Dispose();
             notice.Controls.Add(heading);
             notice.Controls.Add(new Label { AutoSize = true, MaximumSize = heading.MaximumSize, ForeColor = PrimaryTextColor,
                 Text = binding.Deactivate is null
-                    ? "Change or disable its AI uses before unchecking it."
-                    : "Change or disable its AI uses before moving it to Not active.",
+                    ? ManagerLocalization.Translate("Change or disable its AI uses before unchecking it.")
+                    : ManagerLocalization.Translate("Change or disable its AI uses before moving it to Not active."),
                 Margin = new Padding(0, Zoomed(4), 0, Zoomed(8)) });
-            var review = new LinkLabel { Name = "RequiredAircraftReviewAll", AutoSize = true, Text = "Review all uses",
+            var review = new LinkLabel { Name = "RequiredAircraftReviewAll", AutoSize = true, Text = ManagerLocalization.Translate("Review all uses"),
                 LinkColor = BrandColor, ActiveLinkColor = BrandColor, VisitedLinkColor = BrandColor, LinkBehavior = LinkBehavior.AlwaysUnderline };
             review.LinkClicked += (_, _) =>
             {
@@ -142,8 +148,10 @@ internal sealed partial class MainForm
         {
             var first = category.First();
             var count = category.Select(reason => reason.Source!).Distinct().Count();
+            var caption = GetLocalizedCategoryDisplayName(category.Key);
             var link = new LinkLabel { Name = "RequiredAircraftCategory:" + category.Key, AutoSize = true, MaximumSize = new Size(maximumWidth, 0),
-                Text = GetCategoryDisplayName(category.Key) + " · " + count + (count == 1 ? " AI use" : " AI uses"),
+                Text = count == 1 ? ManagerLocalization.Translate("{0} · 1 AI use", caption)
+                    : ManagerLocalization.Translate("{0} · {1} AI uses", caption, count),
                 LinkColor = BrandColor, ActiveLinkColor = BrandColor, VisitedLinkColor = BrandColor, LinkBehavior = LinkBehavior.AlwaysUnderline,
                 Margin = new Padding(0, Zoomed(8), 0, Zoomed(3)) };
             link.LinkClicked += (_, _) => ReviewRequiredUses(binding, value!, first.Source!, first.SourceIsField);
@@ -156,7 +164,7 @@ internal sealed partial class MainForm
             line.Links.Clear();
             if (reason.Admitted)
             {
-                line.Links.Add(line.Text.Length - 4, 4);
+                line.Links.Add(line.Text.LastIndexOf(here, StringComparison.Ordinal), here.Length);
                 var heldSource = reason.Source!;
                 var sourceIsField = reason.SourceIsField;
                 line.LinkClicked += (_, _) =>

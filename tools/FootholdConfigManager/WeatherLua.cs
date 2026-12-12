@@ -41,7 +41,7 @@ internal sealed class LuaDataTable
         var value = Get(key);
         if (value is LuaDataTable existing) return existing;
         if (value is not null)
-            throw new InvalidDataException("Weather field '" + key + "' is not a table.");
+            throw new InvalidDataException(ManagerLocalization.Translate("Weather field '{0}' is not a table.", key));
         var table = new LuaDataTable();
         Set(key, table);
         return table;
@@ -59,7 +59,7 @@ internal static class WeatherLua
         var tree = LuaSyntaxTree.ParseText(text, Options, displayPath);
         var errors = tree.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).Take(5).ToArray();
         if (errors.Length != 0)
-            throw new InvalidDataException("Invalid Lua: " + string.Join(Environment.NewLine, errors.Select(d => d.ToString())));
+            throw new InvalidDataException(ManagerLocalization.Translate("Invalid Lua: {0}", string.Join(Environment.NewLine, errors.Select(d => d.ToString()))));
         return (CompilationUnitSyntax)tree.GetRoot();
     }
 
@@ -73,8 +73,7 @@ internal static class WeatherLua
             UnaryExpressionSyntax unary when unary.OperatorToken.Text == "-" && Read(unary.Operand, rejectDuplicates) is double number => -number,
             ParenthesizedExpressionSyntax parenthesized => Read(parenthesized.Expression, rejectDuplicates),
             TableConstructorExpressionSyntax table => ReadTable(table, rejectDuplicates),
-            _ => throw new InvalidDataException("Weather contains an unsupported expression: " + expression.Kind()
-                + ". No mission code is executed and the MIZ has not been changed.")
+            _ => throw new InvalidDataException(ManagerLocalization.Translate("Weather contains an unsupported expression: {0}. No mission code is executed and the MIZ has not been changed.", expression.Kind()))
         };
     }
 
@@ -87,7 +86,7 @@ internal static class WeatherLua
             var number = Convert.ToDouble(value, CultureInfo.InvariantCulture);
             if (double.IsFinite(number)) return number;
         }
-        throw new InvalidDataException("Unsupported or non-finite Lua literal.");
+        throw new InvalidDataException(ManagerLocalization.Translate("Unsupported or non-finite Lua literal."));
     }
 
     public static LuaDataTable ReadTable(TableConstructorExpressionSyntax syntax) => ReadTable(syntax, false);
@@ -107,8 +106,8 @@ internal static class WeatherLua
                     expression = named.Value;
                     break;
                 case ExpressionKeyedTableFieldSyntax keyed:
-                    key = Read(keyed.Key, rejectDuplicates) ?? throw new InvalidDataException("A Lua table key cannot be nil.");
-                    if (key is LuaDataTable) throw new InvalidDataException("Table-valued keys are unsupported.");
+                    key = Read(keyed.Key, rejectDuplicates) ?? throw new InvalidDataException(ManagerLocalization.Translate("A Lua table key cannot be nil."));
+                    if (key is LuaDataTable) throw new InvalidDataException(ManagerLocalization.Translate("Table-valued keys are unsupported."));
                     expression = keyed.Value;
                     break;
                 case UnkeyedTableFieldSyntax unkeyed:
@@ -116,9 +115,9 @@ internal static class WeatherLua
                     expression = unkeyed.Value;
                     break;
                 default:
-                    throw new InvalidDataException("Unsupported Lua table field.");
+                    throw new InvalidDataException(ManagerLocalization.Translate("Unsupported Lua table field."));
             }
-            if (rejectDuplicates && result.Contains(key)) throw new InvalidDataException("Duplicate Lua table key: " + key);
+            if (rejectDuplicates && result.Contains(key)) throw new InvalidDataException(ManagerLocalization.Translate("Duplicate Lua table key: {0}", key));
             result.Set(key, Read(expression, rejectDuplicates));
         }
         return result;
@@ -153,10 +152,10 @@ internal static class WeatherLua
                 break;
             case IConvertible number:
                 var numeric = number.ToDouble(CultureInfo.InvariantCulture);
-                if (!double.IsFinite(numeric)) throw new InvalidDataException("Weather numbers must be finite.");
+                if (!double.IsFinite(numeric)) throw new InvalidDataException(ManagerLocalization.Translate("Weather numbers must be finite."));
                 output.Append(numeric.ToString("R", CultureInfo.InvariantCulture));
                 break;
-            default: throw new InvalidDataException("Unsupported weather value type.");
+            default: throw new InvalidDataException(ManagerLocalization.Translate("Unsupported weather value type."));
         }
     }
 

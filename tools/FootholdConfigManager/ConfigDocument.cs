@@ -57,6 +57,7 @@ internal sealed class ConfigStringListItem
     public required int Length { get; set; }
     public bool IsCommented { get; set; }
     internal string? CommentedPrefix { get; set; }
+    internal bool InsertedSeparatorOnActivation { get; set; }
 }
 
 internal sealed class ConfigStringListTable
@@ -81,6 +82,10 @@ internal sealed class ConfigStringListTable
     internal IReadOnlyList<(string SourceKey, List<string> Values)> ManagedVisibilityConditions { get; set; } = Array.Empty<(string, List<string>)>();
     internal HashSet<string>? ManagedValues { get; set; }
     internal event Action? ManagedValuesChanged;
+    internal static bool IsWeaponRestrictionKey(string key) =>
+        key is "ForbiddWeaponsInAllEra" or "restrictedWeapons" or "restrictedWeaponsVietnam";
+    internal static bool IsWeaponListKey(string key) => key == "WarehouseWeaponCaps" || IsWeaponRestrictionKey(key);
+
     internal void OnValuesChanged()
     {
         ManagedValues = null;
@@ -197,8 +202,22 @@ internal sealed class ConfigEntry
     public bool? AdvancedOverride { get; private set; }
     public string? GuiValidValues { get; init; }
 
+    private string _valueText = "";
+    internal event Action<bool>? UnsavedStateChanged;
+
     public string OriginalValueText { get; private set; } = "";
-    public string ValueText { get; set; } = "";
+    internal string? GridOriginalKey { get; set; }
+    public string ValueText
+    {
+        get => _valueText;
+        set
+        {
+            var notify = UnsavedStateChanged;
+            var wasChanged = notify is not null && IsChanged;
+            _valueText = value;
+            if (notify is not null && wasChanged != IsChanged) notify(!wasChanged);
+        }
+    }
 
     public bool IsChanged => !StringComparer.Ordinal.Equals(ValueText, OriginalValueText);
 
@@ -333,14 +352,13 @@ internal sealed class ConfigEntry
 
     public void InitializeValueText(string valueText)
     {
-        OriginalValueText = valueText;
-        ValueText = valueText;
+        var notify = UnsavedStateChanged;
+        var wasChanged = notify is not null && IsChanged;
+        OriginalValueText = _valueText = valueText;
+        if (wasChanged) notify!(false);
     }
 
-    public void AcceptSavedValue()
-    {
-        OriginalValueText = ValueText;
-    }
+    public void AcceptSavedValue() => InitializeValueText(ValueText);
 
     public string RenderLine()
     {
@@ -430,8 +448,14 @@ internal sealed class ConfigEntry
             return false;
         }
 
-        var redMatch = Regex.Match(ValueText, @"\[1\]\s*=\s*(?<value>-?\d+(?:\.\d+)?)");
-        var blueMatch = Regex.Match(ValueText, @"\[2\]\s*=\s*(?<value>-?\d+(?:\.\d+)?)");
+        return TryParseSideMultipliers(ValueText, out red, out blue);
+    }
+
+    private static bool TryParseSideMultipliers(string text, out decimal red, out decimal blue)
+    {
+        red = blue = 1m;
+        var redMatch = Regex.Match(text, @"\[1\]\s*=\s*(?<value>-?\d+(?:\.\d+)?)");
+        var blueMatch = Regex.Match(text, @"\[2\]\s*=\s*(?<value>-?\d+(?:\.\d+)?)");
         return redMatch.Success &&
                blueMatch.Success &&
                decimal.TryParse(redMatch.Groups["value"].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out red) &&
@@ -440,12 +464,25 @@ internal sealed class ConfigEntry
 
     public void SetSideMultipliers(decimal red, decimal blue)
     {
-        ValueText = "{ [1]=" + FormatDecimal(red) + ", [2]=" + FormatDecimal(blue) + " }";
+        // Use the original Lua spelling when both editors return to their saved values.
+        ValueText = TryParseSideMultipliers(OriginalValueText, out var savedRed, out var savedBlue) &&
+            red == savedRed && blue == savedBlue
+            ? OriginalValueText
+            : "{ [1]=" + FormatDecimal(red) + ", [2]=" + FormatDecimal(blue) + " }";
     }
 
-    public List<string> GetTupleValues()
+    internal void SetNumericEditorValue(decimal value, string format)
     {
-        var text = ValueText.Trim();
+        ValueText = decimal.TryParse(OriginalValueText, NumberStyles.Float, CultureInfo.InvariantCulture, out var saved) && value == saved
+            ? OriginalValueText
+            : value.ToString(format, CultureInfo.InvariantCulture);
+    }
+
+    public List<string> GetTupleValues() => GetTupleValues(ValueText);
+
+    internal List<string> GetTupleValues(string literal)
+    {
+        var text = literal.Trim();
         if (!text.StartsWith("{", StringComparison.Ordinal) || !text.EndsWith("}", StringComparison.Ordinal))
         {
             return new List<string>();
@@ -876,6 +913,8 @@ internal sealed partial class ConfigDocument
     private readonly Dictionary<string, string> _guiInstallPolicies = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _topLevelGuiInstallPolicies = new(StringComparer.Ordinal);
     private readonly Dictionary<string, HashSet<string>?> _savedStringListValues = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Dictionary<string, string>> _savedGridEntries = new(StringComparer.Ordinal);
+    private readonly Dictionary<ConfigStageTable, HashSet<ConfigStageRow>> _savedStageRows = new();
     private string _savedSnapshot = "";
     private bool _hasStructuralChanges;
 
@@ -967,14 +1006,20 @@ internal sealed partial class ConfigDocument
             doc._savedSnapshot = doc.RenderCurrentText();
         }
 
-        doc.CaptureSavedStringListValues();
+        doc.CaptureSavedGridValues();
         return doc;
     }
 
     internal bool? WasStringListValueActive(string key, string value) =>
         _savedStringListValues.TryGetValue(key, out var values) ? values?.Contains(value) : false;
 
-    private void CaptureSavedStringListValues()
+    internal IReadOnlySet<string>? SavedStringListValues(string key) => _savedStringListValues.GetValueOrDefault(key);
+
+    internal IReadOnlyDictionary<string, string>? SavedGridEntries(string key) => _savedGridEntries.GetValueOrDefault(key);
+
+    internal IReadOnlySet<ConfigStageRow>? SavedStageRows(ConfigStageTable table) => _savedStageRows.GetValueOrDefault(table);
+
+    private void CaptureSavedGridValues()
     {
         _savedStringListValues.Clear();
         foreach (var table in StringListTables)
@@ -987,6 +1032,19 @@ internal sealed partial class ConfigDocument
             }
             _savedStringListValues.Add(table.Key, table.Items.Select(item => item.Value).ToHashSet(StringComparer.Ordinal));
         }
+
+        _savedGridEntries.Clear();
+        foreach (var entry in Entries)
+        {
+            if (entry.ParentKey.Length == 0) continue;
+            entry.GridOriginalKey = null;
+            if (!_savedGridEntries.TryGetValue(entry.ParentKey, out var rows))
+                _savedGridEntries.Add(entry.ParentKey, rows = new(StringComparer.Ordinal));
+            rows.TryAdd(entry.Key, entry.ValueText);
+        }
+
+        _savedStageRows.Clear();
+        foreach (var table in StageTables) _savedStageRows.Add(table, table.Rows.ToHashSet());
     }
 
     public string? GetGuiLabel(string key)
@@ -1413,7 +1471,7 @@ internal sealed partial class ConfigDocument
 
         _savedSnapshot = savedText;
         _hasStructuralChanges = false;
-        CaptureSavedStringListValues();
+        CaptureSavedGridValues();
         return targetPath;
     }
 
@@ -1600,6 +1658,7 @@ internal sealed partial class ConfigDocument
         };
         renamed.InitializeValueText(entry.RawValue);
         renamed.ValueText = entry.ValueText;
+        renamed.GridOriginalKey = entry.GridOriginalKey ?? entry.Key;
         AddChoices(renamed);
         AddTupleFields(renamed);
         if (Metadata.Entries.TryGetValue(renamed.DisplayKey, out var metadata))
@@ -1669,13 +1728,24 @@ internal sealed partial class ConfigDocument
         return AddStringListItem(table, value, table.EndLineIndex);
     }
 
-    private ConfigStringListItem AddStringListItem(ConfigStringListTable table, string value, int insertLine)
+    private ConfigStringListItem AddStringListItem(ConfigStringListTable table, string value, int insertLine, bool notify = true)
     {
         if (table.Items.Any(item => item.Value.Equals(value, StringComparison.Ordinal)))
         {
             throw new InvalidOperationException("That list already has " + value + ".");
         }
 
+        if (table.EndLineIndex == table.StartLineIndex)
+        {
+            var start = table.StartLineIndex;
+            var opening = _lines[start];
+            var closing = opening.LastIndexOf('}', GetCodeEndIndex(opening) - 1);
+            if (closing < 0) throw new InvalidOperationException(table.Key + ": missing closing brace.");
+            _lines[start] = opening[..closing];
+            ShiftLineIndexes(start + 1, 1);
+            insertLine = ++table.EndLineIndex;
+            _lines.Insert(insertLine, opening[closing..]);
+        }
         insertLine = Math.Clamp(insertLine, table.StartLineIndex + 1, table.EndLineIndex);
         EnsureStringListSeparatorBeforeInsert(table, insertLine);
         ShiftLineIndexes(insertLine, 1);
@@ -1693,11 +1763,14 @@ internal sealed partial class ConfigDocument
         };
         table.Items.Add(item);
         _hasStructuralChanges = true;
-        table.OnValuesChanged();
+        if (notify) table.OnValuesChanged();
         return item;
     }
 
-    public ConfigStringListItem ActivateStringListValue(ConfigStringListTable table, string value, IReadOnlyList<string>? preferredOrder = null)
+    public ConfigStringListItem ActivateStringListValue(ConfigStringListTable table, string value, IReadOnlyList<string>? preferredOrder = null) =>
+        ActivateStringListValue(table, value, preferredOrder, notify: true);
+
+    private ConfigStringListItem ActivateStringListValue(ConfigStringListTable table, string value, IReadOnlyList<string>? preferredOrder, bool notify)
     {
         var existing = table.Items.FirstOrDefault(item => item.Value.Equals(value, StringComparison.Ordinal));
         if (existing is not null)
@@ -1719,22 +1792,81 @@ internal sealed partial class ConfigDocument
             {
                 EnsureStringListSeparatorBeforeInsert(table, commented.LineIndex);
                 _lines[commented.LineIndex] = uncommentedLine;
+                commented.InsertedSeparatorOnActivation = suffix.Length == 0 &&
+                    table.Items.Any(item => item.LineIndex > commented.LineIndex);
+                if (commented.InsertedSeparatorOnActivation)
+                {
+                    InsertStringListLineSeparator(commented.LineIndex);
+                }
                 commented.CommentedPrefix = line[..commented.StartIndex];
                 commented.StartIndex = valueStart;
                 commented.IsCommented = false;
                 table.CommentedItems.Remove(commented);
                 table.Items.Add(commented);
                 _hasStructuralChanges = true;
-                table.OnValuesChanged();
+                if (notify) table.OnValuesChanged();
                 return commented;
             }
 
             var insertLine = commented.LineIndex;
-            RemoveCommentedStringListItemCore(table, commented);
-            return AddStringListItem(table, value, insertLine);
+            RemoveCommentedStringListItemCore(table, commented, notify);
+            return AddStringListItem(table, value, insertLine, notify);
         }
 
-        return AddStringListItem(table, value, FindStringListInsertLine(table, value, preferredOrder));
+        return AddStringListItem(table, value, FindStringListInsertLine(table, value, preferredOrder), notify);
+    }
+
+    internal Action ActivateStringListBatch(ConfigStringListTable table, IReadOnlyList<string> values, IReadOnlyList<string> preferredOrder)
+    {
+        var start = table.StartLineIndex;
+        var originalLines = _lines.GetRange(start, table.EndLineIndex - start + 1);
+        // Keep existing item identities for pending single-row edits and their Undo actions.
+        var originalItems = table.Items.Concat(table.CommentedItems).Select(item => (
+            Item: item, Offset: item.LineIndex - start, item.StartIndex, item.IsCommented,
+            item.CommentedPrefix, item.InsertedSeparatorOnActivation)).ToArray();
+        try
+        {
+            // The ordinary insertion helper only searches rows below the opening brace.
+            if (table.Items.Count > 0 && table.Items.All(item => item.LineIndex == start) &&
+                !StringListLineEndsWithSeparator(_lines[start]))
+                InsertStringListLineSeparator(start);
+
+            // Locations and managed lists consume the complete result, once per batch.
+            foreach (var value in values)
+                ActivateStringListValue(table, value, preferredOrder, notify: false);
+            table.OnValuesChanged();
+        }
+        catch
+        {
+            Restore();
+            throw;
+        }
+        return Restore;
+
+        void Restore()
+        {
+            var first = table.StartLineIndex;
+            var last = table.EndLineIndex;
+            var count = last - first + 1;
+            _lines.RemoveRange(first, count);
+            _lines.InsertRange(first, originalLines);
+            ShiftLineIndexes(last + 1, originalLines.Count - count);
+            table.EndLineIndex = first + originalLines.Count - 1;
+            table.Items.Clear();
+            table.CommentedItems.Clear();
+            foreach (var saved in originalItems)
+            {
+                var item = saved.Item;
+                item.LineIndex = first + saved.Offset;
+                item.StartIndex = saved.StartIndex;
+                item.IsCommented = saved.IsCommented;
+                item.CommentedPrefix = saved.CommentedPrefix;
+                item.InsertedSeparatorOnActivation = saved.InsertedSeparatorOnActivation;
+                (saved.IsCommented ? table.CommentedItems : table.Items).Add(item);
+            }
+            _hasStructuralChanges = true;
+            table.OnValuesChanged();
+        }
     }
 
     public ConfigStringListItem DeactivateStringListItem(ConfigStringListTable table, ConfigStringListItem item) =>
@@ -1748,6 +1880,12 @@ internal sealed partial class ConfigDocument
         {
             if (required.IsRequired(item.Value)) throw new InvalidOperationException(required.RemovalMessage(item.Value));
             var commentedPrefix = item.CommentedPrefix ?? prefix + "--";
+            // Restore the original commented punctuation when the activation supplied the comma.
+            if (item.InsertedSeparatorOnActivation && suffix == ",")
+            {
+                line = line.Remove(item.StartIndex + item.Length, 1);
+            }
+            item.InsertedSeparatorOnActivation = false;
             _lines[item.LineIndex] = commentedPrefix + line[item.StartIndex..];
             item.StartIndex = commentedPrefix.Length;
             item.IsCommented = true;
@@ -1879,7 +2017,7 @@ internal sealed partial class ConfigDocument
         if (required.IsRequired(item.Value)) throw new InvalidOperationException(required.RemovalMessage(item.Value));
         RemoveCommentedStringListItemCore(table, item);
     }
-    private void RemoveCommentedStringListItemCore(ConfigStringListTable table, ConfigStringListItem item)
+    private void RemoveCommentedStringListItemCore(ConfigStringListTable table, ConfigStringListItem item, bool notify = true)
     {
         var sameLineItems = table.CommentedItems
             .Where(candidate => candidate.LineIndex == item.LineIndex)
@@ -1910,7 +2048,7 @@ internal sealed partial class ConfigDocument
         var suffix = line[(last.StartIndex + last.Length)..];
         _lines[item.LineIndex] = prefix + string.Join(", ", remaining.Select(QuoteStringListValue)) + suffix;
         table.CommentedItems.Remove(item);
-        RefreshStringListTableItems(table);
+        RefreshStringListTableItems(table, notify);
         _hasStructuralChanges = true;
     }
 
@@ -2138,7 +2276,16 @@ internal sealed partial class ConfigDocument
         decimal multiplier,
         bool isRed,
         out string preview,
-        out string? error)
+        out string? error) =>
+        TryFormatSideMultiplierTimePreviewForSide(multiplierEntry, multiplier, isRed, out preview, out error, null);
+
+    internal bool TryFormatSideMultiplierTimePreviewForSide(
+        ConfigEntry multiplierEntry,
+        decimal multiplier,
+        bool isRed,
+        out string preview,
+        out string? error,
+        Func<string, string>? localizeLabel)
     {
         var sidePreview = isRed
             ? multiplierEntry.GuiTimePreviewRed
@@ -2169,14 +2316,16 @@ internal sealed partial class ConfigDocument
             string.IsNullOrWhiteSpace(sidePreview) ? multiplierEntry.GuiTimePreview : sidePreview,
             multiplier,
             out preview,
-            out error);
+            out error,
+            localizeLabel);
     }
 
     private bool TryFormatSideMultiplierTimePreview(
         string? timePreview,
         decimal multiplier,
         out string preview,
-        out string? error)
+        out string? error,
+        Func<string, string>? localizeLabel = null)
     {
         preview = "";
         error = null;
@@ -2244,7 +2393,7 @@ internal sealed partial class ConfigDocument
 
             try
             {
-                rendered.Add(label + " " + FormatDuration(baseSeconds * multiplier));
+                rendered.Add((localizeLabel?.Invoke(label) ?? label) + " " + FormatDuration(baseSeconds * multiplier));
             }
             catch (OverflowException)
             {
@@ -3687,7 +3836,9 @@ internal sealed partial class ConfigDocument
                 }
             }
 
-            if (isTableStart)
+            var isEmptyInlineWeaponList = tablePath.Count == 0 && ConfigStringListTable.IsWeaponListKey(lhs) &&
+                value.Length >= 2 && value[0] == '{' && value[^1] == '}' && value.AsSpan(1, value.Length - 2).Trim().IsEmpty;
+            if (isTableStart || isEmptyInlineWeaponList)
             {
                 var key = NormalizeKey(lhs);
                 var displayKey = BuildDisplayKey(tablePath, lhs);
@@ -3788,15 +3939,20 @@ internal sealed partial class ConfigDocument
 
             var kind = DetectKind(value, out var quoteChar);
             var parent = tablePath.LastOrDefault();
+            var entryDisplayKey = BuildDisplayKey(tablePath, lhs);
+            // These adjacent settings document each assignment in its preceding comment block.
+            var followingComments = entryDisplayKey is "PvEKillableAwacs" or "PvEAIThreatensAwacs" or "PvEKillableJtac"
+                ? [] : CollectFollowingComments(i + 1);
             var entry = new ConfigEntry
             {
                 LineIndex = i,
                 Section = section,
                 Key = NormalizeKey(lhs),
-                DisplayKey = BuildDisplayKey(tablePath, lhs),
+                DisplayKey = entryDisplayKey,
                 ParentKey = parent?.DisplayKey ?? "",
                 ParentDescription = parent?.Description ?? "",
-                Description = BuildDescription(pendingComments, split.inlineComment, CollectFollowingComments(i + 1)),
+                Description = BuildDescription(pendingComments,
+                    entryDisplayKey == "CTLDPrices.Airbase capture" ? "" : split.inlineComment, followingComments),
                 InlineComment = split.inlineComment,
                 GuiLabel = ReadGuiLabel(guiComments),
                 ParentGuiEditor = parent?.GuiEditor,
@@ -4068,7 +4224,8 @@ internal sealed partial class ConfigDocument
 
     private static bool IsStringListTableKey(string key)
     {
-        return key is "AIOnlyAircraft" or "allowedPlanes" or "allowedPlanesRed" or "restockAircraft" or "restrictedWeapons" or "ForbiddWeaponsInAllEra" or "WarehouseWeaponCaps";
+        return ConfigStringListTable.IsWeaponListKey(key) ||
+            key is "AIOnlyAircraft" or "allowedPlanes" or "allowedPlanesRed" or "restockAircraft";
     }
 
     private int FindStageInsertLine(ConfigStageTable table, string difficulty)
@@ -4190,7 +4347,7 @@ internal sealed partial class ConfigDocument
         return delta;
     }
 
-    private void RefreshStringListTableItems(ConfigStringListTable table)
+    private void RefreshStringListTableItems(ConfigStringListTable table, bool notify = true)
     {
         table.Items.Clear();
         table.CommentedItems.Clear();
@@ -4219,7 +4376,7 @@ internal sealed partial class ConfigDocument
                 });
             }
         }
-        table.OnValuesChanged();
+        if (notify) table.OnValuesChanged();
     }
 
     private static List<(string Text, int StartIndex, int Length)> ReadQuotedStringTokens(string line)

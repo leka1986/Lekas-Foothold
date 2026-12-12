@@ -43,13 +43,13 @@ internal sealed class DcsDedicatedServerService(IDcsDedicatedServerPlatform plat
     {
         if (outputs.Count == 0) return [];
         var results = outputs.Distinct(StringComparer.OrdinalIgnoreCase).ToDictionary(p => p,
-            p => new DcsServerActionOutcome(p, "Not added", "No running dedicated instance could be verified for this saved mission."),
+            p => new DcsServerActionOutcome(p, "Not added", ManagerLocalization.Translate("No running dedicated instance could be verified for this saved mission.")),
             StringComparer.OrdinalIgnoreCase);
         // Physical path facts are shared only within this admitted batch, not across jobs.
         var identities = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         string Physical(string path)
         {
-            if (!Path.IsPathFullyQualified(path)) throw new InvalidDataException("A server path must be absolute.");
+            if (!Path.IsPathFullyQualified(path)) throw new InvalidDataException(ManagerLocalization.Translate("A server path must be absolute."));
             var full = Path.GetFullPath(path);
             if (!identities.TryGetValue(full, out var physical))
             {
@@ -84,7 +84,7 @@ internal sealed class DcsDedicatedServerService(IDcsDedicatedServerPlatform plat
         DcsCapabilitySnapshot snapshot;
         try { snapshot = LastCapabilities = platform.CaptureCapabilities(token); }
         catch (Exception error) when (ExternalFailure(error) && !token.IsCancellationRequested)
-        { return results.Values.Select(result => result with { Message = "Server information is unavailable: " + error.Message }).ToArray(); }
+        { return results.Values.Select(result => result with { Message = ManagerLocalization.Translate("Server information is unavailable: {0}", error.Message) }).ToArray(); }
         if (snapshot.Processes.Count == 0 && snapshot.DedicatedInstallations.Count == 0) return results.Values.ToArray();
 
         foreach (var (root, group) in groups)
@@ -114,11 +114,11 @@ internal sealed class DcsDedicatedServerService(IDcsDedicatedServerPlatform plat
                 {
                     var physical = Physical(path);
                     if (listed.Contains(physical))
-                        results[path] = new(path, "Already listed", local.Target.DisplayName + ": already in the server list.");
+                        results[path] = new(path, "Already listed", ManagerLocalization.Translate("{0}: already in the server list.", local.Target.DisplayName));
                     else
                     {
                         if (HasBotCounterpart(root, physical))
-                            results[path] = new(path, "Not added", local.Target.DisplayName + ": a ServerBot copy already exists; manage that entry through the bot.");
+                            results[path] = new(path, "Not added", ManagerLocalization.Translate("{0}: a ServerBot copy already exists; manage that entry through the bot.", local.Target.DisplayName));
                         else missing.Add(path);
                     }
                 }
@@ -140,7 +140,7 @@ internal sealed class DcsDedicatedServerService(IDcsDedicatedServerPlatform plat
                     if (token.IsCancellationRequested)
                     {
                         foreach (var path in missing)
-                            results[path] = new(path, "Unconfirmed", "Registration may have been accepted before cancellation.");
+                            results[path] = new(path, "Unconfirmed", ManagerLocalization.Translate("Registration may have been accepted before cancellation."));
                         return results.Values.ToArray();
                     }
                 }
@@ -155,8 +155,8 @@ internal sealed class DcsDedicatedServerService(IDcsDedicatedServerPlatform plat
                 {
                     var added = acknowledged && unchanged && afterPaths.Contains(Physical(path));
                     results[path] = new(path, added ? "Added" : "Unconfirmed", added
-                        ? local.Target.DisplayName + ": added to the server list."
-                        : local.Target.DisplayName + ": registration could not be fully confirmed; no retry was sent.");
+                        ? ManagerLocalization.Translate("{0}: added to the server list.", local.Target.DisplayName)
+                        : ManagerLocalization.Translate("{0}: registration could not be fully confirmed; no retry was sent.", local.Target.DisplayName));
                 }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -164,7 +164,7 @@ internal sealed class DcsDedicatedServerService(IDcsDedicatedServerPlatform plat
                 if (attempted)
                     foreach (var path in group)
                         if (results[path].RegistrationState != "Already listed")
-                            results[path] = new(path, "Unconfirmed", "Registration may have been accepted before cancellation; no retry was sent.");
+                            results[path] = new(path, "Unconfirmed", ManagerLocalization.Translate("Registration may have been accepted before cancellation; no retry was sent."));
                 return results.Values.ToArray();
             }
             catch (Exception error) when (ExternalFailure(error))
@@ -172,7 +172,7 @@ internal sealed class DcsDedicatedServerService(IDcsDedicatedServerPlatform plat
                 foreach (var path in group)
                     if (results[path].RegistrationState != "Already listed")
                         results[path] = new(path, attempted ? "Unconfirmed" : "Not added",
-                            "Server list: " + error.Message);
+                            ManagerLocalization.Translate("Server list: {0}", error.Message));
             }
         }
         return results.Values.ToArray();

@@ -20,7 +20,7 @@ internal sealed partial class MainForm
         root.Controls.Add(body, 0, 0);
         var actions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, WrapContents = true };
         confirm = MakeButton(action, () => { }); confirm.Name = "MissionDownloadConfirm"; confirm.DialogResult = DialogResult.OK;
-        var cancel = MakeButton("Cancel", () => { }); cancel.DialogResult = DialogResult.Cancel;
+        var cancel = MakeButton(ManagerLocalization.Translate("Cancel"), () => { }); cancel.DialogResult = DialogResult.Cancel;
         foreach (var button in new[] { confirm, cancel })
         {
             button.Dock = DockStyle.None;
@@ -52,7 +52,7 @@ internal sealed partial class MainForm
         {
             if (reviewed.Outputs.Any(plan => !ReferenceEquals(plan, output) && PathsEqual(plan.OutputPath, path))
                 || reviewed.ZipOutputs.Values.Any(zip => PathsEqual(zip, path)))
-                throw new InvalidDataException("Another selected output already uses this filename. Choose another name.");
+                throw new InvalidDataException(ManagerLocalization.Translate("Another selected output already uses this filename. Choose another name."));
             if (captured is null || !PathsEqual(captured.Path, path))
                 captured = reviewed.Identities.TryGetValue(path, out var known) ? known : MissionPathIdentity.Capture(path);
             if (captured.Exists)
@@ -62,12 +62,12 @@ internal sealed partial class MainForm
                 var decision = showConflict is null ? conflict.ShowDialog(dialog) : showConflict(conflict);
                 if (decision == DialogResult.Retry) return;
                 if (decision != DialogResult.OK) { dialog.Tag = null; dialog.DialogResult = DialogResult.Cancel; return; }
-                if (warehouseSource) throw new InvalidDataException("This mission is selected as a warehouse source. Choose another name to preserve it.");
+                if (warehouseSource) throw new InvalidDataException(ManagerLocalization.Translate("This mission is selected as a warehouse source. Choose another name to preserve it."));
             }
             captured.RequireUnchanged();
             dialog.Tag = (path, captured.Exists ? MissionCollisionPolicy.AskReplace : MissionCollisionPolicy.KeepBoth, captured);
             dialog.DialogResult = DialogResult.OK;
-        }, originalName: originalName, allowOriginal: WeatherMizService.BotOriginalsAvailable(output.OutputPath, null));
+        }, originalName: originalName, originalDirectory: WeatherMizService.FindBotOriginalsDirectory(Path.GetDirectoryName(output.OutputPath)));
     }
 
     private Form CreateMissionFileNameDialog(string sourcePath, string outputPath, IReadOnlyCollection<string> reservedPaths)
@@ -82,25 +82,26 @@ internal sealed partial class MainForm
         return CreateMissionNameDialog(sourcePath, Path.Combine(directory, name), (dialog, path) =>
         {
             if (reservedPaths.Any(reserved => PathsEqual(reserved, path)))
-                throw new InvalidDataException("An original mission or another selected output already uses this filename. Choose another name.");
+                throw new InvalidDataException(ManagerLocalization.Translate("An original mission or another selected output already uses this filename. Choose another name."));
             if (File.Exists(path))
-                throw new InvalidDataException("A mission with this filename already exists. Choose another name to keep it unchanged.");
+                throw new InvalidDataException(ManagerLocalization.Translate("A mission with this filename already exists. Choose another name to keep it unchanged."));
             dialog.Tag = path;
             dialog.DialogResult = DialogResult.OK;
         }, sourceContext: sourcePath);
     }
 
     private Form CreateMissionNameDialog(string sourcePath, string outputPath, Action<Form, string> approve, string? sourceContext = null,
-        string? originalName = null, bool allowOriginal = false)
+        string? originalName = null, string? originalDirectory = null)
     {
         var scale = _uiZoomPercent / 100f;
         var directory = Path.GetDirectoryName(outputPath)!;
+        var allowOriginal = originalDirectory is not null;
         var originalRow = originalName is null ? 2 : 3;
         var previewRow = originalRow + (allowOriginal ? 1 : 0);
         var body = new TableLayoutPanel { ColumnCount = 1, RowCount = previewRow + 2, AutoScroll = true };
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         for (var row = 0; row < body.RowCount; row++) body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        var heading = new Label { Text = "Name your mission", AutoSize = true, Dock = DockStyle.Top };
+        var heading = new Label { Text = ManagerLocalization.Translate("Name your mission"), AutoSize = true, Dock = DockStyle.Top };
         body.Controls.Add(heading, 0, 0);
         var name = new TextBox { Name = "MissionDownloadNameInput", Text = Path.GetFileName(outputPath), Dock = DockStyle.Fill,
             Margin = new Padding(0, (int)Math.Round(8 * scale), 0, (int)Math.Round(12 * scale)) };
@@ -108,7 +109,7 @@ internal sealed partial class MainForm
         var error = new Label { Name = "MissionDownloadNameError", AutoSize = true, MaximumSize = preview.MaximumSize,
             ForeColor = IsDarkPalette() ? Color.FromArgb(255, 135, 135) : Color.Firebrick, Margin = new Padding(0, (int)Math.Round(8 * scale), 0, (int)Math.Round(8 * scale)) };
         body.Controls.Add(name, 0, 1); body.Controls.Add(preview, 0, previewRow); body.Controls.Add(error, 0, previewRow + 1);
-        var dialog = CreateMissionDownloadDialog("Name mission", "OK", body, out var confirm);
+        var dialog = CreateMissionDownloadDialog(ManagerLocalization.Translate("Name mission"), ManagerLocalization.Translate("OK"), body, out var confirm);
         dialog.Name = "MissionDownloadName";
         dialog.Font = _weatherWindow!.Font;
         var headingFont = new Font(dialog.Font, FontStyle.Bold);
@@ -132,7 +133,7 @@ internal sealed partial class MainForm
         }
         if (originalName is not null)
         {
-            var original = MakeButton("Use original mission name", () => { name.Text = originalName; name.Focus(); });
+            var original = MakeButton(ManagerLocalization.Translate("Use original mission name"), () => { name.Text = originalName; name.Focus(); });
             original.Name = "MissionDownloadUseOriginalName";
             original.Font = dialog.Font; original.Dock = DockStyle.None;
             original.Size = new Size(TextRenderer.MeasureText(original.Text, dialog.Font).Width + (int)Math.Round(36 * scale), (int)Math.Round(32 * scale));
@@ -140,7 +141,7 @@ internal sealed partial class MainForm
             body.Controls.Add(original, 0, 2);
         }
         var saveOriginal = new WeatherCheckBox { Name = "MissionDownloadSaveOriginal",
-            Text = "Save as DCSServerBot original (.miz.orig)", AutoSize = true,
+            Text = ManagerLocalization.Translate("Save as DCSServerBot original (.miz.orig)"), AutoSize = true,
             Checked = allowOriginal && Path.GetFileName(Path.TrimEndingDirectorySeparator(directory)).Equals(".dcssb", StringComparison.OrdinalIgnoreCase),
             Margin = new Padding(0, 0, 0, (int)Math.Round(12 * scale)) };
         if (allowOriginal) body.Controls.Add(saveOriginal, 0, originalRow);
@@ -154,22 +155,23 @@ internal sealed partial class MainForm
             dialog.ClientSize = new Size(dialog.ClientSize.Width, Math.Min(area.Height - (int)Math.Round(60 * scale), height + (int)Math.Round(4 * scale)));
         }
         confirm.DialogResult = DialogResult.None;
-        var sourcePrefix = sourceContext is null ? "" : "Source: " + sourceContext + Environment.NewLine;
-        string Normalize()
+        var sourcePrefix = sourceContext is null ? "" : ManagerLocalization.Translate("Source: {0}", sourceContext) + Environment.NewLine;
+        string GetOutputPath()
         {
-            var normalized = WeatherExportNames.Normalize(name.Text, sourcePath, directory, keepBoth: false,
-                original: allowOriginal && saveOriginal.Checked);
-            if (normalized.Length > 255) throw new InvalidDataException("The mission filename is too long. Choose a shorter name.");
-            return normalized;
+            var original = allowOriginal && saveOriginal.Checked;
+            var destination = original ? originalDirectory! : directory;
+            var normalized = WeatherExportNames.Normalize(name.Text, sourcePath, destination, keepBoth: false, original: original);
+            if (normalized.Length > 255) throw new InvalidDataException(ManagerLocalization.Translate("The mission filename is too long. Choose a shorter name."));
+            return Path.GetFullPath(Path.Combine(destination, normalized));
         }
         void RefreshPreview()
         {
             dialog.Tag = null;
-            try { preview.Text = sourcePrefix + "Install to: " + Path.Combine(directory, Normalize()); error.Text = ""; confirm.Enabled = true;
-                confirm.Text = allowOriginal && saveOriginal.Checked ? "Save original…" : "OK";
+            try { preview.Text = sourcePrefix + ManagerLocalization.Translate("Install to: {0}", GetOutputPath()); error.Text = ""; confirm.Enabled = true;
+                confirm.Text = allowOriginal && saveOriginal.Checked ? ManagerLocalization.Translate("Save original…") : ManagerLocalization.Translate("OK");
                 confirm.Width = Math.Max((int)Math.Round(80 * scale), TextRenderer.MeasureText(confirm.Text, dialog.Font).Width + (int)Math.Round(36 * scale)); }
             catch (Exception failure) when (failure is InvalidDataException or ArgumentException or NotSupportedException or PathTooLongException)
-            { preview.Text = sourcePrefix + "Choose a valid mission filename."; error.Text = failure.Message; confirm.Enabled = false; }
+            { preview.Text = sourcePrefix + ManagerLocalization.Translate("Choose a valid mission filename."); error.Text = failure.Message; confirm.Enabled = false; }
         }
         name.TextChanged += (_, _) => RefreshPreview();
         saveOriginal.CheckedChanged += (_, _) => { name.Text = WeatherExportNames.WithMissionExtension(name.Text, saveOriginal.Checked); RefreshPreview(); FitHeight(); };
@@ -177,8 +179,8 @@ internal sealed partial class MainForm
         {
             try
             {
-                var path = Path.GetFullPath(Path.Combine(directory, Normalize()));
-                if (Directory.Exists(path)) throw new InvalidDataException("A folder has this name. Choose another mission filename.");
+                var path = GetOutputPath();
+                if (Directory.Exists(path)) throw new InvalidDataException(ManagerLocalization.Translate("A folder has this name. Choose another mission filename."));
                 approve(dialog, path);
                 if (dialog.DialogResult == DialogResult.None) name.Focus();
             }
@@ -199,17 +201,17 @@ internal sealed partial class MainForm
         var body = new TableLayoutPanel { ColumnCount = 1, RowCount = 2, AutoSize = true };
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         body.Controls.Add(new Label { AutoSize = true, Dock = DockStyle.Top, MaximumSize = new Size(Zoomed(570), 0),
-            Text = "A mission with this filename already exists:" + Environment.NewLine + path,
+            Text = ManagerLocalization.Translate("A mission with this filename already exists:{0}{1}", Environment.NewLine, path),
             Margin = new Padding(0, 0, 0, Zoomed(12)) }, 0, 0);
         body.Controls.Add(new Label { AutoSize = true, Dock = DockStyle.Top, MaximumSize = new Size(Zoomed(570), 0),
-            Text = warehouseSource ? "This mission is selected as a warehouse source. Choose another name to preserve it."
-                : "Overwrite replaces this mission after validation. Change name returns to the filename editor and keeps your typed name." }, 0, 1);
-        var dialog = CreateMissionDownloadDialog("Mission already exists", "Overwrite", body, out var overwrite);
+            Text = warehouseSource ? ManagerLocalization.Translate("This mission is selected as a warehouse source. Choose another name to preserve it.")
+                : ManagerLocalization.Translate("Overwrite replaces this mission after validation. Change name returns to the filename editor and keeps your typed name.") }, 0, 1);
+        var dialog = CreateMissionDownloadDialog(ManagerLocalization.Translate("Mission already exists"), ManagerLocalization.Translate("Overwrite"), body, out var overwrite);
         dialog.Name = "MissionDownloadConflict";
         dialog.ClientSize = new Size(Math.Min(dialog.ClientSize.Width, Zoomed(640)), Math.Min(dialog.ClientSize.Height, Zoomed(260)));
         overwrite.Name = "MissionDownloadOverwrite";
         overwrite.Enabled = !warehouseSource;
-        var rename = MakeButton("Change name", () => { });
+        var rename = MakeButton(ManagerLocalization.Translate("Change name"), () => { });
         rename.Name = "MissionDownloadRename";
         rename.DialogResult = DialogResult.Retry;
         rename.Dock = DockStyle.None;
@@ -228,7 +230,7 @@ internal sealed partial class MainForm
         var body = new TableLayoutPanel { ColumnCount = 1, RowCount = 2 };
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         body.RowStyles.Add(new RowStyle(SizeType.AutoSize)); body.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        body.Controls.Add(new Label { Text = "Choose the actual missions to install. ZIPs with several missions require an explicit selection.",
+        body.Controls.Add(new Label { Text = ManagerLocalization.Translate("Choose the actual missions to install. ZIPs with several missions require an explicit selection."),
             AutoSize = true, Dock = DockStyle.Top, MaximumSize = new Size(Zoomed(780), 0), Margin = new Padding(0, 0, 0, Zoomed(12)) }, 0, 0);
         var choices = new CheckedListBox { Name = "MissionDownloadTemplates", CheckOnClick = true, IntegralHeight = false,
             HorizontalScrollbar = true, Dock = DockStyle.Fill };
@@ -238,7 +240,7 @@ internal sealed partial class MainForm
             foreach (var template in templates) choices.Items.Add(new MissionTemplateItem(template), templates.Count == 1);
         }
         body.Controls.Add(choices, 0, 1);
-        var dialog = CreateMissionDownloadDialog("Choose missions from the release", "Continue", body, out var confirm);
+        var dialog = CreateMissionDownloadDialog(ManagerLocalization.Translate("Choose missions from the release"), ManagerLocalization.Translate("Continue"), body, out var confirm);
         confirm.Enabled = choices.CheckedItems.Count > 0;
         choices.ItemCheck += (_, e) => confirm.Enabled = choices.CheckedItems.Count + (e.NewValue == CheckState.Checked ? 1 : -1) > 0;
         return dialog;
@@ -266,7 +268,7 @@ internal sealed partial class MainForm
         body.RowStyles.Add(new RowStyle(SizeType.AutoSize)); body.RowStyles.Add(new RowStyle(SizeType.Percent, 52));
         body.RowStyles.Add(new RowStyle(SizeType.Percent, 48));
         body.Controls.Add(new Label { AutoSize = true, Dock = DockStyle.Top, MaximumSize = new Size(Zoomed(780), 0),
-            Text = "Choose the Config target or defaults source needed to continue. Each instance keeps its current values." }, 0, 0);
+            Text = ManagerLocalization.Translate("Choose the Config target or defaults source needed to continue. Each instance keeps its current values.") }, 0, 0);
         var targets = new CheckedListBox { Name = "MissionDownloadConfigPaths", Dock = DockStyle.Fill, CheckOnClick = true,
             HorizontalScrollbar = true, IntegralHeight = false, Margin = new Padding(0, Zoomed(12), 0, Zoomed(12)) };
         var variants = templates.SelectMany(t => t.ConfigMembers).Select(m => m.Variant).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
@@ -277,7 +279,7 @@ internal sealed partial class MainForm
         sources.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         foreach (var variant in variants)
         {
-            var label = new Label { Text = "Defaults source · " + variant, AutoSize = true, Dock = DockStyle.Top };
+            var label = new Label { Text = ManagerLocalization.Translate("Defaults source · {0}", variant), AutoSize = true, Dock = DockStyle.Top };
             sources.Controls.Add(label);
             var choice = new WeatherChoiceBox { Name = "MissionConfigSource-" + variant, Tag = variant, Dock = DockStyle.Top,
                 DropDownStyle = ComboBoxStyle.DropDownList };
@@ -288,7 +290,7 @@ internal sealed partial class MainForm
             StyleInput(choice); StyleConfigDropdown(choice);
         }
         body.Controls.Add(sources, 0, 2);
-        var dialog = CreateMissionDownloadDialog("Choose Config targets and defaults", "Continue", body, out var confirm);
+        var dialog = CreateMissionDownloadDialog(ManagerLocalization.Translate("Choose Config targets and defaults"), ManagerLocalization.Translate("Continue"), body, out var confirm);
         void Refresh(CheckState? newState = null, int index = -1)
         {
             var selected = targets.Items.Cast<MissionConfigTarget>().Where((_, i) =>
@@ -310,10 +312,13 @@ internal sealed partial class MainForm
         body.RowStyles.Add(new RowStyle(SizeType.AutoSize)); body.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         body.RowStyles.Add(new RowStyle(SizeType.AutoSize)); body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         body.Controls.Add(new Label { AutoSize = true, Dock = DockStyle.Top, MaximumSize = new Size(Zoomed(780), 0),
-            Text = "Review the exact paths below. Successful earlier files remain installed if a later file fails or the job is cancelled." }, 0, 0);
-        var lines = reviewed.Outputs.Select(p => (p.CollisionPolicy == MissionCollisionPolicy.Skip && p.ReviewedIdentity?.Exists == true ? "Skip: " : "Mission: ") + p.OutputPath)
-            .Concat(reviewed.ZipOutputs.Values.Select(p => "ZIP: " + p))
-            .Concat(reviewed.Imports.SelectMany(g => g.Plans).Select(p => (p.CreateMissing ? "Create Config: " : "Update Config, keep current: ") + p.Current.Path));
+            Text = ManagerLocalization.Translate("Review the exact paths below. Successful earlier files remain installed if a later file fails or the job is cancelled.") }, 0, 0);
+        var lines = reviewed.Outputs.Select(p => p.CollisionPolicy == MissionCollisionPolicy.Skip && p.ReviewedIdentity?.Exists == true
+                ? ManagerLocalization.Translate("Skip: {0}", p.OutputPath) : ManagerLocalization.Translate("Mission: {0}", p.OutputPath))
+            .Concat(reviewed.ZipOutputs.Values.Select(p => ManagerLocalization.Translate("ZIP: {0}", p)))
+            .Concat(reviewed.Imports.SelectMany(g => g.Plans).Select(p => p.CreateMissing
+                ? ManagerLocalization.Translate("Create Config: {0}", p.Current.Path)
+                : ManagerLocalization.Translate("Update Config, keep current: {0}", p.Current.Path)));
         var details = new TextBox { Name = "MissionDownloadExactPaths", ReadOnly = true, Multiline = true, WordWrap = false,
             ScrollBars = ScrollBars.Both, Dock = DockStyle.Fill, Text = string.Join(Environment.NewLine, lines), Margin = new Padding(0, Zoomed(12), 0, Zoomed(12)) };
         var warehouseChoices = new Dictionary<long, ComboBox>();
@@ -332,18 +337,19 @@ internal sealed partial class MainForm
         }
         else body.Controls.Add(details, 0, 1);
         var create = new CheckBox { Name = "MissionDownloadApproveCreation", AutoSize = true, Dock = DockStyle.Top,
-            Text = "Create the " + reviewed.Creations.Count + " listed new Config file(s)", Visible = reviewed.Creations.Count > 0 };
+            Text = ManagerLocalization.Translate("Create the {0} listed new Config file(s)", reviewed.Creations.Count), Visible = reviewed.Creations.Count > 0 };
         var replace = new CheckBox { Name = "MissionDownloadApproveReplacement", AutoSize = true, Dock = DockStyle.Top,
-            Text = "Back up and replace the " + reviewed.Replacements.Count + " existing file(s)", Visible = reviewed.Replacements.Count > 0 };
+            Text = ManagerLocalization.Translate("Back up and replace the {0} existing file(s)", reviewed.Replacements.Count), Visible = reviewed.Replacements.Count > 0 };
         body.Controls.Add(create, 0, 2); body.Controls.Add(replace, 0, 3);
-        var dialog = CreateMissionDownloadDialog("Review mission installation", reviewed.Selection.ZipOnly ? "Save ZIPs" : "Install", body, out var confirm);
+        var dialog = CreateMissionDownloadDialog(ManagerLocalization.Translate("Review mission installation"), reviewed.Selection.ZipOnly
+            ? ManagerLocalization.Translate("Save ZIPs") : ManagerLocalization.Translate("Install"), body, out var confirm);
         void Refresh()
         {
             reviewed.CreationApproved = reviewed.Creations.Count == 0 || create.Checked;
             reviewed.ReplacementApproved = reviewed.Replacements.Count == 0 || replace.Checked;
             confirm.Enabled = reviewed.CreationApproved && reviewed.ReplacementApproved && reviewed.RevisedWarehouseSources is null;
         }
-        var recheck = MakeButton("Check sources again", () => { });
+        var recheck = MakeButton(ManagerLocalization.Translate("Check sources again"), () => { });
         recheck.Name = "MissionWarehouseReviewRecheck";
         recheck.DialogResult = DialogResult.Retry;
         recheck.Dock = DockStyle.None;

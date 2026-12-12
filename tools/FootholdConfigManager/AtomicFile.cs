@@ -20,11 +20,7 @@ internal static class AtomicFile
 
     public static void WriteStaged(string destinationPath, Action<string> writeTemporaryFile)
     {
-        var fullDestinationPath = Path.GetFullPath(destinationPath);
-        var destinationDirectory = Path.GetDirectoryName(fullDestinationPath)
-                                   ?? throw new InvalidOperationException("The destination directory could not be resolved.");
-        Directory.CreateDirectory(destinationDirectory);
-        var temporaryPath = fullDestinationPath + ".tmp-" + Guid.NewGuid().ToString("N");
+        var (fullDestinationPath, temporaryPath) = Prepare(destinationPath);
         try
         {
             writeTemporaryFile(temporaryPath);
@@ -42,6 +38,31 @@ internal static class AtomicFile
                 File.Delete(temporaryPath);
             }
         }
+    }
+
+    internal static async Task WriteStagedAsync(string destinationPath, Func<string, Task> writeTemporaryFile,
+        CancellationToken cancellationToken)
+    {
+        var (fullDestinationPath, temporaryPath) = Prepare(destinationPath);
+        try
+        {
+            await writeTemporaryFile(temporaryPath).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            Commit(temporaryPath, fullDestinationPath);
+        }
+        finally
+        {
+            File.Delete(temporaryPath);
+        }
+    }
+
+    private static (string Destination, string Temporary) Prepare(string destinationPath)
+    {
+        var fullDestinationPath = Path.GetFullPath(destinationPath);
+        var destinationDirectory = Path.GetDirectoryName(fullDestinationPath)
+                                   ?? throw new InvalidOperationException("The destination directory could not be resolved.");
+        Directory.CreateDirectory(destinationDirectory);
+        return (fullDestinationPath, fullDestinationPath + ".tmp-" + Guid.NewGuid().ToString("N"));
     }
 
     private static void Commit(string temporaryPath, string destinationPath)

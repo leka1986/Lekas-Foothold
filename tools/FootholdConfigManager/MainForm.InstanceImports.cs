@@ -31,7 +31,7 @@ internal sealed partial class MainForm
         var preview = MergeCurrentConfigIntoNewConfig(current, incoming, previousDefaults);
         var values = preview.KeptValues.Select(item => new SelectableValueChoice(
             item.Key, item.CurrentValue, item.NewDefault, item.Entry.EffectiveDescription)).ToList();
-        var tables = BuildKeptTableChoices(preview, "current table text", "new source table text");
+        var tables = BuildKeptTableChoices(preview, ManagerLocalization.Translate("current table text"), ManagerLocalization.Translate("new source table text"));
         return new InstanceImportPlan(name, current, incoming, previousDefaults, preview, values, tables);
     }
 
@@ -132,7 +132,7 @@ internal sealed partial class MainForm
                 {
                     if (!File.Exists(target.Path))
                     {
-                        skipped.Add(target.Name + ": matching config is missing.");
+                        skipped.Add(ManagerLocalization.Translate("{0}: matching config is missing.", target.Name));
                         continue;
                     }
                     var current = ConfigDocument.Load(target.Path);
@@ -182,7 +182,7 @@ internal sealed partial class MainForm
             instanceNumber++;
             if (progress is not null)
             {
-                progress.Report(new LoadingProgress($"Validating instance {instanceNumber} of {plans.Count}…", instanceNumber - 1, plans.Count));
+                progress.Report(new LoadingProgress(ManagerLocalization.Translate("Validating instance {0} of {1}…", instanceNumber, plans.Count), instanceNumber - 1, plans.Count));
                 await Task.Delay(1);
             }
             ApplyInstanceImportChoices(plan);
@@ -197,7 +197,7 @@ internal sealed partial class MainForm
             instanceNumber++;
             if (progress is not null)
             {
-                progress.Report(new LoadingProgress($"Updating instance {instanceNumber} of {plans.Count}: {plan.Name}…", instanceNumber - 1, plans.Count));
+                progress.Report(new LoadingProgress(ManagerLocalization.Translate("Updating instance {0} of {1}: {2}…", instanceNumber, plans.Count, plan.Name), instanceNumber - 1, plans.Count));
                 await Task.Delay(1);
             }
             if (token.IsCancellationRequested)
@@ -213,7 +213,7 @@ internal sealed partial class MainForm
                 if (plan.CreateMissing)
                 {
                     if (!Directory.Exists(Path.GetDirectoryName(plan.Current.Path)))
-                        throw new DirectoryNotFoundException("The reviewed Config folder is unavailable.");
+                        throw new DirectoryNotFoundException(ManagerLocalization.Translate("The reviewed Config folder is unavailable."));
                     newConfigReservation = new FileStream(plan.Current.Path, FileMode.CreateNew,
                         FileAccess.ReadWrite, FileShare.Read | FileShare.Delete);
                 }
@@ -231,7 +231,7 @@ internal sealed partial class MainForm
                 }
                 catch (Exception cleanupError) when (cleanupError is IOException or UnauthorizedAccessException)
                 {
-                    result.Warnings.Add(plan.Name + ": could not remove the empty Config reservation at " + plan.Current.Path + ": " + cleanupError.Message);
+                    result.Warnings.Add(ManagerLocalization.Translate("{0}: could not remove the empty Config reservation at {1}: {2}", plan.Name, plan.Current.Path, cleanupError.Message));
                 }
                 result.Failed.Add(plan.Name + ": " + ex.Message);
                 continue;
@@ -245,20 +245,20 @@ internal sealed partial class MainForm
                 var markerWarning = PersistImportedBucketNewItems(plan.Current.Path, plan.Preview);
                 if (markerWarning is not null) result.Warnings.Add(plan.Name + ": " + markerWarning);
                 if (!TrySyncActivePresetFromLive(plan.Current.Path, out var presetName, out var presetError))
-                    result.Warnings.Add(plan.Name + ": active preset " + presetName + " could not be updated: " + presetError);
+                    result.Warnings.Add(ManagerLocalization.Translate("{0}: active preset {1} could not be updated: {2}", plan.Name, presetName, presetError));
             }
             catch (Exception ex)
             {
-                result.Warnings.Add(plan.Name + ": config updated, but its review markers or preset could not be synchronized: " + ex.Message);
+                result.Warnings.Add(ManagerLocalization.Translate("{0}: config updated, but its review markers or preset could not be synchronized: {1}", plan.Name, ex.Message));
             }
             if (plan.Preview.DefaultedPlayerValues.Count > 0)
-                result.Warnings.Add(plan.Name + ": unsupported current values use source defaults: " +
-                    string.Join(", ", plan.Preview.DefaultedPlayerValues.Select(item => item.Key)));
+                result.Warnings.Add(ManagerLocalization.Translate("{0}: unsupported current values use source defaults: {1}",
+                    plan.Name, string.Join(", ", plan.Preview.DefaultedPlayerValues.Select(item => item.Key))));
         }
 
         if (progress is not null)
         {
-            progress.Report(new LoadingProgress("Finishing instance updates…", plans.Count, plans.Count));
+            progress.Report(new LoadingProgress(ManagerLocalization.Translate("Finishing instance updates…"), plans.Count, plans.Count));
             await Task.Delay(1);
         }
         if (result.Updated.Count > 0)
@@ -274,7 +274,7 @@ internal sealed partial class MainForm
             }
             catch (Exception ex)
             {
-                result.Warnings.Add("Configs were updated, but clean source defaults could not be stored: " + ex.Message);
+                result.Warnings.Add(ManagerLocalization.Translate("Configs were updated, but clean source defaults could not be stored: {0}", ex.Message));
             }
         }
         return result;
@@ -292,16 +292,16 @@ internal sealed partial class MainForm
         }
         var lines = new List<string>
         {
-            "Updated " + result.Updated.Count + " instance(s): " + string.Join(", ", result.Updated.Select(plan => plan.Name)),
-            "Each updated instance kept its own selected settings and has its own pre-update backup."
+            ManagerLocalization.Translate("Updated {0} instance(s): {1}", result.Updated.Count, string.Join(", ", result.Updated.Select(plan => plan.Name))),
+            ManagerLocalization.Translate("Each updated instance kept its own selected settings and has its own pre-update backup.")
         };
-        if (scope.Skipped.Count > 0) lines.Add("Skipped:" + Environment.NewLine + string.Join(Environment.NewLine, scope.Skipped));
-        if (result.Failed.Count > 0) lines.Add("Not updated:" + Environment.NewLine + string.Join(Environment.NewLine, result.Failed));
-        if (result.Warnings.Count > 0) lines.Add("Warnings:" + Environment.NewLine + string.Join(Environment.NewLine, result.Warnings));
-        SetStatus("Updated " + result.Updated.Count + " instances from " + Path.GetFileName(sourcePath) + ".");
+        if (scope.Skipped.Count > 0) lines.Add(ManagerLocalization.Translate("Skipped:") + Environment.NewLine + string.Join(Environment.NewLine, scope.Skipped));
+        if (result.Failed.Count > 0) lines.Add(ManagerLocalization.Translate("Not updated:") + Environment.NewLine + string.Join(Environment.NewLine, result.Failed));
+        if (result.Warnings.Count > 0) lines.Add(ManagerLocalization.Translate("Warnings:") + Environment.NewLine + string.Join(Environment.NewLine, result.Warnings));
+        SetStatus(ManagerLocalization.Translate("Updated {0} instances from {1}.", result.Updated.Count, Path.GetFileName(sourcePath)));
         using var modal = _loadingScreen?.SuspendForModal();
         MessageBox.Show(this, string.Join(Environment.NewLine + Environment.NewLine, lines),
-            "Instance update results", MessageBoxButtons.OK,
+            ManagerLocalization.Translate("Instance update results"), MessageBoxButtons.OK,
             result.Failed.Count + result.Warnings.Count > 0 ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
     }
 }

@@ -9,7 +9,8 @@ internal sealed partial class MainForm
         var projectDirectory = UserExeExporter.FindProjectDirectory();
         if (projectDirectory is null)
         {
-            MessageBox.Show(this, "Open this action from the admin/source copy of the Manager.", "Signed Manager release", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, ManagerLocalization.Translate("Open this action from the admin/source copy of the Manager."),
+                ManagerLocalization.Translate("Signed Manager release"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         using var dialog = new SignedReleaseDialog(projectDirectory, _document.Metadata.ToJson()) { Font = Font };

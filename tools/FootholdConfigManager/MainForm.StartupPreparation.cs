@@ -34,7 +34,9 @@ internal sealed partial class MainForm
 
     protected override void WndProc(ref Message message)
     {
+        if (message.Msg == 0x0214) HoldEditorWidthForWindowResize(); // WM_SIZING
         base.WndProc(ref message);
+        if (message.Msg == 0x0232) ReflowEditorAfterWindowResize(); // WM_EXITSIZEMOVE
         if (_startupPresentationHeld && message.Msg == 0x0047) // WM_WINDOWPOSCHANGED after native Show/handle recreation.
             HoldStartupPresentation();
     }
@@ -56,9 +58,31 @@ internal sealed partial class MainForm
         if (!_preparedUnviewedCategories.Remove(categoryName)) return;
         var items = GetDesignerItems(categoryName, includeTableRows: false);
         AcknowledgeDisplayedImportedNewItems();
-        AcknowledgeDisplayedBucketNewItems(categoryName, items);
+        AcknowledgeDisplayedBucketNewItems(categoryName,
+            _categoryPanelCache.GetValueOrDefault(categoryName)?.Controls[EquipmentTabsName] is EquipmentTabView equipment
+                ? VisibleEquipmentItems(equipment) : items);
         RefreshNewCategoryVisibility(categoryName, items);
         _categoryList.Invalidate();
+    }
+
+    private async Task PrepareConfigAppearanceAsync(IProgress<LoadingProgress> progress, CancellationToken token, bool refreshSelection = false)
+    {
+        var hiddenWorkspace = _configWorkspace is { Visible: false } ? _configWorkspace : null;
+        try
+        {
+            // Prepare native controls under the radar, including when Mission settings covers Config.
+            hiddenWorkspace?.Show();
+            if (refreshSelection || _configZoomRefreshPending || IsRawCategorySelected())
+            {
+                RenderSelectedCategory();
+                _configZoomRefreshPending = false;
+            }
+            await PrepareConfigViewsAsync(progress, token);
+        }
+        finally
+        {
+            if (hiddenWorkspace is { IsDisposed: false }) hiddenWorkspace.Hide();
+        }
     }
 
     internal async Task PrepareConfigViewsAsync(IProgress<LoadingProgress> progress, CancellationToken cancellationToken)
@@ -84,13 +108,13 @@ internal sealed partial class MainForm
                 if (IsDisposed || Disposing || !ReferenceEquals(document, _document) || version != _configPreparationVersion)
                     throw new OperationCanceledException("Config preparation became obsolete.");
                 var category = categories[index];
-                progress.Report(new LoadingProgress("Preparing " + GetCategoryDisplayName(category) + "…", index, categories.Length));
+                progress.Report(new LoadingProgress(ManagerLocalization.Translate("Preparing {0}…", GetLocalizedCategoryDisplayName(category)), index, categories.Length));
                 RenderCategory(category, force: false, preparing: true);
                 EditorSection.RunLayoutPass(_formHost.PerformLayout);
                 _formHost.Update();
                 await Task.Yield();
             }
-            progress.Report(new LoadingProgress("Configuration views ready", categories.Length, categories.Length));
+            progress.Report(new LoadingProgress(ManagerLocalization.Translate("Configuration views ready"), categories.Length, categories.Length));
         }
         finally
         {

@@ -61,7 +61,8 @@ internal sealed partial class MainForm
             if (cell is TableTupleChoiceCell nativeCell) nativeCell.ClearNativeFormattingIssue();
             var literal = values.ElementAtOrDefault(state.Spec.Index) ?? "nil";
             var display = state.DisplayStored(literal);
-            var placeholder = state.Choices.Count == 0 ? "No enabled templates" : "Select an enabled template";
+            var placeholder = state.Choices.Count == 0 ? ManagerLocalization.Translate("No enabled templates")
+                : ManagerLocalization.Translate("Select an enabled template");
             var items = state.Choices.Select(choice => choice.Display).ToList();
             if (display is null) items.Add(placeholder);
             else if (!items.Contains(display)) items.Add(display);
@@ -121,12 +122,31 @@ internal sealed partial class MainForm
         PublishTableChoiceIssue(grid, cell);
     }
 
-    // Only tuple choice columns use this cell; valid formatting remains the native implementation.
+    private static string FormatTupleChoiceCaption(string value)
+    {
+        const string unavailable = "Unavailable: ";
+        if (value.StartsWith(unavailable, StringComparison.Ordinal))
+            return ManagerLocalization.Translate("Unavailable: {0}", value[unavailable.Length..]);
+        return value == TupleChoiceState.DynamicChoice.Display
+            ? ManagerLocalization.Translate("Dynamic") : ManagerLocalization.Translate(value);
+    }
+
+    private static string GetConfigChoiceCaption(ComboBox combo, object? item) =>
+        combo is DataGridViewComboBoxEditingControl editor &&
+        editor.EditingControlDataGridView?.CurrentCell is TableTupleChoiceCell { UsesRawChoices: true } &&
+        item is string value ? FormatTupleChoiceCaption(value) : combo.GetItemText(item) ?? "";
+
+    // Unbound tuple choice cells retain the native raw items, parsing, and error recovery.
     private sealed class TableTupleChoiceCell : DataGridViewComboBoxCell
     {
         private TableChoiceIssue? _nativeFormattingIssue;
         private string? _nativeFormattingValue;
         public TableTupleChoiceCell() { } // Native Clone constructs the runtime type through its public constructor.
+        internal bool UsesRawChoices => DataSource is null && ValueMember.Length == 0 && DisplayMember.Length == 0;
+
+        public override void InitializeEditingControl(int rowIndex, object? initialFormattedValue, DataGridViewCellStyle cellStyle) =>
+            base.InitializeEditingControl(rowIndex, UsesRawChoices ? Value : initialFormattedValue, cellStyle);
+
         internal void MarkNativeFormattingIssue(string value, TableChoiceIssue issue)
         { _nativeFormattingValue = value; _nativeFormattingIssue = issue; }
         internal void ClearNativeFormattingIssue()
@@ -142,7 +162,11 @@ internal sealed partial class MainForm
             DataGridViewDataErrorContexts context)
         {
             var formatted = base.GetFormattedValue(value, rowIndex, ref cellStyle, valueTypeConverter, formattedValueTypeConverter, context);
-            return _nativeFormattingIssue is { } issue && Equals(value, _nativeFormattingValue) ? issue.Presentation : formatted;
+            var display = _nativeFormattingIssue is { } issue && Equals(value, _nativeFormattingValue) ? issue.Presentation : formatted;
+            // WinForms also asks this cell for text when refreshing its open editor.
+            var editing = DataGridView is { EditingControl: DataGridViewComboBoxEditingControl, CurrentCell: var current }
+                && ReferenceEquals(current, this);
+            return UsesRawChoices && !editing && display is string caption ? FormatTupleChoiceCaption(caption) : display;
         }
     }
 
@@ -165,7 +189,7 @@ internal sealed partial class MainForm
             !int.TryParse(grid.Columns[args.ColumnIndex].Name.AsSpan(5), out var index) || index < 0 || index >= entry.TupleFields.Count ||
             entry.TupleFields[index].Kind != ConfigTupleFieldKind.Choice)
         {
-            SetStatus("Table " + grid.Tag + " could not display a cell: " + exception.Message);
+            SetStatus(ManagerLocalization.Translate("Table {0} could not display a cell: {1}", grid.Tag, exception.Message));
             args.ThrowException = true;
             return;
         }
@@ -209,6 +233,9 @@ internal sealed partial class MainForm
         public DateTime ObservedUtc { get; } = DateTime.UtcNow;
         public string? Details { get; set; }
         public string Summary { get; }
+        public string DisplaySummary => NativeError is null
+            ? ManagerLocalization.Translate("Saved value {0} is not in the available choices. Right-click this cell for Copy details.", Raw)
+            : ManagerLocalization.Translate("This saved choice could not be displayed normally. Raw value retained. Right-click this cell for Copy details.");
     }
 
     private sealed class TableChoiceMenuState
@@ -223,7 +250,7 @@ internal sealed partial class MainForm
         if (grid.ContextMenuStrip?.Tag is TableChoiceMenuState existing) return existing;
         var state = new TableChoiceMenuState();
         var menu = new ContextMenuStrip { ShowImageMargin = false, ShowCheckMargin = false, Tag = state };
-        var copy = new ToolStripMenuItem("Copy details");
+        var copy = new ToolStripMenuItem(ManagerLocalization.Translate("Copy details"));
         menu.Items.Add(copy);
         grid.ContextMenuStrip = menu;
         grid.CellMouseDown += (_, args) =>
@@ -249,11 +276,11 @@ internal sealed partial class MainForm
         {
             if (copy.Tag is not WeakReference<DataGridViewCell> target || !target.TryGetTarget(out var cell) ||
                 !ReferenceEquals(cell.DataGridView, grid) || !state.Issues.TryGetValue(cell, out var issue))
-            { SetStatus("That table issue is no longer current."); return; }
+            { SetStatus(ManagerLocalization.Translate("That table issue is no longer current.")); return; }
             var details = BuildTableChoiceDetails(grid, cell, issue);
             try { Clipboard.SetText(details); }
-            catch (System.Runtime.InteropServices.ExternalException ex) { SetStatus("Could not copy details: " + ex.Message); return; }
-            SetStatus("Copied table issue details.");
+            catch (System.Runtime.InteropServices.ExternalException ex) { SetStatus(ManagerLocalization.Translate("Could not copy details: {0}", ex.Message)); return; }
+            SetStatus(ManagerLocalization.Translate("Copied table issue details."));
             copy.Tag = null;
         };
         grid.RowsRemoved += (_, _) =>
@@ -288,11 +315,11 @@ internal sealed partial class MainForm
             var sameChoices = ReferenceEquals(previous.Choices, field.Choices) ||
                 previous.Choices.Count == field.Choices.Count && previous.Choices.Zip(field.Choices).All(pair =>
                     pair.First.Literal == pair.Second.Literal && pair.First.Display == pair.Second.Display);
-            if (sameChoices) { previous.Choices = field.Choices; cell.ErrorText = previous.Summary; return previous; }
+            if (sameChoices) { previous.Choices = field.Choices; cell.ErrorText = previous.DisplaySummary; return previous; }
         }
         var issue = new TableChoiceIssue(entry, index, field, raw, presentation, nativeError);
         state.Issues[cell] = issue;
-        cell.ErrorText = issue.Summary;
+        cell.ErrorText = issue.DisplaySummary;
         return issue;
     }
 
@@ -317,8 +344,8 @@ internal sealed partial class MainForm
         issue.Details = BuildTableChoiceDetails(grid, cell, issue);
         var error = WriteTableChoiceDiagnostic(issue.Details);
         SetStatus(error is null
-            ? "Unavailable saved choice in " + issue.Entry.DisplayKey + ". Right-click the marked cell for Copy details."
-            : "Table issue details are available, but the local diagnostic could not be written: " + error);
+            ? ManagerLocalization.Translate("Unavailable saved choice in {0}. Right-click the marked cell for Copy details.", issue.Entry.DisplayKey)
+            : ManagerLocalization.Translate("Table issue details are available, but the local diagnostic could not be written: {0}", error));
     }
 
     private string BuildTableChoiceDetails(DataGridView grid, DataGridViewCell cell, TableChoiceIssue issue)
@@ -409,7 +436,7 @@ internal sealed partial class MainForm
             change.Entry.ValueText = change.After;
             _optionsAffected!.Add(change.Entry.EffectiveCategory);
         }
-        SetUndoAction("update escort templates", () =>
+        SetUndoAction(UndoDescription("Ui.Common.UpdateEscortTemplates"), () =>
         {
             foreach (var change in changes) change.Entry.ValueText = change.Before;
         }, () =>

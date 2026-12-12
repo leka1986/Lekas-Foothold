@@ -16,13 +16,13 @@ internal static partial class ManagerSelfUpdater
     // Called only after the owning Manager process has exited. The new EXE has not been started.
     internal static InstalledManagerUpdate FinalizeInstalledUpdate(string stage, ManagerUpdateManifest manifest)
     {
-        var name = manifest.DownloadFileName ?? throw new InvalidDataException("The downloaded Manager filename is missing.");
+        var name = manifest.DownloadFileName ?? throw new InvalidDataException(ManagerLocalization.Translate("The downloaded Manager filename is missing."));
         var candidate = new ManagerSelfUpdateCandidate(name, name.Length > 28 ? name[24..^4] : "", manifest.GitBlobSha, manifest.DownloadSize);
         var installed = GetInstallPath(manifest.TargetPath, candidate);
         if (!SamePath(installed, manifest.TargetPath) && File.Exists(installed))
-            throw new IOException("A file already exists at " + installed + ". No existing file was overwritten.");
+            throw new IOException(ManagerLocalization.Translate("A file already exists at {0}. No existing file was overwritten.", installed));
         if (FileSha256(manifest.TargetPath) != manifest.DownloadSha256)
-            throw new InvalidDataException("The installed Manager changed before naming completion.");
+            throw new InvalidDataException(ManagerLocalization.Translate("The installed Manager changed before naming completion."));
         var transaction = new InstalledManagerUpdate(manifest.TargetPath, installed, manifest.DownloadSha256);
         try
         {
@@ -88,7 +88,7 @@ internal static partial class ManagerSelfUpdater
                 var label = Path.GetFileNameWithoutExtension(path);
                 var newPath = Regex.IsMatch(label, @"\AFoothold Config Manager [0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?\z", RegexOptions.CultureInvariant)
                     ? Path.Combine(folder, Path.GetFileNameWithoutExtension(installed) + ".lnk") : path;
-                if (!SamePath(newPath, path) && File.Exists(newPath)) throw new IOException("A shortcut already exists at " + newPath);
+                if (!SamePath(newPath, path) && File.Exists(newPath)) throw new IOException(ManagerLocalization.Translate("A shortcut already exists at {0}", newPath));
                 yield return new(path, newPath, File.ReadAllBytes(path));
             }
         }
@@ -117,13 +117,13 @@ internal static partial class ManagerSelfUpdater
             {
                 try
                 {
-                    if (FileSha256(InstalledPath) != sha256) throw new InvalidDataException("The renamed Manager changed; recovery files were kept.");
+                    if (FileSha256(InstalledPath) != sha256) throw new InvalidDataException(ManagerLocalization.Translate("The renamed Manager changed; recovery files were kept."));
                     File.Move(InstalledPath, originalPath, overwrite: false);
                     Moved = false;
                 }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException) { errors.Add(error); }
             }
-            if (errors.Count > 0) throw new IOException("Some update paths could not be restored. Shortcut originals are in the recovery folder.", new AggregateException(errors));
+            if (errors.Count > 0) throw new IOException(ManagerLocalization.Translate("Some update paths could not be restored. Shortcut originals are in the recovery folder."), new AggregateException(errors));
         }
     }
     internal sealed class UpdateShortcutEdit(string originalPath, string newPath, byte[] bytes)
@@ -139,7 +139,7 @@ internal static partial class ManagerSelfUpdater
 
     private static ManagerSelfUpdateCandidate DownloadCandidate(ManagerUpdateManifest manifest)
     {
-        var name = manifest.DownloadFileName ?? throw new InvalidDataException("Missing downloaded filename.");
+        var name = manifest.DownloadFileName ?? throw new InvalidDataException(ManagerLocalization.Translate("Missing downloaded filename."));
         return new(name, name.Length > 28 ? name[24..^4] : "", manifest.GitBlobSha, manifest.DownloadSize);
     }
 
@@ -147,11 +147,11 @@ internal static partial class ManagerSelfUpdater
         string downloadSha256, string? legacyRecoveryStage = null)
     {
         var install = GetInstallPath(target, candidate);
-        if (!SamePath(install, target) && File.Exists(install)) throw new IOException("A Manager already exists at " + install + ". Open that file instead; no file was overwritten.");
+        if (!SamePath(install, target) && File.Exists(install)) throw new IOException(ManagerLocalization.Translate("A Manager already exists at {0}. Open that file instead; no file was overwritten.", install));
         var originalSha256 = FileSha256(target);
         var helper = Path.Combine(stage, "update-helper.exe");
         AtomicFile.Copy(target, helper);
-        if (FileSha256(helper) != originalSha256) throw new InvalidDataException("The private helper did not match the running Manager.");
+        if (FileSha256(helper) != originalSha256) throw new InvalidDataException(ManagerLocalization.Translate("The private helper did not match the running Manager."));
         using var current = Process.GetCurrentProcess();
         var manifest = new ManagerUpdateManifest(Path.GetFileName(stage)[StagePrefix.Length..], target, current.Id, current.StartTime.ToUniversalTime().Ticks,
             Path.GetFullPath(Environment.CurrentDirectory), ApprovedRestartArguments(Environment.GetCommandLineArgs().Skip(1)),
@@ -170,14 +170,14 @@ internal static partial class ManagerSelfUpdater
         {
             process.EnableRaisingEvents = true;
             if (process.HasExited || WaitHandle.WaitAny([started, exited], TimeSpan.FromSeconds(manifest.StartupTimeoutSeconds)) != 0 || process.HasExited)
-                throw new IOException("The updated Manager did not reach its visible main window. The previous version will be restored.");
+                throw new IOException(ManagerLocalization.Translate("The updated Manager did not reach its visible main window. The previous version will be restored."));
             var path = Path.Combine(stage, "startup-ready.json");
-            if (new FileInfo(path).Length > 4096) throw new InvalidDataException("Invalid startup confirmation.");
-            var receipt = JsonSerializer.Deserialize<StartupReceipt>(File.ReadAllText(path)) ?? throw new InvalidDataException("Missing startup confirmation.");
+            if (new FileInfo(path).Length > 4096) throw new InvalidDataException(ManagerLocalization.Translate("Invalid startup confirmation."));
+            var receipt = JsonSerializer.Deserialize<StartupReceipt>(File.ReadAllText(path)) ?? throw new InvalidDataException(ManagerLocalization.Translate("Missing startup confirmation."));
             var version = ValidateCandidate(DownloadCandidate(manifest));
             if (receipt.ProcessId != process.Id || receipt.StartUtcTicks != process.StartTime.ToUniversalTime().Ticks ||
                 !SamePath(receipt.Executable, installed) || !ManagerBuildInfo.TryParseReleaseVersion(receipt.Version, out var actual) || actual != version)
-                throw new InvalidDataException("Startup confirmation did not identify the installed Manager version.");
+                throw new InvalidDataException(ManagerLocalization.Translate("Startup confirmation did not identify the installed Manager version."));
         }
         finally { process.Exited -= onExit; }
     }
@@ -192,19 +192,19 @@ internal static partial class ManagerSelfUpdater
         string? stage = null;
         try
         {
-            if (index + 1 >= args.Length) throw new InvalidDataException("Missing startup completion manifest.");
+            if (index + 1 >= args.Length) throw new InvalidDataException(ManagerLocalization.Translate("Missing startup completion manifest."));
             var manifest = ReadUpdateManifest(args[index + 1], out stage, completing: true);
-            if (!manifest.RequireStartupReady) throw new InvalidDataException("The update did not request a startup confirmation.");
+            if (!manifest.RequireStartupReady) throw new InvalidDataException(ManagerLocalization.Translate("The update did not request a startup confirmation."));
             VerifyStagedPayload(Environment.ProcessPath!, manifest);
-            if (ManagerBuildInfo.ReleaseVersion != ValidateCandidate(DownloadCandidate(manifest))) throw new InvalidDataException("The installed executable contains a different Manager version.");
+            if (ManagerBuildInfo.ReleaseVersion != ValidateCandidate(DownloadCandidate(manifest))) throw new InvalidDataException(ManagerLocalization.Translate("The installed executable contains a different Manager version."));
             using var started = EventWaitHandle.OpenExisting(EventName(manifest.StageId, "started"));
             using var finished = EventWaitHandle.OpenExisting(EventName(manifest.StageId, "finished"));
             using (var self = Process.GetCurrentProcess())
                 AtomicFile.WriteUtf8Text(Path.Combine(stage, "startup-ready.json"), JsonSerializer.Serialize(new StartupReceipt(self.Id, self.StartTime.ToUniversalTime().Ticks, Environment.ProcessPath!, ManagerBuildInfo.VersionText)));
             started.Set();
-            if (!await Task.Run(() => finished.WaitOne(TimeSpan.FromSeconds(15)))) throw new IOException("The update helper did not finish. Recovery files were kept.");
+            if (!await Task.Run(() => finished.WaitOne(TimeSpan.FromSeconds(15)))) throw new IOException(ManagerLocalization.Translate("The update helper did not finish. Recovery files were kept."));
             var resultPath = Path.Combine(stage, "recovery-result.json");
-            var result = JsonSerializer.Deserialize<ManagerUpdateRecoveryResult>(File.ReadAllText(resultPath)) ?? throw new InvalidDataException("Missing update result.");
+            var result = JsonSerializer.Deserialize<ManagerUpdateRecoveryResult>(File.ReadAllText(resultPath)) ?? throw new InvalidDataException(ManagerLocalization.Translate("Missing update result."));
             if (!result.Success || !SamePath(result.TargetPath, Environment.ProcessPath!)) throw new IOException(result.Message);
             await WaitForHelperExitAsync(stage, result);
             await Task.Run(() =>
@@ -219,14 +219,14 @@ internal static partial class ManagerSelfUpdater
                 }
                 DeleteOwnedStage(stage);
                 if (Directory.Exists(stage) || manifest.LegacyRecoveryStage is not null && Directory.Exists(manifest.LegacyRecoveryStage))
-                    throw new IOException("Windows kept an update recovery folder. The updated Manager is already running.");
+                    throw new IOException(ManagerLocalization.Translate("Windows kept an update recovery folder. The updated Manager is already running."));
             });
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or
             InvalidOperationException or System.ComponentModel.Win32Exception or System.Security.SecurityException or JsonException or WaitHandleCannotBeOpenedException)
         {
-            MessageBox.Show("The Manager opened, but update completion needs attention." + Environment.NewLine + error.Message +
-                Environment.NewLine + "Recovery files: " + stage, "Manager update", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(ManagerLocalization.Translate("The Manager opened, but update completion needs attention.{0}{1}{0}Recovery files: {2}",
+                Environment.NewLine, error.Message, stage), ManagerLocalization.Translate("Manager update"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
 
@@ -244,12 +244,12 @@ internal static partial class ManagerSelfUpdater
                 var path = helper.MainModule?.FileName;
                 if (helper.HasExited) return; // Exit can race either identity-property read after finished was signalled.
                 if (startTicks != result.HelperStartUtcTicks || path is null || !SamePath(path, Path.Combine(stage, "update-helper.exe")))
-                    throw new InvalidDataException("The completion helper identity changed; recovery files were kept.");
+                    throw new InvalidDataException(ManagerLocalization.Translate("The completion helper identity changed; recovery files were kept."));
             }
             catch (Exception error) when ((error is InvalidOperationException or System.ComponentModel.Win32Exception) && helper.HasExited) { return; }
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             try { await helper.WaitForExitAsync(timeout.Token); }
-            catch (OperationCanceledException) { throw new IOException("The completion helper did not exit; recovery files were kept."); }
+            catch (OperationCanceledException) { throw new IOException(ManagerLocalization.Translate("The completion helper did not exit; recovery files were kept.")); }
         }
     }
 
@@ -290,8 +290,7 @@ internal static partial class ManagerSelfUpdater
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
             {
                 DeleteOwnedStage(stage);
-                MessageBox.Show("The new Manager is installed, but its filename could not be finalized." + Environment.NewLine + error.Message +
-                    Environment.NewLine + "Recovery files: " + legacyStage, "Manager update", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(ManagerLocalization.Translate("The new Manager is installed, but its filename could not be finalized.{0}{1}{0}Recovery files: {2}", Environment.NewLine, error.Message, legacyStage), ManagerLocalization.Translate("Manager update"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return false;
             }
         }
@@ -303,17 +302,17 @@ internal static partial class ManagerSelfUpdater
         var name = Path.GetFileName(stage);
         if (!name.StartsWith(StagePrefix, StringComparison.Ordinal) || !Guid.TryParseExact(name[StagePrefix.Length..], "N", out _) ||
             !SamePath(Path.GetDirectoryName(stage)!, Path.GetDirectoryName(target)!) || (File.GetAttributes(stage) & FileAttributes.ReparsePoint) != 0)
-            throw new InvalidDataException("The legacy recovery folder is not an owned sibling.");
+            throw new InvalidDataException(ManagerLocalization.Translate("The legacy recovery folder is not an owned sibling."));
         var path = Path.Combine(stage, "update.json");
-        if (new FileInfo(path).Length > 64 * 1024) throw new InvalidDataException("Invalid legacy recovery manifest.");
+        if (new FileInfo(path).Length > 64 * 1024) throw new InvalidDataException(ManagerLocalization.Translate("Invalid legacy recovery manifest."));
         foreach (var file in new[] { path, Path.Combine(stage, "previous-manager.exe"), Path.Combine(stage, "update-helper.exe") })
-            if ((File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException("Legacy recovery files cannot be links.");
-        var manifest = JsonSerializer.Deserialize<ManagerUpdateManifest>(File.ReadAllText(path)) ?? throw new InvalidDataException("Invalid legacy recovery manifest.");
+            if ((File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException(ManagerLocalization.Translate("Legacy recovery files cannot be links."));
+        var manifest = JsonSerializer.Deserialize<ManagerUpdateManifest>(File.ReadAllText(path)) ?? throw new InvalidDataException(ManagerLocalization.Translate("Invalid legacy recovery manifest."));
         if (manifest.StageId != name[StagePrefix.Length..] || manifest.DownloadFileName is not null || !SamePath(manifest.TargetPath, target) ||
             manifest.DownloadSha256 != downloadHash || !IsSha256(manifest.OriginalSha256) || manifest.HelperSha256 != manifest.OriginalSha256 ||
             File.Exists(Path.Combine(stage, "manager-update.exe")) || FileSha256(Path.Combine(stage, "previous-manager.exe")) != manifest.OriginalSha256 ||
             FileSha256(Path.Combine(stage, "update-helper.exe")) != manifest.HelperSha256)
-            throw new InvalidDataException("Legacy recovery does not identify this completed installation.");
+            throw new InvalidDataException(ManagerLocalization.Translate("Legacy recovery does not identify this completed installation."));
         return manifest;
     }
 

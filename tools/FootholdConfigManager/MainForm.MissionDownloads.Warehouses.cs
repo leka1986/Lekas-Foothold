@@ -19,19 +19,21 @@ internal sealed partial class MainForm
 
     private void BuildMissionWarehouseControls(TableLayoutPanel changes, Action<TableLayoutPanel, Control> add)
     {
-        _missionCopyWarehouses = new WeatherCheckBox { DisabledTextColor = HelpTextColor, Name = "MissionDownloadCopyWarehouses",
-            Text = "Copy warehouses from older missions", AutoSize = true };
+        _missionCopyWarehouses = BindMissionText(new WeatherCheckBox { DisabledTextColor = HelpTextColor,
+            Name = "MissionDownloadCopyWarehouses", AutoSize = true }, "Copy warehouses from older missions");
         const string warehouseHelp = "Copies the entire warehouse file from the selected older mission into the newly downloaded MIZ, including all warehouse items, fuel, and unlimited supply settings. The older mission stays unchanged.";
-        var help = MakeHelpButton(_missionCopyWarehouses.Text, warehouseHelp);
+        var help = MakeHelpButton("Copy warehouses from older missions", warehouseHelp);
         help.Name = "MissionDownloadWarehouseHelp";
-        help.AccessibleName = "Help for copying warehouses";
-        help.Click += (_, _) => _toolTip.ShowFor(help, warehouseHelp);
+        _missionLanguage.Bind(text => help.AccessibleName = text, "Help for copying warehouses");
+        _missionLanguage.Bind(text => _toolTip.SetToolTip(help, _missionCopyWarehouses.Text + Environment.NewLine + Environment.NewLine + text),
+            warehouseHelp);
+        help.Click += (_, _) => _toolTip.ShowFor(help, ManagerLocalization.Translate(warehouseHelp));
         var option = new FlowLayoutPanel { Name = "MissionDownloadWarehouseOption", AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Top };
         option.Controls.AddRange([_missionCopyWarehouses, help]);
         _missionWarehouseHint = new Label { Name = "MissionWarehouseHint", AutoSize = true, Dock = DockStyle.Top,
             Tag = "MissionDownloadMuted",
-            Text = "Copy the whole warehouse file: stock, fuel and unlimited settings. The older MIZ stays unchanged." };
+            Text = ManagerLocalization.Translate("Copy the whole warehouse file: stock, fuel and unlimited settings. The older MIZ stays unchanged.") };
         _missionWarehouseRows = new TableLayoutPanel { Name = "MissionWarehouseSources", ColumnCount = 1,
             Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Visible = false };
         _missionWarehouseRows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -102,7 +104,7 @@ internal sealed partial class MainForm
         {
             await RunConfigLoadingAsync(async (progress, token) =>
             {
-                progress.Report(new LoadingProgress("Scanning mission folder…"));
+                progress.Report(new LoadingProgress(ManagerLocalization.Translate("Scanning mission folder…")));
                 var captured = await Task.Run(() => (Stamp: Directory.GetLastWriteTimeUtc(requestedFolder),
                     Sources: MissionWarehouseService.DiscoverSources(requestedFolder, token)), token);
                 var catalog = captured.Sources;
@@ -114,7 +116,7 @@ internal sealed partial class MainForm
                 var current = (_missionDestination?.SelectedItem as InstanceItem)?.Profile;
                 if (current is not null && PathsEqual(RuntimeSettings.ResolveMissionsDirectory(current) ?? "", requestedFolder))
                     UseMissionWarehouseCatalog(requestedFolder, catalog);
-            }, _updatesLifetime.Token, "Scanning mission folder…", errorTitle: "Mission folder");
+            }, _updatesLifetime.Token, ManagerLocalization.Translate("Scanning mission folder…"), errorTitle: ManagerLocalization.Translate("Mission folder"));
             if (!IsDisposed && !Disposing) RefreshMissionDownloadSelection();
         }
     }
@@ -198,8 +200,9 @@ internal sealed partial class MainForm
         var folder = profile is null ? null : RuntimeSettings.ResolveMissionsDirectory(profile);
         var ready = folder is not null && string.Equals(_missionWarehouseFolder, folder, StringComparison.OrdinalIgnoreCase);
         var hint = ready
-            ? "Older MIZs in this folder, matched by map and variant. Most recently modified match suggested. Compatibility is checked before installation."
-            : folder is null ? "Choose a mission folder to find older matching missions." : "Scanning mission folder…";
+            ? ManagerLocalization.Translate("Older MIZs in this folder, matched by map and variant. Most recently modified match suggested. Compatibility is checked before installation.")
+            : folder is null ? ManagerLocalization.Translate("Choose a mission folder to find older matching missions.")
+                : ManagerLocalization.Translate("Scanning mission folder…");
         if (_missionWarehouseHint.Text != hint) _missionWarehouseHint.Text = hint;
         if (!ready) { foreach (var row in _missionWarehouseSourceRows.Values) row.Visible = false; return; }
 
@@ -220,6 +223,20 @@ internal sealed partial class MainForm
         }
     }
 
+    private void RefreshMissionWarehouseLanguage()
+    {
+        foreach (var (id, row) in _missionWarehouseSourceRows)
+        {
+            var choice = _missionWarehouseChoices[id];
+            var title = (Label)row.GetControlFromPosition(0, 0)!;
+            title.Text = choice.AccessibleName = MissionWarehouseSourceTitle((MissionReleaseAsset)row.Tag!);
+            _missionWarehouseSourceDetails[id].Text = MissionWarehouseSourceDetail(choice.SelectedItem as MissionWarehouseSource);
+        }
+    }
+
+    private static string MissionWarehouseSourceTitle(MissionReleaseAsset asset) =>
+        ManagerLocalization.Translate("Older {0} mission", MissionAssetCaption(asset).Title);
+
     private void CreateMissionWarehouseRow(long id, MissionReleaseAsset asset)
     {
         var width = Math.Max(100, _missionDownloadRight!.Width - _missionDownloadRight.Padding.Horizontal);
@@ -227,7 +244,7 @@ internal sealed partial class MainForm
             AutoSize = false, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Top,
             BackColor = EditorBackground, ForeColor = PrimaryTextColor, Margin = Padding.Empty, Width = width };
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        var title = new Label { Text = "Older " + MissionAssetCaption(asset).Title + " mission", AutoSize = true, UseMnemonic = false, Dock = DockStyle.Top,
+        var title = new Label { Text = MissionWarehouseSourceTitle(asset), AutoSize = true, UseMnemonic = false, Dock = DockStyle.Top,
             Font = MissionPresentationFont(1, FontStyle.Bold), ForeColor = PrimaryTextColor, MaximumSize = new Size(width, 0) };
         var choice = new WeatherChoiceBox { Name = "MissionWarehouseSource-" + id, DropDownStyle = ComboBoxStyle.DropDownList,
             Dock = DockStyle.Top, Width = width, AccessibleName = title.Text };
@@ -302,8 +319,8 @@ internal sealed partial class MainForm
     }
 
     private static string MissionWarehouseSourceDetail(MissionWarehouseSource? source) => source is null
-        ? "No matching older mission found. Change folder, or turn off Copy warehouses."
-        : Path.GetFileName(source.Path) + Environment.NewLine + "Last modified " + source.LastWriteTimeUtc.ToLocalTime().ToString("g");
+        ? ManagerLocalization.Translate("No matching older mission found. Change folder, or turn off Copy warehouses.")
+        : Path.GetFileName(source.Path) + Environment.NewLine + ManagerLocalization.Translate("Last modified {0}", source.LastWriteTimeUtc.ToLocalTime().ToString("g"));
 
     private void LayoutMissionWarehouseRows(int columnWidth)
     {
@@ -357,14 +374,14 @@ internal sealed partial class MainForm
         var destination = (_missionDestination?.SelectedItem as InstanceItem)?.Profile;
         var folder = destination is null ? null : RuntimeSettings.ResolveMissionsDirectory(destination);
         if (folder is null || !string.Equals(folder, _missionWarehouseFolder, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("Find older missions in the current destination folder before preparing.");
+            throw new InvalidDataException(ManagerLocalization.Translate("Find older missions in the current destination folder before preparing."));
         foreach (var (id, check) in _missionAssetChecks)
         {
             if (!check.Checked) continue;
             if (!_missionWarehouseChoices.TryGetValue(id, out var choice))
-                throw new InvalidDataException("Find older missions before preparing warehouse copies.");
+                throw new InvalidDataException(ManagerLocalization.Translate("Find older missions before preparing warehouse copies."));
             if (choice.SelectedItem is MissionWarehouseSource source) result[id] = source.Path;
-            else throw new InvalidDataException("Choose an older mission for " + check.Text + ", change folder, or turn off Copy warehouses.");
+            else throw new InvalidDataException(ManagerLocalization.Translate("Choose an older mission for {0}, change folder, or turn off Copy warehouses.", check.Text));
         }
         return result;
     }
@@ -388,8 +405,8 @@ internal sealed partial class MainForm
     {
         var detail = dialog.Controls.Find("MissionWarehouseReviewDetail-" + assetId, true).OfType<Label>().Single();
         detail.Text = changed
-            ? (selectedPath ?? "Use the downloaded mission's warehouse file.") + Environment.NewLine
-                + "Source changed. Check sources again before installing."
+            ? (selectedPath ?? ManagerLocalization.Translate("Use the downloaded mission's warehouse file.")) + Environment.NewLine
+                + ManagerLocalization.Translate("Source changed. Check sources again before installing.")
             : (string)detail.Tag!;
     }
 
@@ -400,22 +417,22 @@ internal sealed partial class MainForm
         {
             var template = group.First().Template;
             var copy = group.First().WarehouseCopy;
-            var title = new Label { Text = MissionAssetCaption(template.Asset).Title + " · warehouse source", AutoSize = true, UseMnemonic = false,
+            var title = new Label { Text = ManagerLocalization.Translate("{0} · warehouse source", MissionAssetCaption(template.Asset).Title), AutoSize = true, UseMnemonic = false,
                 Dock = DockStyle.Top, Margin = new Padding(0, Zoomed(14), 0, Zoomed(7)) };
             var choice = new WeatherChoiceBox { Name = "MissionWarehouseReviewSource-" + group.Key, DropDownStyle = ComboBoxStyle.DropDownList,
                 Dock = DockStyle.Top, Margin = new Padding(0, 0, 0, Zoomed(7)), AccessibleName = title.Text };
-            choice.Items.Add("Use the new mission's warehouses");
+            choice.Items.Add(ManagerLocalization.Translate("Use the new mission's warehouses"));
             if (_missionWarehouseChoices.TryGetValue(group.Key, out var draft))
                 choice.Items.AddRange(draft.Items.OfType<MissionWarehouseSource>().Cast<object>().ToArray());
             var sourcePath = reviewed.Selection.WarehouseSources.GetValueOrDefault(group.Key);
             choice.SelectedItem = sourcePath is null ? choice.Items[0]
                 : choice.Items.OfType<MissionWarehouseSource>().FirstOrDefault(item => PathsEqual(item.Path, sourcePath));
             if (choice.SelectedIndex < 0)
-                throw new InvalidDataException("The reviewed warehouse source is no longer in the selected folder catalogue.");
+                throw new InvalidDataException(ManagerLocalization.Translate("The reviewed warehouse source is no longer in the selected folder catalogue."));
             var detail = new Label { Name = "MissionWarehouseReviewDetail-" + group.Key, AutoSize = true, UseMnemonic = false, Dock = DockStyle.Top,
-                Text = copy is null ? "Use the downloaded mission's warehouse file."
-                    : copy.SourceIdentity.Path + Environment.NewLine + copy.Theatre
-                        + " · map, warehouse IDs and referenced units/groups checked. Whole warehouse file will be copied.",
+                Text = copy is null ? ManagerLocalization.Translate("Use the downloaded mission's warehouse file.")
+                    : copy.SourceIdentity.Path + Environment.NewLine + ManagerLocalization.Translate(
+                        "{0} · map, warehouse IDs and referenced units/groups checked. Whole warehouse file will be copied.", copy.Theatre),
                 MaximumSize = new Size(Zoomed(760), 0), ForeColor = HelpTextColor, Margin = new Padding(0, 0, 0, Zoomed(10)) };
             detail.Tag = detail.Text;
             StyleInput(choice);
