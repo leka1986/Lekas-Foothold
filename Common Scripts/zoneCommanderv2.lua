@@ -9096,6 +9096,7 @@ local function rememberMissionFlagMetadata(flagName, setCustomOnComplete)
 	elseif meta.isStrike == nil then
 		meta.isStrike = false
 	end
+	return meta
 end
 
 local function refreshStrikeMenusOnMissionFlag(flagName, setCustomOnComplete, force)
@@ -9238,9 +9239,7 @@ end
 
 
 function RegisterGroupTarget(groupName,reward,stat,flagName,setCustomOnComplete,forceStrikeMenuRefresh)
-	if flagName then
-		rememberMissionFlagMetadata(flagName, setCustomOnComplete)
-	end
+	local meta = rememberMissionFlagMetadata(flagName, setCustomOnComplete)
     local g = Group.getByName(groupName)
     if not g then
 	trigger.action.outText(L10N:Format("REGISTER_GROUP_TARGET_FAILED", tostring(groupName)),30)
@@ -9251,11 +9250,13 @@ function RegisterGroupTarget(groupName,reward,stat,flagName,setCustomOnComplete,
     if ewrTarget then tab.ewrGroup = g end
     if flagName then tab.flag = flagName end
 	tab.custom = setCustomOnComplete
+	tab.closeOnBlueAiKill = GlobalSettings.pvpEnabled ~= true
     for _,u in ipairs(g:getUnits()) do
         local n = u:getName()
         tab.alive[n] = true
         tab.remaining = tab.remaining + 1
         MissionTargets[n] = {group = groupName}
+        if tab.closeOnBlueAiKill then MissionTargets[n].unitId = u.id_ end
         if flagName then MissionTargets[n].flag = flagName end
     end
     MissionGroups[groupName] = tab
@@ -9263,6 +9264,14 @@ function RegisterGroupTarget(groupName,reward,stat,flagName,setCustomOnComplete,
     if flagName then flag = flagName end
 	if flagName then
 		local wasActive = ActiveMission[flagName] == true
+		if tab.closeOnBlueAiKill then
+			-- A shared flag belongs to the mission tracker until all its groups are gone.
+			if not wasActive or meta.groupName == nil then
+				meta.groupName = groupName
+			elseif meta.groupName ~= groupName then
+				meta.groupName = false
+			end
+		end
 		ActiveMission[flagName] = true
 		if not wasActive then
 			refreshStrikeMenusOnMissionFlag(flagName, setCustomOnComplete, forceStrikeMenuRefresh)
@@ -9271,6 +9280,7 @@ function RegisterGroupTarget(groupName,reward,stat,flagName,setCustomOnComplete,
 	timer.scheduleFunction(function()
 	if ewrTarget and (mc.autoEwrTargets[groupName] ~= ewrTarget or ewrTarget.registrationTab ~= tab
 		or MissionGroups[groupName] ~= tab or not ActiveMission[groupName]) then return end
+	if tab.closeOnBlueAiKill and (MissionGroups[groupName] ~= tab or tab.closed or (flagName and not ActiveMission[flagName])) then return end
 	if not g:isExist() or g:getSize() == 0 then return end
 	if ewrTarget and (Group.getByName(groupName) ~= g or g:getCoalition() ~= ewrTarget.targetSide) then return end
 	local gc = bc:_findGroupCommanderByLiveGroupName(groupName)
@@ -13512,21 +13522,26 @@ do
 		self:_cancelGroupTargetMission(flag, completionSide)
 	end
 
+	function BattleCommander:_completeGroupTargetAndClaimLanded(groupName, side, gtab)
+		if not next(gtab.killers) then return false end
+		local completed, names, jointed = self:completeGroupTargetMission(groupName, side, gtab)
+		if completed then
+			for _, playerName in ipairs(names) do
+				if not jointed[playerName] then
+					self:scheduleRewardClaimIfLanded(playerName)
+				end
+			end
+		end
+		return completed
+	end
+
 	function BattleCommander:_cancelGroupTargetMission(flag, completionSide, deferStrikeMenuRefresh)
 		removeMissionMark(flag)
 		for groupName, gtab in pairs(MissionGroups) do
 			if groupName == flag or gtab.flag == flag then
-				local completed, names, jointed
-				if completionSide and gtab.reconcileUnitLosses and next(gtab.killers) then
-					completed, names, jointed = self:completeGroupTargetMission(groupName, completionSide, gtab)
-				end
-				if completed then
-					for _, playerName in ipairs(names) do
-						if not jointed[playerName] then
-							self:scheduleRewardClaimIfLanded(playerName)
-						end
-					end
-				else
+				local completed = completionSide and gtab.reconcileUnitLosses
+					and self:_completeGroupTargetAndClaimLanded(groupName, completionSide, gtab)
+				if not completed then
 					removeMissionMark(groupName)
 					if gtab.flag then removeMissionMark(gtab.flag) end
 					local missionFlag = gtab.flag or flag
@@ -13991,7 +14006,7 @@ do
 				local playerName
 				if i == 1 and firstName ~= nil then playerName = firstName else playerName = u:getPlayerName() end
 				if i == 1 then firstName = playerName or false end
-				if playerName then return true, firstUnit, sz, firstName end
+				if playerName then return true, firstUnit, sz, firstName, u end
 			end
 		end
 		return false, firstUnit, sz, firstName
@@ -14008,13 +14023,13 @@ do
 				local desc = u:getDesc()
 				local category = desc and desc.category
 				if category ~= nil and Unit and Unit.Category and Unit.Category.HELICOPTER ~= nil then
-					return category == Unit.Category.HELICOPTER
+					return category == Unit.Category.HELICOPTER, desc
 				end
 				if desc and desc.attributes then
 					if desc.attributes.Helicopters or desc.attributes.Helicopter then
-						return true
+						return true, desc
 					else
-						return false
+						return false, desc
 					end
 				end
 			end
@@ -17066,6 +17081,27 @@ do
 		end
 	end
 
+	local noTankerReceiver = {
+		["C-130J-30"] = true, ["C-130"] = true, ["AJS37"] = true,
+		["F-5E-3"] = true, ["F-5E-3_FC"] = true, ["F-86F Sabre"] = true,
+		["Mirage-F1BE"] = true, ["Mirage-F1CE"] = true,
+		["MiG-15bis"] = true, ["MiG-19P"] = true, ["MiG-21Bis"] = true,
+		["MiG-29 Fulcrum"] = true, ["MiG-29A"] = true, ["MiG-29G"] = true, ["MiG-29S"] = true,
+		["Su-25"] = true, ["Su-25T"] = true, ["Su-27"] = true, ["J-11A"] = true,
+		["C-101CC"] = true, ["C-101EB"] = true, ["L-39C"] = true, ["L-39ZA"] = true,
+		["MB-339A"] = true, ["Yak-52"] = true, ["Christen Eagle II"] = true,
+	}
+
+	-- False hides an incompatible tanker for this group only. Keep both options for unknown aircraft.
+	local function tankerMenuRanks(desc, reqArco, reqTexaco)
+		if desc then
+			if desc.tankerType == Unit.RefuelingSystem.BOOM_AND_RECEPTACLE then return false, reqTexaco end
+			if desc.tankerType == Unit.RefuelingSystem.PROBE_AND_DROGUE then return reqArco, false end
+			if noTankerReceiver[desc.typeName] then return false, false end
+		end
+		return reqArco, reqTexaco
+	end
+
 	function BattleCommander:refreshDynamicControlMenuForGroup(groupId, groupObj, force, knownSide, knownRank, knownExists, ownerName, firstUnit, firstName, menuFacts, knownT)
 		self.groupDynamicMenus = self.groupDynamicMenus or {}
 		self.groupDynamicSignatures = self.groupDynamicSignatures or {}
@@ -17083,8 +17119,8 @@ do
 			self:_removeDynamicControlMenuForGroup(groupId)
 			return true
 		end
-		local hasHumanPlayer, groupSize
-		hasHumanPlayer, firstUnit, groupSize, firstName = self:_groupHasHumanPlayer(groupObj, true, firstUnit, firstName)
+		local hasHumanPlayer, groupSize, humanUnit
+		hasHumanPlayer, firstUnit, groupSize, firstName, humanUnit = self:_groupHasHumanPlayer(groupObj, true, firstUnit, firstName)
 		if not hasHumanPlayer then
 			self:_removeDynamicControlMenuForGroup(groupId)
 			return false
@@ -17159,7 +17195,7 @@ do
 			self:_removeDynamicControlMenuForGroup(groupId)
 			return true
 		end
-		local isHeloGroup = (self._groupIsHelicopter and self:_groupIsHelicopter(groupObj, true, groupSize, firstUnit)) or false
+		local isHeloGroup, aircraftDesc = self:_groupIsHelicopter(groupObj, true, groupSize, humanUnit or firstUnit)
 		local hasEligibleTankerController = false
 		local rank = knownRank
 		if rank == nil then
@@ -17174,10 +17210,11 @@ do
 			reqTexaco = (self._getTankerRequiredRank and self:_getTankerRequiredRank("dynamictexaco")) or 0
 			if menuFacts then menuFacts.reqArco, menuFacts.reqTexaco = reqArco, reqTexaco end
 		end
+		reqArco, reqTexaco = tankerMenuRanks(aircraftDesc, reqArco, reqTexaco)
 		if pvpEnabled then
-			hasEligibleTankerController = not isHeloGroup and ((runtimes.arco.active and rank >= reqArco) or (runtimes.texaco.active and rank >= reqTexaco))
+			hasEligibleTankerController = not isHeloGroup and ((runtimes.arco.active and reqArco and rank >= reqArco) or (runtimes.texaco.active and reqTexaco and rank >= reqTexaco))
 		elseif (ArcoActive or TexacoActive) and not isHeloGroup then
-			hasEligibleTankerController = (ArcoActive and rank >= reqArco) or (TexacoActive and rank >= reqTexaco)
+			hasEligibleTankerController = (ArcoActive and reqArco and rank >= reqArco) or (TexacoActive and reqTexaco and rank >= reqTexaco)
 		end
 
 		if not (hasNonTankerDynamic or hasEligibleTankerController) then
@@ -17557,13 +17594,15 @@ do
 			self:_removeTankerMenuForGroup(groupId)
 			return
 		end
-		local groupSize
-		if hasHumanPlayer == nil then hasHumanPlayer, firstUnit, groupSize, firstName = self:_groupHasHumanPlayer(groupObj, true, firstUnit, firstName) end
+		local groupSize, humanUnit, aircraftDesc
+		if hasHumanPlayer == nil then hasHumanPlayer, firstUnit, groupSize, firstName, humanUnit = self:_groupHasHumanPlayer(groupObj, true, firstUnit, firstName) end
 		if not hasHumanPlayer then
 			self:_removeTankerMenuForGroup(groupId)
 			return
 		end
-		if isHeloGroup == nil then isHeloGroup = self._groupIsHelicopter and self:_groupIsHelicopter(groupObj, true, groupSize, firstUnit) or false end
+		if isHeloGroup == nil then
+			isHeloGroup, aircraftDesc = self:_groupIsHelicopter(groupObj, true, groupSize, humanUnit or firstUnit)
+		end
 		if isHeloGroup then
 			self:_removeTankerMenuForGroup(groupId)
 			return
@@ -17571,12 +17610,13 @@ do
 
 		local rank = knownRank
 		if not rank then rank, ownerName = self:_getGroupRank(groupId, groupObj, true, firstUnit, firstName) end
-		reqArco = reqArco or self:_getTankerRequiredRank("dynamicarco")
-		reqTexaco = reqTexaco or self:_getTankerRequiredRank("dynamictexaco")
+		if reqArco == nil then reqArco = self:_getTankerRequiredRank("dynamicarco") end
+		if reqTexaco == nil then reqTexaco = self:_getTankerRequiredRank("dynamictexaco") end
+		if aircraftDesc then reqArco, reqTexaco = tankerMenuRanks(aircraftDesc, reqArco, reqTexaco) end
 
 		local runtimes = pvpEnabled and self.dynamicTankersBySide[ownerSide] or nil
-		local arcoEligible = rank >= reqArco and (pvpEnabled and runtimes.arco.active or not pvpEnabled and ArcoActive)
-		local texacoEligible = rank >= reqTexaco and (pvpEnabled and runtimes.texaco.active or not pvpEnabled and TexacoActive)
+		local arcoEligible = reqArco and rank >= reqArco and (pvpEnabled and runtimes.arco.active or not pvpEnabled and ArcoActive)
+		local texacoEligible = reqTexaco and rank >= reqTexaco and (pvpEnabled and runtimes.texaco.active or not pvpEnabled and TexacoActive)
 		if not (arcoEligible or texacoEligible) then
 			self:_removeTankerMenuForGroup(groupId)
 			return
@@ -24999,7 +25039,7 @@ function BattleCommander:requestCaptureMission(chosenZone, options)
 		bestCommander._pendingSurfaceRestore = nil
 	end
 	if advanceCapture then
-		bestCommander._advanceCaptureWaitingForNeutral = true
+		bestCommander:_setAdvanceCaptureWaiting(true, chosenZone)
 		bestCommander._advanceCaptureReleased = nil
 		bestCommander._advanceCaptureHold = nil
 	end
@@ -28453,6 +28493,7 @@ end
 			if not next(pending) then self._pendingDirectorInstanceDisposals = nil end
 		end
 		groupCommander._directorSpawnAuthorization = nil
+		if groupCommander._advanceCaptureWaitTarget then groupCommander:_setAdvanceCaptureWaiting(nil) end
 		groupCommander._directorDisposed = true
 		self:markFsmGroupFilterDirty()
 		self:markReindexCombatFilterDirty()
@@ -31467,7 +31508,6 @@ end
 						gc._capReturnHomeSlotReleased = saved.capReturnHomeSlotReleased == true
 						gc._restoreAdvanceCapture = saved.advanceCapture == true
 						gc._restoreAdvanceCapturePhase = saved.advanceCapturePhase
-						gc._advanceCaptureWaitingForNeutral = saved.advanceCaptureWaitingForNeutral == true and true or nil
 						gc._advanceCaptureReleased = saved.advanceCaptureReleased == true and true or nil
 						gc._advanceCaptureHold = saved.advanceCaptureHold
 						gc._advanceCaptureExternalCargo = saved.advanceCaptureExternalCargo == true and true or nil
@@ -31480,6 +31520,8 @@ end
 						if savedTargetZone then
 							gc.targetzone = savedTargetZone
 						end
+						local waiting = saved.advanceCaptureWaitingForNeutral == true
+						gc:_setAdvanceCaptureWaiting(waiting, waiting and self:getZoneByName(gc.targetzone))
 						gc._retasked = gc.targetzone ~= gc._baseTargetzone
 						gc.state = 'preparing'
 						local escortPreparation = gc._redSupplyEscortCap and saved.redSupplyEscortPreparationRemainingSec
@@ -31559,7 +31601,6 @@ end
 					gc._capReturnHomeSlotReleased = saved.capReturnHomeSlotReleased == true
 					gc._restoreAdvanceCapture = saved.advanceCapture == true
 					gc._restoreAdvanceCapturePhase = saved.advanceCapturePhase
-					gc._advanceCaptureWaitingForNeutral = saved.advanceCaptureWaitingForNeutral == true and true or nil
 					gc._advanceCaptureReleased = saved.advanceCaptureReleased == true and true or nil
 					gc._advanceCaptureHold = saved.advanceCaptureHold
 					gc._advanceCaptureExternalCargo = saved.advanceCaptureExternalCargo == true and true or nil
@@ -31572,6 +31613,8 @@ end
 					if savedTargetZone then
 						gc.targetzone = savedTargetZone
 					end
+					local waiting = saved.advanceCaptureWaitingForNeutral == true
+					gc:_setAdvanceCaptureWaiting(waiting, waiting and self:getZoneByName(gc.targetzone))
 					gc._retasked = gc.targetzone ~= gc._baseTargetzone
 					if originZone and originZone.suspended and not originZone._idleSuspended and not isShopSupply then
 						originZone._suspendedLiveFsm = originZone._suspendedLiveFsm or {}
@@ -35710,6 +35753,7 @@ function BattleCommander:_dynamicHybridRemoveTrackedGroup(groupName, knownOrigin
 				_surfaceIntelClearLastKnownMarker(gc.name, gc._surfaceIntelMovement or false, true)
 				gc._surfaceIntelMovement = nil
 			end
+			if gc._advanceCaptureWaitTarget then gc:_setAdvanceCaptureWaiting(nil) end
 			gc._dynamicHybridRetired = true
 			gc._dynamicHybridRetiredAt = timer.getAbsTime()
 			gc._spawnEvalCache = nil
@@ -39194,7 +39238,9 @@ function BattleCommander:explainSuspendDecision(zoneName, groupId)
 	local jtacHold = self:_hasActiveJtacOnZone(z.zone)
 	local now = timer.getTime()
 	local proximityHold = z._proximityWakeUntil and z._proximityWakeUntil > now
-	local shouldSuspend = (not farpHold) and (not proximityHold) and (not jtacHold) and (not carrierConnection) and (not hasOppositeNeighbor) and (not hasNeutralNeighbor) and (not neutralHalfWake) and (not combat) and (not incoming) and (dist and dist > limit) and (not canReceive)
+	local airstrikeHold = ActiveMission.cas and z.active and z.side == coalition.side.BLUE and not z.isHidden
+		and z.zone == Director:getForSide(coalition.side.RED).tacticalAirstrikeLastTarget
+	local shouldSuspend = (not airstrikeHold) and (not farpHold) and (not proximityHold) and (not jtacHold) and (not carrierConnection) and (not hasOppositeNeighbor) and (not hasNeutralNeighbor) and (not neutralHalfWake) and (not combat) and (not incoming) and (dist and dist > limit) and (not canReceive)
 
 	local enemyLine = ""
 	if nearestEnemyName and dist and dist < limit then
@@ -39212,7 +39258,7 @@ function BattleCommander:explainSuspendDecision(zoneName, groupId)
 		origins = origins .. "\n - " .. table.concat(originList, "\n - ")
 	end
 	local supportersLine = "\nsupplierHold=false (supply launches do not require waking the source)"
-	local combatLine = "\ncombat="..b(combat)..", originActive="..b(originActive)..", proximityHold="..b(proximityHold)..", jtacHold="..b(jtacHold)..", dynamicFarpHold="..b(farpHold)
+	local combatLine = "\ncombat="..b(combat)..", originActive="..b(originActive)..", proximityHold="..b(proximityHold)..", jtacHold="..b(jtacHold)..", dynamicFarpHold="..b(farpHold)..", airstrikeHold="..b(airstrikeHold)
 	local srcTarget = (self._activeAttackOrPatrolSources and self._activeAttackOrPatrolSources[z.zone]) or nil
 	local srcOrigin = (self._activeOriginSources and self._activeOriginSources[z.zone]) or nil
 	local srcLine = ""
@@ -39751,6 +39797,16 @@ end
 		for _,z in ipairs(neighborToResume) do wakeSet[z] = true end
 		for z,_ in pairs(protectedByProximity) do wakeSet[z] = true end
 		for z,_ in pairs(damagedBlueGci) do wakeSet[z] = true end
+		-- Apply the hold after proximity checks so it only affects the active airstrike destination.
+		local airstrikeZone
+		if ActiveMission.cas then
+			local target = self:getZoneByName(Director:getForSide(coalition.side.RED).tacticalAirstrikeLastTarget)
+			if target and target.active and target.side == coalition.side.BLUE and not target.isHidden then
+				airstrikeZone = target
+				if target.suspended and not wakeSet[target] then toResume[#toResume+1] = target end
+				wakeSet[target] = true
+			end
+		end
 		local finalSuspend = {}
 		local finalSuspendSet = {}
 		for _,z in ipairs(toSuspend) do
@@ -39766,7 +39822,7 @@ end
 			local attackState = z._idlePurchasedAttackState
 			local attackHold = z._idleAttackHold == true
 				or (attackState and (attackState.liveCount > 0 or attackState.tailUntil > now)) or false
-			local eventHold = z._idleEventOwners and next(z._idleEventOwners) ~= nil
+			local eventHold = z == airstrikeZone or (z._idleEventOwners and next(z._idleEventOwners) ~= nil)
 			if decision then
 				decision.normalSuspend, decision.nearbyHold = finalSuspendSet[z] == true, idleWakeSet[z] == true
 				decision.settlingHold = (z._idleWakeUntil or 0) > now
@@ -43183,10 +43239,25 @@ function BattleCommander:awardJointMissionReward(playerName, side, reward, statK
 	return nil, paidMembers
 end
 
+function BattleCommander:_closeGroupTargetMission(groupName, gtab)
+	if gtab.closed then return end
+	gtab.closed = true
+	removeMissionMark(groupName)
+	if gtab.flag and (not gtab.closeOnBlueAiKill or MissionFlagMetadata[gtab.flag].groupName == groupName) then
+		if gtab.flag ~= groupName then removeMissionMark(gtab.flag) end
+		local wasActive = ActiveMission[gtab.flag] == true
+		if ActiveMission[gtab.flag] then ActiveMission[gtab.flag] = nil end
+		if gtab.custom then CustomFlags[gtab.flag] = true end
+		if wasActive then
+			refreshStrikeMenusOnMissionFlag(gtab.flag, gtab.custom)
+		end
+	end
+end
+
 function BattleCommander:completeGroupTargetMission(groupName, side, gtab, crewsByName, plist, aliveSnapshot)
 	if gtab.reconcileUnitLosses and gtab.remaining > 0 then
-		for unitName in pairs(gtab.alive) do
-			local target = MissionTargets[unitName]
+		for unitName, alive in pairs(gtab.alive) do
+			local target = alive and MissionTargets[unitName]
 			if target and target.killed then
 				gtab.alive[unitName] = nil
 				gtab.remaining = gtab.remaining - 1
@@ -43273,17 +43344,7 @@ function BattleCommander:completeGroupTargetMission(groupName, side, gtab, crews
 		self:scheduleRewardClaimIfLanded(jointName)
 	end
 
-	removeMissionMark(groupName)
-	if gtab.flag then removeMissionMark(gtab.flag) end
-	if gtab.flag then
-		local wasActive = ActiveMission[gtab.flag] == true
-		if ActiveMission[gtab.flag] then ActiveMission[gtab.flag] = nil end
-		if gtab.custom then CustomFlags[gtab.flag] = true end
-		if wasActive then
-			refreshStrikeMenusOnMissionFlag(gtab.flag, gtab.custom)
-		end
-	end
-
+	self:_closeGroupTargetMission(groupName, gtab)
 	MissionGroups[groupName]=nil
 	return true, names, jointed
 end
@@ -43293,10 +43354,12 @@ function BattleCommander:registerMissionTargetKill(playerName, side, targetName,
 
 	if mt.group then
 		gtab = gtab or MissionGroups[mt.group]
-		if not (gtab and gtab.alive[targetName]) then return false end
+		local alive = gtab and gtab.alive[targetName]
+		if alive == nil then return false end
 
+		-- A Blue AI kill already reduced the count. Accept delayed player credit once.
+		if alive then gtab.remaining=gtab.remaining-1 end
 		gtab.alive[targetName]=nil
-		gtab.remaining=gtab.remaining-1
 		gtab.killers[playerName]=true
 		if gtab.remaining~=0 and not gtab.reconcileUnitLosses then return true end
 		if not crewsByName and crew then crewsByName = {[playerName] = crew} end
@@ -44093,7 +44156,7 @@ end
 		if EnableWingMan == true and GlobalSettings.pvpEnabled ~= true and groupname:find("_Escort_", 1, true) then
 			HandleReturningEscortLanding(groupObj, unit:getName())
 		end
-		if ActiveMission['cas'] and (groupname == 'evt-attack' or groupname == 'evt-attackcw') then
+		if ActiveMission['cas'] and (groupname == 'evt-attack' or groupname == 'evt-attackcw' or groupname == 'evt-attack-option 2') then
 			unit:destroy()
 			return
 		end
@@ -44663,7 +44726,10 @@ end
 		local gtab
 		if mt and mt.group then
 			gtab = MissionGroups[mt.group]
-			if gtab and gtab.reconcileUnitLosses then
+			if mt.unitId and mt.unitId ~= target.id_ then
+				-- A delayed event from the previous spawn cannot count against its replacement.
+				mt, gtab = nil, nil
+			elseif gtab and gtab.reconcileUnitLosses then
 				-- Despawning a survivor must not count as a confirmed target kill.
 				mt.killed = true
 			end
@@ -44701,7 +44767,9 @@ end
 		local intelligenceEnabled = GlobalSettings.directorBattlefieldIntelligenceEnabled ~= false
 		local supportedNonAirInitiator = unitCategory == Unit.Category.GROUND_UNIT
 			or unitCategory == Unit.Category.SHIP
-		if not initiatorAir and not (intelligenceEnabled and supportedNonAirInitiator) then
+		local registeredTarget = gtab and gtab.closeOnBlueAiKill and gtab.alive[tgtName]
+			and (not gtab.flag or ActiveMission[gtab.flag])
+		if not initiatorAir and not (supportedNonAirInitiator and (intelligenceEnabled or registeredTarget)) then
 			return
 		end
 		if not initiatorAir then
@@ -44716,6 +44784,14 @@ end
 			end
 		end
 		local pname = unit:getPlayerName()
+		if registeredTarget and not pname and unit:getCoalition() == coalition.side.BLUE then
+			-- False means counted for the objective but still eligible for delayed player credit.
+			gtab.alive[tgtName] = false
+			gtab.remaining = gtab.remaining - 1
+			if gtab.remaining == 0 and not self:_completeGroupTargetAndClaimLanded(mt.group, coalition.side.BLUE, gtab) then
+				self:_closeGroupTargetMission(mt.group, gtab)
+			end
+		end
 		if targetAir and unitCategory == Unit.Category.GROUND_UNIT and GlobalSettings.pvpEnabled ~= true then
 			-- The reward recipient and the deployed battery are independent. Keep ordinary combat history AI-only.
 			self:_handleRewardAiKillEvidence(unit, target, true, targetCategory, unitCategory, pname ~= nil, ctldTargetSide)
@@ -48921,6 +48997,7 @@ do
 			if static == nil then static = StaticObject.getByName(participant.name) end
 			local life = (static and static:isExist() and static.getLife and static:getLife()) or 0
 			if life < 1 or (knownContained ~= true and not Utils.isInZone(static, self.zone)) then return false end
+			if skipPositionAndTypes then return true end
 			participant.position = knownPosition or copyCapturePoint(static:getPoint())
 			participant.staticType = participant.staticType or static:getTypeName()
 			participant.country = participant.country or static:getCountry()
@@ -55106,11 +55183,13 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 			if type(index) == "number" then upgradeIndexes[#upgradeIndexes + 1] = index end
 		end
 		table.sort(upgradeIndexes)
+		local hasMissingUpgrade = false
 		for _, index in ipairs(upgradeIndexes) do
 			local builtName = self.built and self.built[index] or nil
-			local templateName = self:_resolveBuiltTemplateName(index, builtName, upgrades)
-			if builtName and not reserved[index] and not string.find(builtName, "dismounted")
-				and not (self._upgradeStaticTemplateSet and self._upgradeStaticTemplateSet[templateName])
+			if not builtName and not reserved[index] then hasMissingUpgrade = true end
+			local checkBuilt = builtName and not reserved[index] and not string.find(builtName, "dismounted")
+			local templateName = checkBuilt and self:_resolveBuiltTemplateName(index, builtName, upgrades)
+			if checkBuilt and not (self._upgradeStaticTemplateSet and self._upgradeStaticTemplateSet[templateName])
 			then
 				local facts = self:_regularSupplyCurrentRepairFacts(index, builtName, templateName)
 				if facts and facts.missing > 0 then
@@ -55129,6 +55208,7 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 			end
 		end
 
+		if not hasMissingUpgrade then return repairs, rebuilds, upgrades end
 		local pendingUpgrades = rebuilds
 		for _, index in ipairs(upgradeIndexes) do
 			if not (self.built and self.built[index]) and not reserved[index] then
@@ -55893,7 +55973,14 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 		elseif trackLabelChange and canStore and self._regularSupplyStockSide == side then
 			trackLabelChange = false -- Without a route, this update leaves stored stock unchanged.
 		end
-		local previousSignature = trackLabelChange and self:_regularSupplyDisplaySignature(canBuild, maxStock, interval)
+		local previousSignature, previousStep
+		if trackLabelChange then
+			if canBuild and self._regularSupplyStockSide == side then
+				previousStep = self:_regularSupplyProgressStep(maxStock, ready, interval)
+			else
+				previousSignature = self:_regularSupplyDisplaySignature(canBuild, maxStock, interval)
+			end
+		end
 
 		if self._regularSupplyStockSide ~= side or not canStore then
 			if self._regularSupplyStockSide ~= side or not self.active then self._regularSupplyLossDelays = nil end
@@ -55920,6 +56007,7 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 		ready = ready or math.max(0, math.floor(tonumber(self._regularSupplyReady) or 0))
 		self._regularSupplyExpeditedReady = math.min(ready,
 			math.max(0, math.floor(tonumber(self._regularSupplyExpeditedReady) or 0)))
+		local previousReady = ready
 		local progress = math.max(0, tonumber(self._regularSupplyProgress) or 0)
 
 		if ready >= maxStock then
@@ -55943,7 +56031,8 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 		self._regularSupplyReady = ready
 		self._regularSupplyProgress = progress
 		self:_startRegularSupplyLossDelays(now, ready - (self._regularSupplyPendingStock or 0))
-		return trackLabelChange and previousSignature ~= self:_regularSupplyDisplaySignature(canBuild, maxStock, interval)
+		return trackLabelChange and (previousReady ~= ready
+			or previousStep ~= self:_regularSupplyProgressStep(maxStock, ready, interval))
 	end
 
 	function BattleCommander:_notifyRegularSupplyPlayers(zoneCommander, targetZoneName)
@@ -57784,25 +57873,18 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 		elseif self._advanceCaptureEligibilitySeeded ~= true then
 			self._advanceCaptureEligibilitySeeded = true
 		end
-		local advanceCaptureAbortActive = self.side == 1
+		if self._advanceCaptureWaitingGroups and self.side == 1
 			and advanceCaptureRemainingRatio ~= nil
 			and advanceCaptureRemainingRatio >= (AdvanceCaptureAbortRemainingThreshold or 0.90)
-		if advanceCaptureAbortActive then
-			if self._advanceCaptureAbortThresholdActive ~= true then
-				local abortedCount = bc:_abortAdvanceCaptureHeldSupply(self.zone, advanceCaptureRemainingRatio)
-				if abortedCount > 0 then
-					self._advanceCaptureAbortThresholdActive = true
-				end
-			end
-		else
-			self._advanceCaptureAbortThresholdActive = nil
+		then
+			bc:_abortAdvanceCaptureHeldSupply(self.zone, advanceCaptureRemainingRatio, self)
 		end
 	end
 
 	function ZoneCommander:_publishBuiltMaintenanceFacts(builtMaintenanceNow,
 		regularSupplyRepairFactsSnapshot, seadThreatSnapshot, jtacTargetsByBuilt,
 		combatOperationalCapacity, regularSupplyUpgradeTotal, regularSupplyDemandDamaged,
-		regularSupplyRetainedDestroyed)
+		regularSupplyRetainedDestroyed, observedBuiltCount)
 		self._regularSupplyRepairFactsSnapshot = regularSupplyRepairFactsSnapshot
 		self._regularSupplyRepairFactsSnapshotSide = self.side
 		seadThreatSnapshot.updatedAt = timer.getAbsTime()
@@ -57819,7 +57901,7 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 			updatedAt = builtMaintenanceNow,
 		}
 		if regularSupplyBuiltCount == nil then
-			regularSupplyBuiltCount = Utils.getTableSize(self.built or {})
+			regularSupplyBuiltCount = observedBuiltCount or Utils.getTableSize(self.built or {})
 		end
 		local regularSupplyDemandMissing = math.max(0,
 			regularSupplyUpgradeTotal - regularSupplyBuiltCount)
@@ -58124,7 +58206,9 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 			arrivals.apcs, arrivals.launchers, arrivals.blocked = 0, 0, false
 		end
 
+		local observedBuiltCount = 0
 		for i,v in pairs(self.built) do
+			observedBuiltCount = observedBuiltCount + 1
 			local gr = Group.getByName(v)
 			if gr and not gr:isExist() then
 				gr = nil
@@ -58320,8 +58404,11 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 			end
 		end
 
+		if next(toRemove) then
+			observedBuiltCount = nil
+			combatDegraded = true
+		end
 		if combatEffectivenessEligible then
-			if next(toRemove) then combatDegraded = true end
 			local surrenderChance, tierChanged = self:_resolveBuiltCombatTransition(
 				combatDegraded, combatHasMobile, combatHasStatic, combatHasShip,
 				combatHasAirDefence, combatAllMobileWeak, combatMobileCount,
@@ -58343,7 +58430,10 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 				trigger.action.outTextForCoalition(coalition.side.BLUE,
 					L10N:Format("ZONE_ENEMY_FORCES_SURRENDERED", self.zone), 15)
 			end
-			if tierChanged or surrenderedAny then self:_requestSurrenderPersistenceRefresh() end
+			if tierChanged or surrenderedAny then
+				observedBuiltCount = nil
+				self:_requestSurrenderPersistenceRefresh()
+			end
 		end
 		local anyRemoved, retiredStaticsChanged, regularSupplyRetainedDestroyed
 		anyRemoved, retiredStaticsChanged, regularSupplyRetainedDestroyed,
@@ -58353,7 +58443,8 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 		local regularSupplyBuiltCount, maintenanceCanReceive = self:_publishBuiltMaintenanceFacts(
 			builtMaintenanceNow, regularSupplyRepairFactsSnapshot, seadThreatSnapshot,
 			jtacTargetsByBuilt, combatOperationalCapacity, regularSupplyUpgradeTotal,
-			regularSupplyDemandDamaged, regularSupplyRetainedDestroyed)
+			regularSupplyDemandDamaged, regularSupplyRetainedDestroyed,
+			not anyRemoved and not retiredStaticsChanged and observedBuiltCount or nil)
 		self:_refreshBuiltMaintenancePresentation(regularSupplyRepairFactsSnapshot,
 			trackRegularSupplyEfficiency, regularSupplyOperationalCapacity,
 			regularSupplyLowestDamagedGroupPercent, anyRemoved or retiredStaticsChanged,
@@ -59902,6 +59993,23 @@ function GroupCommander:_resetAirPingState()
     self.pinged = false
 end
 
+function GroupCommander:_setAdvanceCaptureWaiting(waiting, target)
+	local previous = self._advanceCaptureWaitTarget
+	if previous and (not waiting or previous ~= target) then
+		local groups = previous._advanceCaptureWaitingGroups
+		groups[self] = nil
+		if not next(groups) then previous._advanceCaptureWaitingGroups = nil end
+		self._advanceCaptureWaitTarget = nil
+	end
+	self._advanceCaptureWaitingForNeutral = waiting or nil
+	if waiting and target and previous ~= target then
+		local groups = target._advanceCaptureWaitingGroups or {}
+		groups[self] = true
+		target._advanceCaptureWaitingGroups = groups
+		self._advanceCaptureWaitTarget = target
+	end
+end
+
 function GroupCommander:_resetSupplyHeloToPreparing(originZone, opts)
     opts = opts or {}
     local now = opts.now or timer.getAbsTime()
@@ -59977,7 +60085,7 @@ function GroupCommander:_enterHangar(isInitial)
     self._supplyNoCargoDebitApplied = nil
 	self._pendingSupplyLaunchMessage = nil
 	self._supplyDispatchAnnounced = nil
-    self._advanceCaptureWaitingForNeutral = nil
+    if self._advanceCaptureWaitingForNeutral then self:_setAdvanceCaptureWaiting(nil) end
     self._advanceCaptureReleased = nil
     self._advanceCaptureHold = nil
     self._advanceCaptureExternalCargo = nil
@@ -61418,10 +61526,15 @@ function GroupCommander:_assignHeloExternalCargoUnloadAndLandRoute(groupName, ta
 end
 
 function GroupCommander:_usesInternalHeloCargo(templateName)
-	return self.side == coalition.side.BLUE
-		and self.mission == 'supply'
-		and self.unitCategory == Unit.Category.HELICOPTER
-		and self:_getTemplateUnitTypeName(templateName) == 'CH-47Fbl1'
+	if self.mission ~= 'supply' or self.unitCategory ~= Unit.Category.HELICOPTER then return false end
+	local typeName = self:_getTemplateUnitTypeName(templateName)
+	if self.side == coalition.side.BLUE then
+		if typeName == 'CH-47Fbl1' then return true, 'cds_crate', 3 end
+		if typeName == 'UH-1H' and (Era == 'Coldwar' or Era == 'Vietnam') then return true, 'ammo_cargo', 1 end
+	elseif self.side == coalition.side.RED and typeName == 'Mi-8MT' then
+		return true, 'ammo_cargo', 3
+	end
+	return false
 end
 
 function GroupCommander:_buildHeloInternalCargoRoute(groupName, targetZoneName, side, pos, firstWaypoint, gmoose, loadCargo, hold, target)
@@ -61516,8 +61629,8 @@ function GroupCommander:_buildHeloInternalCargoRoute(groupName, targetZoneName, 
 end
 
 function GroupCommander:_prepareHeloInternalCargoSpawn(spawn, templateName, originZone, targetZoneName, side, farpLaunch)
-	if not self:_usesInternalHeloCargo(templateName)
-		or WarehouseLogistics ~= true or SuppliesCargoTransport == false or self.NotCargo
+	local useInternal, cargoType, cargoCount = self:_usesInternalHeloCargo(templateName)
+	if not useInternal or WarehouseLogistics ~= true or SuppliesCargoTransport == false or self.NotCargo
 		or self._supplyRetryNoCargo == true or (farpLaunch and farpLaunch.routeOnly == true)
 	then return end
 	local spawnWithIndex = spawn.SpawnWithIndex
@@ -61533,9 +61646,9 @@ function GroupCommander:_prepareHeloInternalCargoSpawn(spawn, templateName, orig
 		firstWaypoint.task.params.tasks = UTILS.DeepCopy(firstTasks)
 		lead.unitId = uid; uid = uid + 1
 		local internal = { groupName = template.name, originZoneName = commander._activeSupplyLaunchSourceZone or originZone, targetZoneName = targetZoneName, heloUnitId = lead.unitId, cargo = {}, version = 0 }
-		for i = 1, 3 do
+		for i = 1, cargoCount do
 			internal.cargo[i] = {
-				name = template.name .. '_INTCARGO_' .. i, type = 'cds_crate', shape_name = 'cds_crate',
+				name = template.name .. '_INTCARGO_' .. i, type = cargoType, shape_name = cargoType,
 				category = 'Cargos', canCargo = true, mass = 400, groupId = gid, unitId = uid,
 			}
 			gid = gid + 1; uid = uid + 1
@@ -61553,12 +61666,13 @@ function GroupCommander:_prepareHeloInternalCargoSpawn(spawn, templateName, orig
 		local position = dcsGroup:getUnit(1):getPosition()
 		local heading = math.atan2(position.x.z, position.x.x)
 		local forwardX, forwardZ = math.cos(heading), math.sin(heading)
+		local cargoCountryId = side == coalition.side.RED and country.id.RUSSIA or country.id.USA
 		for i, cargo in ipairs(internal.cargo) do
 			local lateral = (i - 2) * 1.3
 			cargo.x = position.p.x - forwardX * 12 - forwardZ * lateral
 			cargo.y = position.p.z - forwardZ * 12 + forwardX * lateral
 			cargo.heading = heading
-			local object = coalition.addStaticObject(country.id.USA, cargo)
+			local object = coalition.addStaticObject(cargoCountryId, cargo)
 			if not object then
 				dcsGroup:destroy()
 				commander:_destroyLogiCargo()
@@ -61588,7 +61702,7 @@ function GroupCommander:_assignHeloInternalCargoLogisticsRoute(groupName, target
 			if assigned ~= true then return assigned end
 		end
 		if not hold then
-			self._advanceCaptureWaitingForNeutral = nil
+			self:_setAdvanceCaptureWaiting(nil)
 			self._advanceCaptureReleased = true
 			self._advanceCaptureExternalCargoReady = nil
 			self._advanceCaptureExternalCargoReleaseNotBefore = nil
@@ -61879,7 +61993,7 @@ function GroupCommander:_assignAdvanceCaptureOpenRoute(groupName, targetZoneName
 	end
 
 	if assigned == true then
-		self._advanceCaptureWaitingForNeutral = nil
+		self:_setAdvanceCaptureWaiting(nil)
 		self._advanceCaptureReleased = true
 		self._advanceCaptureExternalCargo = nil
 		self._advanceCaptureExternalCargoReady = nil
@@ -62517,7 +62631,7 @@ function BattleCommander:_releaseAdvanceCaptureHeldSupply(zoneName, knownTarget)
 						if canRelease then
 							local assigned = gc:_assignAdvanceCaptureReleasedRoute(groupName, zoneName, oz.zone, gc.side, nil, liveGroup, knownTarget, groupSize, lead, point)
 							if assigned == true then
-								gc._advanceCaptureWaitingForNeutral = nil
+								gc:_setAdvanceCaptureWaiting(nil)
 								gc._advanceCaptureReleased = true
 								gc._advanceCaptureExternalCargoReady = nil
 								gc._advanceCaptureExternalCargoReleaseNotBefore = nil
@@ -62551,7 +62665,7 @@ function BattleCommander:_releaseAdvanceCaptureHeldSupply(zoneName, knownTarget)
 						if task then
 							task = dc.RouteTaskForSide(task, gc.side)
 							local groupName = liveGroup:getName()
-							gc._advanceCaptureWaitingForNeutral = nil
+							gc:_setAdvanceCaptureWaiting(nil)
 							gc._advanceCaptureReleased = true
 							gc._advanceCaptureHold = nil
 							gc:_rememberSurfaceRoadPhase(task, false)
@@ -62576,9 +62690,9 @@ function BattleCommander:_releaseAdvanceCaptureHeldSupply(zoneName, knownTarget)
 	end
 end
 
-function BattleCommander:_abortAdvanceCaptureHeldSupply(zoneName, remainingRatio)
+function BattleCommander:_abortAdvanceCaptureHeldSupply(zoneName, remainingRatio, knownTarget)
 	local function clearAdvanceCaptureState(gc)
-		gc._advanceCaptureWaitingForNeutral = nil
+		gc:_setAdvanceCaptureWaiting(nil)
 		gc._advanceCaptureReleased = nil
 		gc._advanceCaptureHold = nil
 		gc._advanceCaptureExternalCargo = nil
@@ -62593,10 +62707,11 @@ function BattleCommander:_abortAdvanceCaptureHeldSupply(zoneName, remainingRatio
 	end
 
 	local abortedCount = 0
-	for _, oz in ipairs(self.zones) do
-		for _, gc in ipairs(oz.groups or {}) do
-			if gc
-				and gc._advanceCaptureWaitingForNeutral == true
+	local target = knownTarget or self:getZoneByName(zoneName)
+	local waiting = target and target._advanceCaptureWaitingGroups
+	if waiting then
+		for gc in pairs(waiting) do
+			if gc._advanceCaptureWaitingForNeutral == true
 				and gc.mission == 'supply'
 				and gc.targetzone == zoneName
 			then
@@ -65296,6 +65411,8 @@ function BattleCommander:resetCasMissionSlot(slotIndex, ownerSide, activationIde
 	}
 	if GlobalSettings.pvpEnabled == true and activationIdentity ~= nil then
 		self:refreshZoneLabel(activationIdentity.targetZone, ownerSide)
+	elseif not GlobalSettings.pvpEnabled and GlobalSettings.idleZoneSuspendEnabled and slot.targetZone then
+		self:refreshZoneLabel(slot.targetZone)
 	end
 end
 
@@ -65752,6 +65869,8 @@ function BattleCommander:_startCasMissionSlot(slotIndex, targetZone, targetCount
 			or activationIdentity.ownerSide ~= ownerSide or activationIdentity.role ~= 'CAS' or activationIdentity.targetZone ~= targetZone
 			or self.indexedZones[targetZone] ~= targetZoneObj or targetZoneObj.side ~= targetSide
 			or not targetZoneObj.active or targetZoneObj.suspended or targetZoneObj.isHidden then return false end
+	elseif GlobalSettings.idleZoneSuspendEnabled then
+		self:refreshZoneLabel(targetZone)
 	end
 	return true
 end
@@ -70055,11 +70174,11 @@ end
 			if restoreAdvanceCapture and not restoreReturnHome then
 				if self.unitCategory == Unit.Category.HELICOPTER then
 					if targetZone and targetZone.active and (targetZone.side == 0 or targetZone.side == side) then
-						self._advanceCaptureWaitingForNeutral = nil
+						self:_setAdvanceCaptureWaiting(nil)
 						self._advanceCaptureReleased = true
 						self:_assignHeloRoute(groupName, self.targetzone, nil, nil, gr, gmoose, targetZone or false)
 					elseif restoreAdvancePhase == "holding" or self._advanceCaptureWaitingForNeutral == true then
-						self._advanceCaptureWaitingForNeutral = true
+						self:_setAdvanceCaptureWaiting(true, targetZone)
 						self._advanceCaptureReleased = nil
 						if SuppliesCargoTransport == false or self._advanceCaptureExternalCargo ~= true then
 							self:_assignHeloRoute(groupName, self.targetzone, nil, {
@@ -70072,22 +70191,22 @@ end
 							self._advanceCaptureExternalCargo = nil
 						end
 					else
-						self._advanceCaptureWaitingForNeutral = nil
+						self:_setAdvanceCaptureWaiting(nil)
 						self._advanceCaptureReleased = true
 						self:_assignHeloRoute(groupName, self.targetzone, nil, nil, gr, gmoose, targetZone or false)
 					end
 					return
 				elseif self.unitCategory == Unit.Category.AIRPLANE then
 					if targetZone and targetZone.active and (targetZone.side == 0 or targetZone.side == side) then
-						self._advanceCaptureWaitingForNeutral = nil
+						self:_setAdvanceCaptureWaiting(nil)
 						self._advanceCaptureReleased = true
 						self:_assignPlaneRoute(groupName, self.targetzone, self.Altitude, originZone, side, true, gr, gmoose, groupSize, targetZone or false)
 					elseif restoreAdvancePhase == "holding" or self._advanceCaptureWaitingForNeutral == true then
-						self._advanceCaptureWaitingForNeutral = true
+						self:_setAdvanceCaptureWaiting(true, targetZone)
 						self._advanceCaptureReleased = nil
 						self:_assignPlaneAdvanceCaptureHoldRoute(groupName, self.targetzone, self.Altitude, { hold = self._advanceCaptureHold, completeShop = false }, gr, gmoose, groupSize, targetZone or false)
 					else
-						self._advanceCaptureWaitingForNeutral = nil
+						self:_setAdvanceCaptureWaiting(nil)
 						self._advanceCaptureReleased = true
 						self:_assignPlaneRoute(groupName, self.targetzone, self.Altitude, originZone, side, true, gr, gmoose, groupSize, targetZone or false)
 					end
@@ -70196,7 +70315,7 @@ end
 					local hold = self._advanceCaptureWaitingForNeutral == true and not self._supplyReturnHome and target.side ~= 0 and target.side ~= self.side
 					local assigned = self:_assignHeloInternalCargoUnloadAndLandRoute(self.spawnedName or self.name, target.zone, self.side, hold, gr, target)
 					if assigned == true and self._advanceCaptureWaitingForNeutral == true and not self._supplyReturnHome and not hold then
-						self._advanceCaptureWaitingForNeutral = nil
+						self:_setAdvanceCaptureWaiting(nil)
 						self._advanceCaptureReleased = true
 						self._advanceCaptureExternalCargoReady = nil
 						self._advanceCaptureExternalCargoReleaseNotBefore = nil
@@ -70265,7 +70384,7 @@ end
 				if canRelease then
 					local assigned = self:_assignAdvanceCaptureReleasedRoute(self.spawnedName or self.name, self.targetzone, originZone, self.side, nil, gr, tg, initialGroupSize, lead, point)
 					if assigned == true then
-						self._advanceCaptureWaitingForNeutral = nil
+						self:_setAdvanceCaptureWaiting(nil)
 						self._advanceCaptureReleased = true
 						self._advanceCaptureExternalCargoReady = nil
 						self._advanceCaptureExternalCargoReleaseNotBefore = nil
@@ -71563,6 +71682,7 @@ end
 					end
 				end
 				self:_removeFromSuspendedLiveFsm()
+				if self._advanceCaptureWaitTarget then self:_setAdvanceCaptureWaiting(nil) end
 				self.state = 'dead'
 				self.lastStateTime = now
 			end
@@ -71752,7 +71872,7 @@ end
 				if targetZone and targetZone.side ~= self.side and targetZone.side ~= 0 then
 					return self:_buildSurfaceAdvanceCaptureHoldTask(useZoneRoadHooks, useMultiRoadHooks, useTargetMultiRoadHooks)
 				end
-				self._advanceCaptureWaitingForNeutral = nil
+				self:_setAdvanceCaptureWaiting(nil)
 				self._advanceCaptureReleased = true
 				self._advanceCaptureHold = nil
 			end
@@ -73377,12 +73497,12 @@ end
 				self._supplyReturnHome = restoreData.supplyReturnHome == true
 				self._artilleryReturnHome = artilleryReturnHome
 				if restoreAdvanceCapture and self.mission == 'supply' and self._supplyReturnHome ~= true then
-					self._advanceCaptureWaitingForNeutral = selectedAdvanceCaptureWaiting and true or nil
+					self:_setAdvanceCaptureWaiting(selectedAdvanceCaptureWaiting, targetZone)
 					self._advanceCaptureReleased = selectedAdvanceCaptureReleased and true or nil
 					self._advanceCaptureHold = selectedAdvanceCaptureWaiting and selectedAdvanceCaptureHold or nil
 					self._advanceCaptureExternalCargo = nil
 				else
-					self._advanceCaptureWaitingForNeutral = nil
+					if self._advanceCaptureWaitingForNeutral then self:_setAdvanceCaptureWaiting(nil) end
 					self._advanceCaptureReleased = nil
 					self._advanceCaptureHold = nil
 					self._advanceCaptureExternalCargo = nil
@@ -73525,6 +73645,7 @@ return false
 								self.zoneCommander._suspendedLiveFsm = nil
 							end
 						end
+						if self._advanceCaptureWaitTarget then self:_setAdvanceCaptureWaiting(nil) end
 						self.state = 'dead'
 						self.lastStateTime = now
 						bcObj:markFsmGroupFilterDirty()
@@ -73783,6 +73904,7 @@ return false
 						self.zoneCommander._suspendedLiveFsm = nil
 					end
 				end
+				if self._advanceCaptureWaitTarget then self:_setAdvanceCaptureWaiting(nil) end
 				self.state = 'dead'
 				self.lastStateTime = now
 			end

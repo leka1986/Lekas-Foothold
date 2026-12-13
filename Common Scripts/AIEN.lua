@@ -77,7 +77,8 @@ AIEN.config.counterBatteryPlanDelay           = 160               -- s, will be 
 AIEN.config.smoke_source_num                  = 5                 -- number, between 4 and 9. Generated smokes for each unit when smoke reaction is called in. Any number below 4 or above 9 will be converted in the nearest threshold
 AIEN.config.delegationZoneLockTimeout         = 1200              -- s, zone delegation lock timeout (default 20 min)
 if AIEN.config.reactionRoamChance == nil then AIEN.config.reactionRoamChance = 50 end               -- % at 0.6 NM, up to 25 points higher at close range. Zero disables it.
-if AIEN.config.reactionRoamCooldown == nil then AIEN.config.reactionRoamCooldown = 900 end           -- s, per-zone cooldown after a neighbour reacts
+if AIEN.config.reactionRoamCooldown == nil then AIEN.config.reactionRoamCooldown = 30 end            -- s, cooldown within 0.6 NM of the hit after a neighbour reacts
+if AIEN.config.reactionRoamGroupCooldown == nil then AIEN.config.reactionRoamGroupCooldown = 600 end -- s, before the same group can react as a neighbour again
 if AIEN.config.reactionRoamStepDelay == nil then AIEN.config.reactionRoamStepDelay = 5 end           -- s, delay before the neighbour chooses its reaction
 
 -- SA evaluation variables
@@ -135,7 +136,7 @@ local underAttack                       = {}                                    
 local zoneAttackSoundAt                 = {}                                        -- coalition:zone => timer.getTime() when the zone-attack sound last played
 local movingGroups                      = 0                                         -- used to keep track of groups that are currently moving, so that no initiative actions can be taken if the number is more than allowed by AIEN.config.maxGroupInMovement
 local delegationZoneLocks               = {}                                        -- zone name => timer.getTime() when delegation started
-local reactionRoamZoneLocks             = {}                                        -- zone name => true while pending, then time of last successful neighbour reaction
+local reactionRoamZoneLocks             = {}                                        -- zone name => hit point => true while pending, then reaction time
 
 -- AIEN_DELEGATED_ASSAULT_TRACKING_BEGIN
 local delegatedAssaultsByAggressor      = {}                                        -- aggressor group ID => live unit IDs and delegated return functions
@@ -9319,22 +9320,16 @@ local function isReactionRoamEligibleGroupName(groupName)
     return false
 end
 
-local function isReactionRoamZoneLocked(zoneName)
-    if not zoneName then
-        return true
+local function isReactionRoamAreaLocked(locks, origin, hitTime, maxSq)
+    local cutoff = hitTime - AIEN.config.reactionRoamCooldown
+    for point, started in pairs(locks) do
+        if started ~= true and started <= cutoff then
+            locks[point] = nil
+        elseif (origin.x - point.x)^2 + (origin.z - point.z)^2 <= maxSq then
+            return true
+        end
     end
-
-    local t = reactionRoamZoneLocks[zoneName]
-    if t == true then return true end
-    if not t then
-        return false
-    end
-
-    if timer.getTime() - t >= AIEN.config.reactionRoamCooldown then
-        reactionRoamZoneLocks[zoneName] = nil
-        return false
-    end
-    return true
+    return false
 end
 
 local function isZoneDelegationLocked(zoneName)
@@ -15161,9 +15156,9 @@ local function reactionNeighbourAllowed(lead, name)
         and not hasGroupNameTag(name, AIEN.config.AIEN_xcl_tag_delegation)
 end
 
-local function getReactionRoamCandidate(zoneObj, excludeGroupName, side, origin)
+local function getReactionRoamCandidate(zoneObj, excludeGroupName, side, origin, hitTime, maxSq)
     local best, bestId, bestSlot, bestSq
-    local maxSq = reactionRoamRange * reactionRoamRange
+    local cooldownCutoff = hitTime - AIEN.config.reactionRoamGroupCooldown
     local checkZoneFilter = AIEN.config.AIEN_zoneFilter and AIEN.config.AIEN_zoneFilter ~= ""
     local templates = _DATABASE.Templates.Groups
     for slot, name in pairs(zoneObj.built) do
@@ -15180,6 +15175,7 @@ local function getReactionRoamCandidate(zoneObj, excludeGroupName, side, origin)
 
             if data and data.n == name and data.coa == side and data.tasked == false and not underAttack[id]
                 and not data.excluded and not data.delegationOnly and data.sa and data.sa.pos
+                and not data.neighbourReactionPending and (not data.neighbourReactionAt or data.neighbourReactionAt <= cooldownCutoff)
                 and data.class ~= "SAM" and data.class ~= "SAML" and data.class ~= "SAMC"
                 and data.class ~= "SHORAD" and data.class ~= "AAA" then
                 -- Names are stable for the lifetime of the group record. Positions can change between SA updates.
@@ -15203,15 +15199,18 @@ local function getReactionRoamCandidate(zoneObj, excludeGroupName, side, origin)
     return best, bestId, bestSlot, bestSq
 end
 
-local function maybeReactionRoamZone(zone, hitName, side, origin, shooter, attackerPos, category, rankReactions)
-    if not zone or not zone.built or not zone.active or zone.suspended or zone.side ~= side or isReactionRoamZoneLocked(zone.zone) then return end
+local function maybeReactionRoamZone(zone, hitName, side, origin, shooter, attackerPos, category, rankReactions, hitTime)
+    if not zone or not zone.built or not zone.active or zone.suspended or zone.side ~= side or not zone.zone then return end
     local edgeChance = AIEN.config.reactionRoamChance
     if edgeChance <= 0 then return end
+    local maxSq = reactionRoamRange * reactionRoamRange
+    local locks = reactionRoamZoneLocks[zone.zone]
+    if locks and isReactionRoamAreaLocked(locks, origin, hitTime, maxSq) then return end
     local bonus = 25
     local roll = math.random(1, 100)
     if roll > edgeChance + bonus then return end
 
-    local data, id, slot, distSq = getReactionRoamCandidate(zone, hitName, side, origin)
+    local data, id, slot, distSq = getReactionRoamCandidate(zone, hitName, side, origin, hitTime, maxSq)
     if not data then return end
     if roll > edgeChance then
         local chance = edgeChance + bonus * (1 - math.sqrt(distSq) / reactionRoamRange)
@@ -15219,11 +15218,17 @@ local function maybeReactionRoamZone(zone, hitName, side, origin, shooter, attac
     end
 
     local group = data.group
-    local zoneName = zone.zone
-    reactionRoamZoneLocks[zoneName] = true
+    if not locks then
+        locks = {}
+        reactionRoamZoneLocks[zone.zone] = locks
+    end
+    -- Distant hits can still share a nearest group while their reaction areas overlap.
+    locks[origin] = true
+    data.neighbourReactionPending = true
     timer.scheduleFunction(function()
-        -- Release the reservation on cancellation. Only an accepted action starts the cooldown.
-        reactionRoamZoneLocks[zoneName] = nil
+        -- Release only this hit's reservations. Only an accepted action starts the cooldowns.
+        locks[origin] = nil
+        data.neighbourReactionPending = nil
         if AIEN.config.reactions ~= true or AIEN.config.redAI == false then return end
         if not zone.active or zone.suspended or zone.side ~= side or zone.built[slot] ~= data.n then return end
         if groundgroupsDb[id] ~= data or not data.sa or not data.sa.pos or data.tasked or underAttack[id] or data.excluded or data.delegationOnly then return end
@@ -15232,7 +15237,7 @@ local function maybeReactionRoamZone(zone, hitName, side, origin, shooter, attac
         if not lead or not lead:isExist() or lead:getLife() <= 0 or not reactionNeighbourAllowed(lead, data.n) then return end
         if UTILS.VecNorm(lead:getVelocity() or {x = 0, y = 0, z = 0}) >= 1 then return end
         local pos = lead:getPoint()
-        if (pos.x - origin.x)^2 + (pos.z - origin.z)^2 > reactionRoamRange^2 or bc:getZoneOfPoint(pos) ~= zone then return end
+        if (pos.x - origin.x)^2 + (pos.z - origin.z)^2 > maxSq or bc:getZoneOfPoint(pos) ~= zone then return end
         if AIEN.config.AIEN_zoneFilter and AIEN.config.AIEN_zoneFilter ~= "" and not groupInZone(group, pos) then return end
 
         local controller = group:getController()
@@ -15252,9 +15257,9 @@ local function maybeReactionRoamZone(zone, hitName, side, origin, shooter, attac
         end
         if executeReactions(group, pos, attackerPos, actions, data.sa, data.skill, category, nil, nil, nil, neighbourCurrent, zone) then
             data.neighbourReactionAt = started
-            reactionRoamZoneLocks[zoneName] = started
+            locks[origin] = started
         end
-    end, nil, timer.getTime() + AIEN.config.reactionRoamStepDelay)
+    end, nil, hitTime + AIEN.config.reactionRoamStepDelay)
 end
 
 -- I believe this is self explanatory. Still, the event_hit function holds a lot on reactions and decision making. I'm sorry if it appear confuse, but currently it fits my condition XD.
@@ -15556,7 +15561,8 @@ end
                                     end	
     
                                     -- record the attack, for preventing phases to act for 10 mins
-                                    underAttack[groupId] = timer.getTime()
+                                    local hitTime = timer.getTime()
+                                    underAttack[groupId] = hitTime
                                     db_group.neighbourReactionAt = nil
 
                                     local function rankReactions(db_group, groupName, o_cls, armoured, s_detected, s_close, s_fireMis, isNeighbour)
@@ -16000,7 +16006,7 @@ end
                                     -- Counter-battery and delegation already mark their own responders as busy.
                                     if groupCoalition == coalition.side.RED and directorResponseTasked ~= true then
                                         maybeReactionRoamZone(reactionRoamZone, groupName, groupCoalition, o_pos,
-                                            shooterKnown and shooter, a_pos, s_cat, rankReactions)
+                                            shooterKnown and shooter, a_pos, s_cat, rankReactions, hitTime)
                                     end
 
                                 end
