@@ -1158,6 +1158,9 @@ internal sealed partial class MainForm
             TextRenderer.MeasureText(addedCaption, badgeFont, Size.Empty, badgeMeasure);
         var removedSize = flightTemplateCanToggle is null ? Size.Empty :
             TextRenderer.MeasureText(removedCaption, badgeFont, Size.Empty, badgeMeasure);
+        var importedNewCaption = flightTemplateCanToggle is null ? "" : ManagerLocalization.Translate("NEW");
+        var importedNewSize = flightTemplateCanToggle is null ? Size.Empty :
+            TextRenderer.MeasureText(importedNewCaption, badgeFont, Size.Empty, badgeMeasure);
         var list = new SmoothDataGridView
         {
             HoverOutlineRadius = Zoomed(4),
@@ -1198,8 +1201,8 @@ internal sealed partial class MainForm
             if (flightTemplateCanToggle is not null)
             {
                 var pending = e.ColumnIndex == 1 ? pendingStatus?.Invoke(list, e.RowIndex) : null;
-                var size = pending == "ADDED" ? addedSize : removedSize;
-                var caption = pending switch { "ADDED" => addedCaption, "REMOVED" => removedCaption, _ => pending };
+                var size = pending switch { "NEW" => importedNewSize, "ADDED" => addedSize, _ => removedSize };
+                var caption = pending switch { "NEW" => importedNewCaption, "ADDED" => addedCaption, "REMOVED" => removedCaption, _ => pending };
                 var badgeSize = new Size(size.Width + 2 * badgePadding, size.Height + badgeHeightPadding);
                 PaintAiFlightCell(list, e, rowFont, isChecked, flightTemplateCanToggle(e.RowIndex),
                     list.IsCellHovered(e.ColumnIndex, e.RowIndex), flightTemplateIsSelected?.Invoke(e.RowIndex) == true,
@@ -1276,11 +1279,14 @@ internal sealed partial class MainForm
     private static void PaintEquipmentChangeBadge(Graphics graphics, string status, Font font, Rectangle bounds, int radius, string? caption = null)
     {
         var dark = IsDarkPalette();
-        var (background, foreground) = status == "ADDED"
-            ? dark ? (Color.FromArgb(35, 61, 53), Color.FromArgb(160, 230, 191))
-                   : (Color.FromArgb(212, 240, 225), Color.FromArgb(11, 87, 56))
-            : dark ? (Color.FromArgb(69, 53, 34), Color.FromArgb(255, 207, 135))
-                   : (Color.FromArgb(250, 233, 201), Color.FromArgb(120, 67, 0));
+        var (background, foreground) = status switch
+        {
+            "NEW" => (GetNewBadgeBackColor(), GetNewBadgeTextColor()),
+            "ADDED" => dark ? (Color.FromArgb(35, 61, 53), Color.FromArgb(160, 230, 191))
+                            : (Color.FromArgb(212, 240, 225), Color.FromArgb(11, 87, 56)),
+            _ => dark ? (Color.FromArgb(69, 53, 34), Color.FromArgb(255, 207, 135))
+                      : (Color.FromArgb(250, 233, 201), Color.FromArgb(120, 67, 0))
+        };
         using var fill = new SolidBrush(background);
         using var shape = ConfigSearchSurface.RoundedRectangle(bounds, radius);
         graphics.FillPath(fill, shape);

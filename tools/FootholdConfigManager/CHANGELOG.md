@@ -2,6 +2,13 @@
 
 Source changes are listed below. Existing versioned executables are separate artifacts.
 
+**2026-12-13 — 2.7.3**
+
+**Fixed**
+
+- Fixed Config updates using the incoming defaults for newly added AI Flights templates. New templates are enabled when compatible with the selected instance's era, and existing template choices are preserved.
+- Fixed new AI Flights templates being hard to find after an update. Green dots identify the affected role and coalition, and each new template has a green NEW badge.
+
 **2026-11-05 — Changes since the version included with Foothold v5.4.4**
 
 **Added**

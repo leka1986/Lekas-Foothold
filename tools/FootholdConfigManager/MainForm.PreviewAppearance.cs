@@ -121,7 +121,7 @@ internal sealed partial class MainForm
             {
                 if (_selectionEmphasis == value) return;
                 _selectionEmphasis = value;
-                if (EquipmentTopTab) UpdateOptionsTabDescription();
+                if (EquipmentTopTab || AiFlightPalette && EquipmentNavigation) UpdateOptionsTabDescription();
                 Invalidate();
             }
         }
@@ -137,10 +137,28 @@ internal sealed partial class MainForm
                 Invalidate();
             }
         }
-        private void UpdateOptionsTabDescription() =>
-            AccessibleDescription = OptionsChangedIndicator
+        private bool _importedNewIndicator;
+        internal bool ImportedNewIndicator
+        {
+            get => _importedNewIndicator;
+            set
+            {
+                if (_importedNewIndicator == value) return;
+                _importedNewIndicator = value;
+                UpdateOptionsTabDescription();
+                Invalidate();
+            }
+        }
+
+        private void UpdateOptionsTabDescription()
+        {
+            var description = OptionsChangedIndicator
                 ? SelectionEmphasis ? ManagerLocalization.Translate("Selected. Options changed.") : ManagerLocalization.Translate("Options changed.")
                 : SelectionEmphasis ? ManagerLocalization.Translate("Selected") : null;
+            AccessibleDescription = ImportedNewIndicator
+                ? string.Join(" ", new[] { description, ManagerLocalization.Translate("NEW") }.Where(text => !string.IsNullOrEmpty(text)))
+                : description;
+        }
         private bool _actionEmphasis;
         internal bool ActionEmphasis { get => _actionEmphasis; set { if (_actionEmphasis != value) { _actionEmphasis = value; Invalidate(); } } }
         private bool _hasUpdateNotice;
@@ -284,12 +302,13 @@ internal sealed partial class MainForm
             if (!UseMnemonic) textFlags |= TextFormatFlags.NoPrefix;
             var textSize = TextRenderer.MeasureText(Text, Font, Size.Empty, textFlags);
             var gap = iconName.Length == 0 ? 0 : iconSize + (scanToolbar || pageNavigation ? Padding.Top : 7);
-            var left = Math.Max(7, (Width - textSize.Width - gap) / 2);
+            var right = Width - (ImportedNewIndicator ? PaintNavigationIndicators(e.Graphics, textColor) : 0);
+            var left = Math.Max(7, (right - textSize.Width - gap) / 2);
             if (iconName is "Reload" or "Undo") DrawToolbarIcon(e.Graphics, iconName == "Undo" ? ToolbarIconKind.Undo : ToolbarIconKind.Reload,
                 new Rectangle(left, (Height - iconSize) / 2, iconSize, iconSize), textColor);
             else if (gap > 0) DrawCategoryIcon(e.Graphics, iconName,
                 new Rectangle(left, (Height - iconSize) / 2, iconSize, iconSize), textColor);
-            TextRenderer.DrawText(e.Graphics, Text, Font, new Rectangle(left + gap, 0, Math.Max(0, Width - left - gap - 7), Height),
+            TextRenderer.DrawText(e.Graphics, Text, Font, new Rectangle(left + gap, 0, Math.Max(0, right - left - gap - 7), Height),
                 textColor, textFlags | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
             if (drawFocusCue) ControlPaint.DrawFocusRectangle(e.Graphics, Rectangle.Inflate(ClientRectangle, -5, -5), textColor, fillColor);
         }
@@ -322,16 +341,33 @@ internal sealed partial class MainForm
                 graphics.FillRectangle(line, 0, Height - height, Width, height);
             }
             var labelBounds = ClientRectangle;
-            if (OptionsChangedIndicator) labelBounds.Width -= Math.Max(5, Height / 6);
+            labelBounds.Width = Math.Max(0, labelBounds.Width - PaintNavigationIndicators(graphics, text));
             TextRenderer.DrawText(graphics, Text, Font, labelBounds, text,
-                TextFormatFlags.SingleLine | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                TextFormatFlags.SingleLine | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
+                TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis);
+            if (focus) ControlPaint.DrawFocusRectangle(graphics, Rectangle.Inflate(ClientRectangle, -3, -4));
+        }
+
+        private int PaintNavigationIndicators(Graphics graphics, Color text)
+        {
+            if (!OptionsChangedIndicator && !ImportedNewIndicator) return 0;
+            var size = Math.Max(5, Height / 6);
+            var inset = Math.Max(4, Height / 9);
+            var x = Width - size - inset;
+            var y = (Height - size) / 2;
+            var highContrast = SystemInformation.HighContrast;
             if (OptionsChangedIndicator)
             {
-                var size = Math.Max(5, Height / 6);
-                using var indicator = new SolidBrush(highContrast ? text : EquipmentBlue);
-                graphics.FillEllipse(indicator, Width - size - Math.Max(4, Height / 9), (Height - size) / 2, size, size);
+                using var changed = new SolidBrush(highContrast ? text : EquipmentBlue);
+                graphics.FillEllipse(changed, x, y, size, size);
+                x -= size + inset;
             }
-            if (focus) ControlPaint.DrawFocusRectangle(graphics, Rectangle.Inflate(ClientRectangle, -3, -4));
+            if (ImportedNewIndicator)
+            {
+                using var added = new SolidBrush(highContrast ? text : GetNewBadgeBorderColor());
+                graphics.FillEllipse(added, x, y, size, size);
+            }
+            return (OptionsChangedIndicator ? size : 0) + (ImportedNewIndicator ? size + inset : 0);
         }
     }
 

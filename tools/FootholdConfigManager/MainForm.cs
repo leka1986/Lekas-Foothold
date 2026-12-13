@@ -23173,6 +23173,7 @@ internal sealed partial class MainForm : Form
         }
 
         PreserveStringListItems(currentDocument, newDocument, preview);
+        ApplyNewAiFlightTemplateEraDefaults(newDocument, preview.NewEntries);
         newDocument.PrepareTupleChoiceMigration();
         return preview;
     }
@@ -23626,6 +23627,7 @@ internal sealed partial class MainForm : Form
                     : keptValue.NewDefault;
             }
         }
+        ApplyNewAiFlightTemplateEraDefaults(targetDocument, preview.NewEntries);
         targetDocument.PrepareTupleChoiceMigration();
     }
 

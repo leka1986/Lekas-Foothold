@@ -77,11 +77,24 @@ internal sealed partial class MainForm
 
     private void AcknowledgeDisplayedImportedNewItems()
     {
-        foreach (var visible in _newCategoryVisibility.Values) visible.EntryKeys.ExceptWith(_activeImportedNewEntryKeys);
+        if (_activeImportedNewCategoryName == AiFlightsCategory && CachedAiFlightRoles() is { } flights)
+        {
+            var flightKeys = flights.UpdateImportedNewMarkers(_activeImportedNewEntryKeys);
+            AcknowledgeImportedNewKeys(_activeImportedNewEntryKeys.Where(key => !flightKeys.Contains(key)).ToArray());
+            flights.PresentImportedNewRows();
+            return;
+        }
+
+        AcknowledgeImportedNewKeys(_activeImportedNewEntryKeys);
+    }
+
+    private void AcknowledgeImportedNewKeys(IEnumerable<string> keys)
+    {
+        foreach (var visible in _newCategoryVisibility.Values) visible.EntryKeys.ExceptWith(keys);
         foreach (var category in _unseenImportedNewEntryKeysByCategory.Keys.ToArray())
         {
             var pending = _unseenImportedNewEntryKeysByCategory[category];
-            pending.ExceptWith(_activeImportedNewEntryKeys);
+            pending.ExceptWith(keys);
             if (pending.Count == 0) _unseenImportedNewEntryKeysByCategory.Remove(category);
         }
     }

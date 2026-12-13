@@ -21,6 +21,26 @@ internal sealed partial class MainForm
     ];
 
     private static bool IsAiFlightTemplate(string key) => AiFlightRoles.Any(role => role.Red == key || role.Blue == key);
+
+    private static void ApplyNewAiFlightTemplateEraDefaults(ConfigDocument document, IReadOnlyList<ConfigEntry> newEntries)
+    {
+        var newTemplateKeys = newEntries.Where(entry => IsAiFlightTemplate(entry.ParentKey))
+            .Select(entry => entry.DisplayKey).ToHashSet(StringComparer.Ordinal);
+        if (newTemplateKeys.Count == 0) return;
+
+        var eraEntry = document.Entries.LastOrDefault(entry => entry.ParentKey.Length == 0 && IsEraSourceEntry(entry));
+        if (eraEntry is null) return;
+        var era = NormalizeAircraftEra(eraEntry.ValueText);
+        if (era is not ("Modern" or "Coldwar" or "Vietnam")) return;
+
+        foreach (var entry in document.Entries)
+        {
+            if (entry.Kind == ConfigValueKind.Boolean && newTemplateKeys.Contains(entry.DisplayKey) &&
+                TryReadRowEras(entry, out var eras))
+                entry.ValueText = eras.Contains(era) ? "true" : "false";
+        }
+    }
+
     private readonly Dictionary<string, string> _aiFlightSearchTexts = new(StringComparer.Ordinal);
     private string? _aiFlightRole;
     private bool _aiFlightBlue;
@@ -351,6 +371,47 @@ internal sealed partial class MainForm
                 if (hadRail || next.Heading.Controls["OptionsChangedMarker"]?.Visible == true)
                     Parent?.Invalidate();
             }
+
+            PresentImportedNewRows();
+        }
+
+        internal HashSet<string> UpdateImportedNewMarkers(IReadOnlySet<string> activeKeys)
+        {
+            var handledKeys = new HashSet<string>(StringComparer.Ordinal);
+            var newTables = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var editor in Editors.Values)
+            {
+                if (activeKeys.Contains(editor.Key))
+                {
+                    handledKeys.Add(editor.Key);
+                    newTables.Add(editor.Key);
+                }
+                foreach (var entry in editor.Entries)
+                {
+                    if (!activeKeys.Contains(entry.DisplayKey)) continue;
+                    handledKeys.Add(entry.DisplayKey);
+                    newTables.Add(editor.Key);
+                }
+            }
+
+            foreach (var (role, red, blue) in AiFlightRoles)
+            {
+                var redNew = newTables.Contains(red);
+                var blueNew = blue is not null && newTables.Contains(blue);
+                _tabs[role].ImportedNewIndicator = redNew || blueNew;
+                _byRole.GetValueOrDefault((role, false))?.UpdateImportedNewCoalitions(redNew, blueNew);
+                _byRole.GetValueOrDefault((role, true))?.UpdateImportedNewCoalitions(redNew, blueNew);
+            }
+            return handledKeys;
+        }
+
+        internal void PresentImportedNewRows()
+        {
+            if (_current is not { } editor || !Visible || _owner._loadingForm ||
+                _owner._startupPreparationPending || _owner._deferCategoryPresentation ||
+                !_owner._newCategoryVisibility.TryGetValue(AiFlightsCategory, out var visible)) return;
+
+            editor.PresentImportedNewRows(visible.EntryKeys);
         }
 
         internal void UpdateRoleNotices(List<OptionNotice>? notices)
@@ -479,6 +540,7 @@ internal sealed partial class MainForm
                 Margin = new Padding(0, 0, owner.Zoomed(6), 0) };
             CenterEditorHeaderControl(heading);
             header.Controls.Add(heading);
+            if (owner._activeImportedNewEntryKeys.Contains(Key)) header.Controls.Add(owner.MakeNewBadgeLabel());
             var helpText = Entries.FirstOrDefault(entry => !string.IsNullOrWhiteSpace(entry.ParentDescription))?.ParentDescription;
             if (!string.IsNullOrWhiteSpace(helpText))
             {
@@ -574,6 +636,32 @@ internal sealed partial class MainForm
             _blue.Enabled = blue;
         }
 
+        internal void UpdateImportedNewCoalitions(bool red, bool blue)
+        {
+            _red.ImportedNewIndicator = red;
+            _blue.ImportedNewIndicator = blue;
+        }
+
+        internal void PresentImportedNewRows(IReadOnlySet<string> pending)
+        {
+            var displayed = new List<string>();
+            if (pending.Contains(Key)) displayed.Add(Key);
+
+            Template? first = null;
+            foreach (var row in _matched)
+            {
+                if (!pending.Contains(row.Entry.DisplayKey)) continue;
+                first ??= row;
+                displayed.Add(row.Entry.DisplayKey);
+            }
+            if (displayed.Count == 0) return;
+
+            if (first is not null && !_grid.Rows[first.MatchIndex].Displayed)
+                RestoreFirstDisplayedRowIndex(_grid, first.MatchIndex);
+            _owner.AcknowledgeImportedNewKeys(displayed);
+            _owner._categoryList.Invalidate();
+        }
+
         internal void OpenCoalition(bool blue) => RoleView.Open(Role, blue);
 
         private void AddRow(Control control)
@@ -662,7 +750,8 @@ internal sealed partial class MainForm
                     if ((uint)index >= (uint)rows.Count) return null;
                     var template = rows[index];
                     var wasEnabled = template.Entry.OriginalValueText.Equals("true", StringComparison.OrdinalIgnoreCase);
-                    return template.Enabled == wasEnabled ? null : template.Enabled ? "ADDED" : "REMOVED";
+                    if (template.Enabled != wasEnabled) return template.Enabled ? "ADDED" : "REMOVED";
+                    return _owner.IsImportedNewEntryHighlighted(template.Entry) ? "NEW" : null;
                 },
                 flightTemplateCanToggle: index => (uint)index < (uint)rows.Count && !_tableLocked && !rows[index].Locked,
                 flightTemplateIsSelected: index => _selected?.MatchIndex == index);
@@ -824,6 +913,7 @@ internal sealed partial class MainForm
             if (string.Equals(query, _query, StringComparison.OrdinalIgnoreCase)) return;
             _query = query;
             ApplyFilter();
+            RoleView.PresentImportedNewRows();
         }
 
         private void ApplyFilter()
