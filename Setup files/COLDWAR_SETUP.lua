@@ -4466,7 +4466,7 @@ if GlobalSettings.pvpEnabled ~= true then
 	bc:addShopItem(2, 'dynamicrunway', -1, 3.1, ShopRankRequirements.dynamicrunway, ShopCats.AIAttack)
 end
 bc:addShopItem(2, 'dynamicsead', -1, 4, ShopRankRequirements.dynamicsead, ShopCats.AIAttack) -- SEAD Flight
-if Era ~= 'Vietnam' then
+if Era ~= 'Vietnam' or (AvailableShopItems and AvailableShopItems.dynamicdecoy) then
 bc:addShopItem(2, 'dynamicdecoy', -1, 5, ShopRankRequirements.dynamicdecoy, ShopCats.AIAttack) -- TALD DECOY Flight
 end
 bc:addShopItem(2, 'groundattack', -1, 7, ShopRankRequirements.groundattack, ShopCats.AIAttack) -- Ground attack convoy
@@ -4477,8 +4477,10 @@ bc:addShopItem(2, 'dynamicstatic', -1, 6, ShopRankRequirements.dynamicstatic, Sh
 bc:addShopItem(2, 'zinf', -1, 1, ShopRankRequirements.zinf, ShopCats.ZoneUpgrades) -- add infantry to a zone
 bc:addShopItem(2, 'zarm', -1, 2, ShopRankRequirements.zarm, ShopCats.ZoneUpgrades) -- add armour group to a zone
 bc:addShopItem(2, 'zhawk', -1, 3, ShopRankRequirements.zhawk, ShopCats.ZoneUpgrades) -- HAWK system
-if Era == 'Modern' then
+if Era == 'Modern' or (AvailableShopItems and AvailableShopItems.zsam) then
 	bc:addShopItem(2, 'zsam', -1, 4, ShopRankRequirements.zsam, ShopCats.ZoneUpgrades) -- NASAMS system
+end
+if Era == 'Modern' or (AvailableShopItems and AvailableShopItems.zcram) then
 	bc:addShopItem(2, 'zcram', -1, 10, ShopRankRequirements.zcram, ShopCats.ZoneUpgrades) -- C-RAM
 end
 bc:addShopItem(2, 'zavenger', -1, 6, ShopRankRequirements.zavenger, ShopCats.ZoneUpgrades) -- Avenger
@@ -4486,13 +4488,13 @@ bc:addShopItem(2, 'zroland', -1, 7, ShopRankRequirements.zroland, ShopCats.ZoneU
 bc:addShopItem(2, 'zgepard', -1, 8, ShopRankRequirements.zgepard, ShopCats.ZoneUpgrades) -- Gepard
 bc:addShopItem(2, 'zvulcan', -1, 9, ShopRankRequirements.zvulcan, ShopCats.ZoneUpgrades) -- Vulcan
 bc:addShopItem(2, 'gslot', 1, 14, ShopRankRequirements.gslot, ShopCats.ZoneUpgrades) -- add another slot for upgrade
-if Era == 'Modern' then
+if Era == 'Modern' or (AvailableShopItems and AvailableShopItems.zhimars) then
     bc:addShopItem(2, 'zhimars', -1, 11, ShopRankRequirements.zhimars, ShopCats.ZoneUpgrades) -- add HIMARS to a zone
 end
-if Era ~= 'Vietnam' then
+if Era ~= 'Vietnam' or (AvailableShopItems and AvailableShopItems.zpat) then
     bc:addShopItem(2, 'zpat', -1, 5, ShopRankRequirements.zpat, ShopCats.ZoneUpgrades) -- Patriot system.
 end
-if Era == 'Modern' then
+if Era ~= 'Vietnam' or (AvailableShopItems and AvailableShopItems.zgci) then
     bc:addShopItem(2, 'zgci', -1, 12, ShopRankRequirements.zgci, ShopCats.ZoneUpgrades) -- GCI station.
 end
 
@@ -4510,11 +4512,13 @@ bc:addShopItem(2, 'armor', -1, 1, ShopRankRequirements.armor, ShopCats.CombinedA
 bc:addShopItem(2, 'artillery', -1, 2, ShopRankRequirements.artillery, ShopCats.CombinedArms) -- combined arms
 bc:addShopItem(2, 'recon', -1, 3, ShopRankRequirements.recon, ShopCats.CombinedArms) -- combined arms
 bc:addShopItem(2, 'airdef', -1, 4, ShopRankRequirements.airdef, ShopCats.CombinedArms) -- combined arms
-if Era ~= 'Vietnam' then
+if Era ~= 'Vietnam' or (AvailableShopItems and AvailableShopItems.calav) then
 	bc:addShopItem(2, 'calav', -1, 5, ShopRankRequirements.calav, ShopCats.CombinedArms)
 end
-if Era == 'Modern' then
+if Era == 'Modern' or (AvailableShopItems and AvailableShopItems.camgs) then
 	bc:addShopItem(2, 'camgs', -1, 6, ShopRankRequirements.camgs, ShopCats.CombinedArms)
+end
+if Era == 'Modern' or (AvailableShopItems and AvailableShopItems.cadragoon) then
 	bc:addShopItem(2, 'cadragoon', -1, 7, ShopRankRequirements.cadragoon, ShopCats.CombinedArms)
 end
 
@@ -4604,11 +4608,11 @@ lc:init()
 bc:loadFromDisk()
 -- Defense shop era availability also applies to restored shop entries.
 if Era ~= 'Modern' then
-	bc:removeShopItem(2, 'zsam')
-	bc:removeShopItem(2, 'zcram')
+	if not (AvailableShopItems and AvailableShopItems.zsam) then bc:removeShopItem(2, 'zsam') end
+	if not (AvailableShopItems and AvailableShopItems.zcram) then bc:removeShopItem(2, 'zcram') end
 end
 if Era == 'Vietnam' then
-	bc:removeShopItem(2, 'zpat')
+	if not (AvailableShopItems and AvailableShopItems.zpat) then bc:removeShopItem(2, 'zpat') end
 end
 
 if not bc.saveLoaded then
@@ -4739,9 +4743,11 @@ mc:trackMission({
 ------------------------------------------------------ EVENT Intercept enemy airstrike --------------------------------------------------------
 local airstrike_COOLDOWN = 1800
 local enemyStrikeGroups = BuildEnabledTemplateList(
-	ColdWarTechEra and {'evt-attackcw'} or {'evt-attack', 'evt-attackcw'},
+	ColdWarTechEra and {'evt-attackcw'} or {'evt-attack', 'evt-attackcw', 'evt-attack-option 2'},
 	RedEnemyStrikePlaneEnabled
 )
+local modernStrikeGroups = #enemyStrikeGroups > 1 and RedEnemyStrikePlaneEnabled['evt-attackcw'] == true
+	and BuildEnabledTemplateList({'evt-attack', 'evt-attack-option 2'}, RedEnemyStrikePlaneEnabled)
 local attackGrp = enemyStrikeGroups[1] or 'evt-attack'
 local airstrikeAltitudeFt = 20000
 local airstrikePickOptions = {
@@ -4758,13 +4764,24 @@ local airstrikePickOptions = {
 
 Group.getByName('evt-attack'):destroy()
 Group.getByName('evt-attackcw'):destroy()
+Group.getByName('evt-attack-option 2'):destroy()
 local tacticalAirstrikeEvent = evc:addTacticalAirstrikeEvent(redDirector, mc, {
 	pickOptions = airstrikePickOptions,
 	groups = enemyStrikeGroups,
 	cooldown = airstrike_COOLDOWN,
 	currentGroupName = function() return attackGrp end,
 	spawnGroup = function(spawnPoint, heading)
-		attackGrp = enemyStrikeGroups[math.random(1, #enemyStrikeGroups)]
+		local groups = enemyStrikeGroups
+		if modernStrikeGroups and GlobalSettings.pvpEnabled ~= true then
+			local target = redDirector.tacticalAirstrikeEvent.selection.targetZone
+			local facts = target._seadThreatSnapshot
+			if not facts or not facts.complete then
+				bc:HasSeadTargets(target.zone, true, false, target)
+				facts = bc._seadTargetsCache[target.zone]
+			end
+			if facts.threatFamilies.PATRIOT then groups = modernStrikeGroups end
+		end
+		attackGrp = groups[math.random(1, #groups)]
 		local spawned = Respawn.SpawnAtPoint(attackGrp, spawnPoint, heading, 5, airstrikeAltitudeFt, nil, true)
 		return spawned, attackGrp
 	end,

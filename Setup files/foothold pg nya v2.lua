@@ -3052,7 +3052,7 @@ end
 do
 local decoyRows
 if GlobalSettings.pvpEnabled == true then
-	local blueRow = Era ~= 'Vietnam' and _DATABASE.Templates.Groups[decoyTemplate] or false
+	local blueRow = (Era ~= 'Vietnam' or (AvailableShopItems and AvailableShopItems.dynamicdecoy)) and _DATABASE.Templates.Groups[decoyTemplate] or false
 	if blueRow and (blueRow.CoalitionID ~= 2 or blueRow.CategoryID ~= Group.Category.AIRPLANE or #blueRow.Template.units == 0) then blueRow = false end
 	decoyRows = { [2] = blueRow }
 end
@@ -4533,9 +4533,9 @@ function(sender,params,ownerSide)
 			or zoneObj.suspended or zoneObj._idleRestorePending then
 			return LTGet("SYRIA_SHOP_MUST_PICK_FRIENDLY_ZONE")
 		end
-		if (sender.upgradeTemplate == 'Blue SAM SHORAD Pantsir' and Era ~= 'Modern')
+		if (sender.upgradeTemplate == 'Blue SAM SHORAD Pantsir' and Era ~= 'Modern' and not (AvailableShopItems and AvailableShopItems.zpantsir))
 			or sender.upgradeTemplate == 'Red SAM SHORAD Pantsir S1'
-			or (sender.upgradeTemplate == 'Red SAM SHORAD Tor M2' and Era ~= 'Modern') then
+			or (sender.upgradeTemplate == 'Red SAM SHORAD Tor M2' and Era ~= 'Modern' and not (AvailableShopItems and AvailableShopItems.rztorm2)) then
 			return LTGet("SHOP_NOT_AVAILABLE_NOW")
 		end
 		if not hasGroupTemplate(sender.upgradeTemplate)
@@ -4597,7 +4597,7 @@ for _, defense in ipairs({
 	item.groupZoneSelector = samItem.groupZoneSelector
 end
 
-if GlobalSettings.pvpEnabled == true and Era == 'Modern'
+if GlobalSettings.pvpEnabled == true and (Era == 'Modern' or (AvailableShopItems and AvailableShopItems.zpantsir))
 	and hasGroupTemplate('Blue SAM SHORAD Pantsir') then
 	bc:registerShopItem('zpantsir','Pantsir',ShopPrices.zcram,samItem.action,samItem.altAction)
 	local item = bc.shopItems['zpantsir']
@@ -5120,7 +5120,7 @@ bc:addShopItem(2, 'dynamicsead', -1, 4, ShopRankRequirements.dynamicsead, ShopCa
 if GlobalSettings.pvpEnabled == true then
 	bc:addShopItem(1, 'dynamicsead', -1, 4, ShopRankRequirements.dynamicsead, ShopCats.AIAttack)
 end
-if Era ~= 'Vietnam' then
+if Era ~= 'Vietnam' or (AvailableShopItems and AvailableShopItems.dynamicdecoy) then
 bc:addShopItem(2, 'dynamicdecoy', -1, 5, ShopRankRequirements.dynamicdecoy, ShopCats.AIAttack) -- TALD DECOY Flight
 end
 bc:addShopItem(2, 'dynamicstatic', -1, 6, ShopRankRequirements.dynamicstatic, ShopCats.AIAttack) -- Static structure Flight
@@ -5138,13 +5138,15 @@ bc:addShopItem(2, 'cruisemsl', 12, 7, ShopRankRequirements.cruisemsl, ShopCats.A
 bc:addShopItem(2, 'zinf', -1, 1, ShopRankRequirements.zinf, ShopCats.ZoneUpgrades) -- add infantry to a zone
 bc:addShopItem(2, 'zarm', -1, 2, ShopRankRequirements.zarm, ShopCats.ZoneUpgrades) -- add armour group to a zone
 bc:addShopItem(2, 'zhawk', -1, 3, ShopRankRequirements.zhawk, ShopCats.ZoneUpgrades) -- HAWK system
-if Era == 'Modern' then
+if Era == 'Modern' or (AvailableShopItems and AvailableShopItems.zsam) then
 	bc:addShopItem(2, 'zsam', -1, 4, ShopRankRequirements.zsam, ShopCats.ZoneUpgrades) -- NASAMS system
-	bc:addShopItem(2, 'zcram', -1, 10, ShopRankRequirements.zcram, ShopCats.ZoneUpgrades)
-	if GlobalSettings.pvpEnabled == true and bc.shopItems['zpantsir'] then
-		bc:addShopItem(2,'zpantsir',-1,10.5,ShopRankRequirements.zcram,ShopCats.ZoneUpgrades)
-	end -- C-RAM
 end
+if Era == 'Modern' or (AvailableShopItems and AvailableShopItems.zcram) then
+	bc:addShopItem(2, 'zcram', -1, 10, ShopRankRequirements.zcram, ShopCats.ZoneUpgrades)
+end
+if GlobalSettings.pvpEnabled == true and bc.shopItems['zpantsir'] then
+	bc:addShopItem(2,'zpantsir',-1,10.5,ShopRankRequirements.zcram,ShopCats.ZoneUpgrades)
+end -- C-RAM
 bc:addShopItem(2, 'zavenger', -1, 6, ShopRankRequirements.zavenger, ShopCats.ZoneUpgrades) -- Avenger
 bc:addShopItem(2, 'zroland', -1, 7, ShopRankRequirements.zroland, ShopCats.ZoneUpgrades) -- Roland
 bc:addShopItem(2, 'zgepard', -1, 8, ShopRankRequirements.zgepard, ShopCats.ZoneUpgrades) -- Gepard
@@ -5153,10 +5155,10 @@ bc:addShopItem(2, 'gslot', 1, 14, ShopRankRequirements.gslot, ShopCats.ZoneUpgra
 if GlobalSettings.pvpEnabled == true then
 	bc:addShopItem(1, 'gslot', 1, 14, ShopRankRequirements.gslot, ShopCats.ZoneUpgrades)
 end
-if Era == 'Modern' then
+if Era == 'Modern' or (AvailableShopItems and AvailableShopItems.zhimars) then
     bc:addShopItem(2, 'zhimars', -1, 11, ShopRankRequirements.zhimars, ShopCats.ZoneUpgrades) -- add HIMARS to a zone
 end
-if Era ~= 'Vietnam' then
+if Era ~= 'Vietnam' or (AvailableShopItems and AvailableShopItems.zpat) then
     bc:addShopItem(2, 'zpat', -1, 5, ShopRankRequirements.zpat, ShopCats.ZoneUpgrades) -- Patriot system.
 end
 
@@ -5184,7 +5186,7 @@ if GlobalSettings.pvpEnabled == true then
 				end
 			end
 			GROUP:NewTemplate(template,radar.side,source.CategoryID,source.CountryID)
-			if radar.side == 1 and Era == 'Modern' then
+			if radar.side == 1 and (Era == 'Modern' or (AvailableShopItems and AvailableShopItems.rzgci)) then
 				local gciTemplate = UTILS.DeepCopy(source.Template)
 				gciTemplate.name = 'RedGCI'
 				gciTemplate.hidden, gciTemplate.hiddenOnMFD, gciTemplate.hiddenOnPlanner = false, false, false
@@ -5242,7 +5244,8 @@ if GlobalSettings.pvpEnabled == true then
 		local template = defense.template
 		if Era == 'Coldwar' then template = cwSwap[template] or template
 		elseif Era == 'Vietnam' then template = vnSwap[template] or template end
-		if (not defense.postVietnam or Era ~= 'Vietnam') and (not defense.modernOnly or Era == 'Modern')
+		if ((not defense.postVietnam or Era ~= 'Vietnam') and (not defense.modernOnly or Era == 'Modern')
+			or (AvailableShopItems and AvailableShopItems[defense.id]))
 			and hasGroupTemplate(template) and isRedTemplateEnabled(template) then
 			bc:registerShopItem(defense.id,defense.label,ShopPrices[defense.tier],samItem.action,samItem.altAction)
 			local item = bc.shopItems[defense.id]
@@ -5257,7 +5260,7 @@ end
 -- End national Red zone upgrades.
 
 -- JTAC & Intel
-if Era ~= 'Vietnam' then
+if Era ~= 'Vietnam' or (AvailableShopItems and AvailableShopItems.zgci) then
 bc:addShopItem(2, 'zgci', -1, 12, ShopRankRequirements.zgci, ShopCats.ZoneUpgrades) -- GCI station.
 end
 bc:addShopItem(2, 'jtac', -1, 1, ShopRankRequirements.jtac, ShopCats.JTACIntel) -- Airborne JTAC mission
@@ -5285,11 +5288,13 @@ bc:addShopItem(2, 'armor', -1, 1, ShopRankRequirements.armor, ShopCats.CombinedA
 bc:addShopItem(2, 'artillery', -1, 2, ShopRankRequirements.artillery, ShopCats.CombinedArms) -- combined arms
 bc:addShopItem(2, 'recon', -1, 3, ShopRankRequirements.recon, ShopCats.CombinedArms) -- combined arms
 bc:addShopItem(2, 'airdef', -1, 4, ShopRankRequirements.airdef, ShopCats.CombinedArms) -- combined arms
-if Era ~= 'Vietnam' then
+if Era ~= 'Vietnam' or (AvailableShopItems and AvailableShopItems.calav) then
 	bc:addShopItem(2, 'calav', -1, 5, ShopRankRequirements.calav, ShopCats.CombinedArms)
 end
-if Era == 'Modern' then
+if Era == 'Modern' or (AvailableShopItems and AvailableShopItems.camgs) then
 	bc:addShopItem(2, 'camgs', -1, 6, ShopRankRequirements.camgs, ShopCats.CombinedArms)
+end
+if Era == 'Modern' or (AvailableShopItems and AvailableShopItems.cadragoon) then
 	bc:addShopItem(2, 'cadragoon', -1, 7, ShopRankRequirements.cadragoon, ShopCats.CombinedArms)
 end
 
@@ -5411,11 +5416,11 @@ lc:init()
 bc:loadFromDisk()
 -- Defense shop era availability also applies to restored shop entries.
 if Era ~= 'Modern' then
-	bc:removeShopItem(2, 'zsam')
-	bc:removeShopItem(2, 'zcram')
+	if not (AvailableShopItems and AvailableShopItems.zsam) then bc:removeShopItem(2, 'zsam') end
+	if not (AvailableShopItems and AvailableShopItems.zcram) then bc:removeShopItem(2, 'zcram') end
 end
 if Era == 'Vietnam' then
-	bc:removeShopItem(2, 'zpat')
+	if not (AvailableShopItems and AvailableShopItems.zpat) then bc:removeShopItem(2, 'zpat') end
 end
 
 if zonePersistance and zonePersistance.zones and next(zonePersistance.zones) == nil then
@@ -5729,6 +5734,7 @@ if GlobalSettings.pvpEnabled == true then
 	destroyGroupIfActive('lar-attack-foxtrot-event-cw')
 	destroyGroupIfActive('evt-attack')
 	destroyGroupIfActive('evt-attackcw')
+	destroyGroupIfActive('evt-attack-option 2')
 	destroyGroupIfActive('evt-cargointercept1')
 	destroyGroupIfActive('evt-cargointercept2')
 	destroyGroupIfActive('evt-cargointercept3')
@@ -6028,9 +6034,11 @@ mc:trackMission({
 ---------------------------------------- Airstrike ---------------------------------------
 local airstrike_COOLDOWN = 3600
 local enemyStrikeGroups = BuildEnabledTemplateList(
-	ColdWarTechEra and {'evt-attackcw'} or {'evt-attack', 'evt-attackcw'},
+	ColdWarTechEra and {'evt-attackcw'} or {'evt-attack', 'evt-attackcw', 'evt-attack-option 2'},
 	RedEnemyStrikePlaneEnabled
 )
+local modernStrikeGroups = #enemyStrikeGroups > 1 and RedEnemyStrikePlaneEnabled['evt-attackcw'] == true
+	and BuildEnabledTemplateList({'evt-attack', 'evt-attack-option 2'}, RedEnemyStrikePlaneEnabled)
 local attackGrp = enemyStrikeGroups[1] or 'evt-attack'
 local airstrikeAltitudeFt = 20000
 local airstrikePickOptions = {
@@ -6047,13 +6055,24 @@ local airstrikePickOptions = {
 
 Group.getByName('evt-attack'):destroy()
 Group.getByName('evt-attackcw'):destroy()
+Group.getByName('evt-attack-option 2'):destroy()
 local tacticalAirstrikeEvent = evc:addTacticalAirstrikeEvent(redDirector, mc, {
 	pickOptions = airstrikePickOptions,
 	groups = enemyStrikeGroups,
 	cooldown = airstrike_COOLDOWN,
 	currentGroupName = function() return attackGrp end,
 	spawnGroup = function(spawnPoint, heading)
-		attackGrp = enemyStrikeGroups[math.random(1, #enemyStrikeGroups)]
+		local groups = enemyStrikeGroups
+		if modernStrikeGroups and GlobalSettings.pvpEnabled ~= true then
+			local target = redDirector.tacticalAirstrikeEvent.selection.targetZone
+			local facts = target._seadThreatSnapshot
+			if not facts or not facts.complete then
+				bc:HasSeadTargets(target.zone, true, false, target)
+				facts = bc._seadTargetsCache[target.zone]
+			end
+			if facts.threatFamilies.PATRIOT then groups = modernStrikeGroups end
+		end
+		attackGrp = groups[math.random(1, #groups)]
 		local spawned = Respawn.SpawnAtPoint(attackGrp, spawnPoint, heading, 5, airstrikeAltitudeFt, nil, true)
 		return spawned, attackGrp
 	end,

@@ -773,6 +773,7 @@ RedRunwayStrikePlaneEnabled = {
 RedEnemyStrikePlaneEnabled = {
     ["evt-attack"] = true, -- eras=Modern; 3x Su-34 Enemy Strike (each: 4x Kh-29T, 2x Kh-31P, 2x R-27ER, 2x R-73, 2x L-175V ECM) [Modern]
     ["evt-attackcw"] = true, -- eras=Modern|Coldwar; 3x Su-24M Enemy Strike (each: 2x Kh-25MPU, 2x KAB-500Kr, 2x R-60M, L-081 ELINT) [Modern/CW]
+    ["evt-attack-option 2"] = true, -- eras=Modern; 3x JF-17 Enemy Strike (each: 2x GB-6-SFW, 2x LD-10, 2x PL-5EII, 1x 800L fuel tank, AVIC WMD7) [Modern]
 }
 
 -- @gui label="RED CAS Helo Templates" editor="checkboxTable" rowLabel="comment" confirmSetRowsByEra="Select aircraft templates based on Era?" installPolicy="replaceTable"
@@ -840,6 +841,8 @@ BlueSupplyHeloEnabled = {
 	["BLUE_CH47_SUPPLY_M240Hx2"] = true, -- eras=Modern|Coldwar|Vietnam; CH-47 Supply [All]
 	-- @gui requiredValues="CH-47Fbl1"
 	["BLUE_CH47_SUPPLY_M60Dx3"] = true, -- eras=Modern|Coldwar|Vietnam; CH-47 Supply [All]
+	-- @gui requiredValues="UH-1H"
+	["BLUE_UH1H_SUPPLY_UNARMED"] = false, -- eras=Coldwar|Vietnam; UH-1H Supply [CW/VN]
 }
 
 -- Chance in percent that AI air missions on either coalition may also engage enemy helicopters in PvP.
@@ -1637,10 +1640,10 @@ NightRewardPercent = 10
 -- @gui label="Advance Capture Threshold %" validValues="20%=20 | 25%=25 | 30%=30 | 35%=35 | 40%=40 | 45%=45 | 50%=50 | 55%=55 | 60%=60"
 AdvanceCaptureRemainingThreshold = 50
 
--- Available NEW shop purchases. False removes an item; true keeps its existing eligibility.
--- Mode, era, national template and operator restrictions still apply. Changes take effect on restart.
+-- When changing Era, accept the prompt to apply shop defaults. You can then change individual checkboxes.
+-- Save and restart the mission to apply these settings. Map, mode, template, operator and rank requirements still apply.
 -- Existing owned services and accepted purchases remain; hidden finite stock is not retained.
--- @gui label="Shop Items" installPolicy="replaceTable" editor="linkedTable" fields="self:Available:boolean|ShopPrices:Price:number|ShopRankRequirements:Rank:number" rowLabel="comment"
+-- @gui label="Shop Items" installPolicy="replaceTable" editor="linkedTable" fields="self:Available:boolean|ShopPrices:Price:number|ShopRankRequirements:Rank:number" rowLabel="comment" confirmSetRowsByEra="Select shop items based on Era?"
 AvailableShopItems = {
     ["supplies2"] = true, -- Resupply friendly Zone
     -- @gui visibleWhen="AllowScriptedSupplies:true"
@@ -1658,26 +1661,26 @@ AvailableShopItems = {
     -- @gui visibleWhen="PvP:false"
     ["airdef"] = true, -- Deploy air defence
     -- @gui disabledWhen="PvP:true" disabledValue="false"
-    -- @gui visibleWhen="PvP:false;Era:Modern|Coldwar|Gulfwar"
-    ["calav"] = true, -- Deploy LAV-25 group
+    -- @gui visibleWhen="PvP:false"
+    ["calav"] = true, -- eras=Modern|Coldwar; Deploy LAV-25 group
     -- @gui disabledWhen="PvP:true" disabledValue="false"
-    -- @gui visibleWhen="PvP:false;Era:Modern"
-    ["camgs"] = true, -- Deploy M1128 MGS group
+    -- @gui visibleWhen="PvP:false"
+    ["camgs"] = true, -- eras=Modern; Deploy M1128 MGS group
     -- @gui disabledWhen="PvP:true" disabledValue="false"
-    -- @gui visibleWhen="PvP:false;Era:Modern"
-    ["cadragoon"] = true, -- Deploy M1296 Dragoon group
+    -- @gui visibleWhen="PvP:false"
+    ["cadragoon"] = true, -- eras=Modern; Deploy M1296 Dragoon group
     -- @gui disabledWhen="PvP:true" disabledValue="false"
-    -- @gui visibleWhen="PvP:false;Era:Modern|Coldwar|Gulfwar"
-    ["jtac"] = true, -- MQ-9 Reaper JTAC mission
+    -- @gui visibleWhen="PvP:false"
+    ["jtac"] = true, -- eras=Modern|Coldwar; MQ-9 Reaper JTAC mission
     ["smoke"] = true, -- Smoke markers
     ["flare"] = true, -- Flare markers
     ["illum"] = true, -- Illumination bomb
     -- @gui disabledWhen="PvP:true" disabledValue="false"
-    -- @gui visibleWhen="PvP:false;Era:Modern|Coldwar|Gulfwar"
-    ["9lineam"] = true, -- Jtac 9line AM
+    -- @gui visibleWhen="PvP:false"
+    ["9lineam"] = true, -- eras=Modern|Coldwar; Jtac 9line AM
     -- @gui disabledWhen="PvP:true" disabledValue="false"
-    -- @gui visibleWhen="PvP:false;Era:Modern|Coldwar|Gulfwar"
-    ["9linefm"] = true, -- Jtac 9line FM
+    -- @gui visibleWhen="PvP:false"
+    ["9linefm"] = true, -- eras=Modern|Coldwar; Jtac 9line FM
     ["capture"] = true, -- Capture neutral zone
     -- @gui disabledWhen="PvP:true" disabledValue="false"
     -- @gui visibleWhen="PvP:false"
@@ -1690,9 +1693,8 @@ AvailableShopItems = {
     ["replaceawacs"] = true, -- Replace one lost AWACS
     -- @gui requiredValues="F-16C_50" requiredWhen="AIAttackTakeoffFromGround:true"
     ["dynamiccas"] = true, -- AI Attack CAS Flight
-    -- @gui visibleWhen="Era:Modern|Coldwar|Gulfwar"
     -- @gui requiredValues="FA-18C_hornet" requiredWhen="AIAttackTakeoffFromGround:true"
-    ["dynamicdecoy"] = true, -- AI Attack TALD DECOY Flight
+    ["dynamicdecoy"] = true, -- eras=Modern|Coldwar; AI Attack TALD DECOY Flight
     -- @gui requiredValues="FA-18C_hornet" requiredWhen="AIAttackTakeoffFromGround:true"
     ["dynamicsead"] = true, -- AI Attack SEAD Flight
     ["dynamicbomb"] = true, -- AI AttackBomber Flight
@@ -1700,27 +1702,24 @@ AvailableShopItems = {
     -- @gui visibleWhen="PvP:false"
     ["dynamicrunway"] = true, -- AI Runway Attack
     -- @gui visibleWhen="Era:Modern|Coldwar|Gulfwar"
-    ["strategicbomber"] = true, -- AI Attack Strategic bomber
+    ["strategicbomber"] = true, -- eras=Modern|Coldwar; AI Attack Strategic bomber
     ["groundattack"] = true, -- AI Attack Ground attack
     -- @gui disabledWhen="PvP:true" disabledValue="false"
     -- @gui visibleWhen="PvP:false"
     ["dynamicstatic"] = true, -- AI Attack Static structure Flight
     ["intel"] = true, -- Satellite Intel
     ["zinf"] = true, -- Blue zone upgrade: Infantry
-    -- @gui visibleWhen="Era:Modern"
-    ["zsam"] = true, -- Blue zone upgrade: NASAMS
+    ["zsam"] = true, -- eras=Modern; Blue zone upgrade: NASAMS
     ["zhawk"] = true, -- Blue zone upgrade: Hawk
     ["zavenger"] = true, -- Blue zone upgrade: Avenger
     ["zroland"] = true, -- Blue zone upgrade: Roland
     ["zgepard"] = true, -- Blue zone upgrade: Gepard
     ["zvulcan"] = true, -- Blue zone upgrade: Vulcan
-    -- @gui visibleWhen="PvP:true;Era:Modern"
+    -- @gui visibleWhen="PvP:true"
     -- @gui linkedKeys="ShopPrices:zcram;ShopRankRequirements:zcram"
-    ["zpantsir"] = true, -- Blue zone upgrade: Pantsir
-    -- @gui visibleWhen="Era:Modern"
-    ["zcram"] = true, -- Blue zone upgrade: C-RAM
-    -- @gui visibleWhen="Era:Modern"
-    ["zhimars"] = true, -- Blue zone upgrade: HIMARS
+    ["zpantsir"] = true, -- eras=Modern; Blue zone upgrade: Pantsir
+    ["zcram"] = true, -- eras=Modern; Blue zone upgrade: C-RAM
+    ["zhimars"] = true, -- eras=Modern; Blue zone upgrade: HIMARS
     ["zlogc"] = true, -- Blue Logistic Center [WH]
     -- @gui linkedKeys="ShopRankRequirements:zlogc"
     ["zwhrepair"] = true, -- Repair Logistic Center (30 min)
@@ -1731,10 +1730,8 @@ AvailableShopItems = {
     -- @gui visibleWhen="PvP:false"
     ["zwh50"] = true, -- Resupply warehouse with 50
     ["zarm"] = true, -- Blue zone upgrade: Armor
-    -- @gui visibleWhen="Era:Modern|Coldwar|Gulfwar"
-    ["zpat"] = true, -- Blue zone upgrade: Patriot
-    -- @gui visibleWhen="Era:Modern|Coldwar|Gulfwar"
-    ["zgci"] = true, -- Blue zone upgrade: GCI station
+    ["zpat"] = true, -- eras=Modern|Coldwar; Blue zone upgrade: Patriot
+    ["zgci"] = true, -- eras=Modern|Coldwar; Blue zone upgrade: GCI station
     -- @gui linkedKeys="ShopPrices:zgci;ShopRankRequirements:zgci"
     ["zewr"] = true, -- Blue zone upgrade: EWR
     ["gslot"] = true, -- Unlock extra upgrade slot
@@ -1763,45 +1760,45 @@ AvailableShopItems = {
     -- @gui visibleWhen="PvP:true"
     -- @gui linkedKeys="ShopPrices:zhawk;ShopRankRequirements:zhawk"
     ["rzsa3"] = true, -- Red zone upgrade: SA-3
-    -- @gui visibleWhen="PvP:true;Era:Modern|Coldwar|Gulfwar"
+    -- @gui visibleWhen="PvP:true"
     -- @gui linkedKeys="ShopPrices:zhawk;ShopRankRequirements:zhawk"
-    ["rzsa6"] = true, -- Red zone upgrade: SA-6
-    -- @gui visibleWhen="PvP:true;Era:Modern|Coldwar|Gulfwar"
+    ["rzsa6"] = true, -- eras=Modern|Coldwar; Red zone upgrade: SA-6
+    -- @gui visibleWhen="PvP:true"
     -- @gui linkedKeys="ShopPrices:zpat;ShopRankRequirements:zpat"
-    ["rzsa10"] = true, -- Red zone upgrade: SA-10
-    -- @gui visibleWhen="PvP:true;Era:Modern|Coldwar|Gulfwar"
+    ["rzsa10"] = true, -- eras=Modern|Coldwar; Red zone upgrade: SA-10
+    -- @gui visibleWhen="PvP:true"
     -- @gui linkedKeys="ShopPrices:zsam;ShopRankRequirements:zsam"
-    ["rzsa11"] = true, -- Red zone upgrade: SA-11
-    -- @gui visibleWhen="PvP:true;Era:Modern|Coldwar|Gulfwar"
+    ["rzsa11"] = true, -- eras=Modern|Coldwar; Red zone upgrade: SA-11
+    -- @gui visibleWhen="PvP:true"
     -- @gui linkedKeys="ShopPrices:zavenger;ShopRankRequirements:zavenger"
-    ["rzsa8"] = true, -- Red zone upgrade: SA-8
-    -- @gui visibleWhen="PvP:true;Era:Modern|Coldwar|Gulfwar"
+    ["rzsa8"] = true, -- eras=Modern|Coldwar; Red zone upgrade: SA-8
+    -- @gui visibleWhen="PvP:true"
     -- @gui linkedKeys="ShopPrices:zavenger;ShopRankRequirements:zavenger"
-    ["rzsa9"] = true, -- Red zone upgrade: SA-9
-    -- @gui visibleWhen="PvP:true;Era:Modern|Coldwar|Gulfwar"
+    ["rzsa9"] = true, -- eras=Modern|Coldwar; Red zone upgrade: SA-9
+    -- @gui visibleWhen="PvP:true"
     -- @gui linkedKeys="ShopPrices:zavenger;ShopRankRequirements:zavenger"
-    ["rzsa13"] = true, -- Red zone upgrade: SA-13
-    -- @gui visibleWhen="PvP:true;Era:Modern|Coldwar|Gulfwar"
+    ["rzsa13"] = true, -- eras=Modern|Coldwar; Red zone upgrade: SA-13
+    -- @gui visibleWhen="PvP:true"
     -- @gui linkedKeys="ShopPrices:zroland;ShopRankRequirements:zroland"
-    ["rzsa15"] = true, -- Red zone upgrade: SA-15
-    -- @gui visibleWhen="PvP:true;Era:Modern|Coldwar|Gulfwar"
+    ["rzsa15"] = true, -- eras=Modern|Coldwar; Red zone upgrade: SA-15
+    -- @gui visibleWhen="PvP:true"
     -- @gui linkedKeys="ShopPrices:zavenger;ShopRankRequirements:zavenger"
-    ["rzsa19"] = true, -- Red zone upgrade: SA-19
-    -- @gui visibleWhen="PvP:true;Era:Modern"
+    ["rzsa19"] = true, -- eras=Modern|Coldwar; Red zone upgrade: SA-19
+    -- @gui visibleWhen="PvP:true"
     -- @gui linkedKeys="ShopPrices:zcram;ShopRankRequirements:zcram"
-    ["rztorm2"] = true, -- Red zone upgrade: Tor M2
-    -- @gui visibleWhen="PvP:true;Era:Modern|Coldwar|Gulfwar"
+    ["rztorm2"] = true, -- eras=Modern; Red zone upgrade: Tor M2
+    -- @gui visibleWhen="PvP:true"
     -- @gui linkedKeys="ShopPrices:zavenger;ShopRankRequirements:zavenger"
-    ["rzmanpad"] = true, -- Red zone upgrade: MANPAD/scout task force
-    -- @gui visibleWhen="PvP:true;Era:Modern"
+    ["rzmanpad"] = true, -- eras=Modern|Coldwar; Red zone upgrade: MANPAD/scout task force
+    -- @gui visibleWhen="PvP:true"
     -- @gui linkedKeys="ShopPrices:zgci;ShopRankRequirements:zgci"
-    ["rzgci"] = true, -- Red zone upgrade: GCI station
+    ["rzgci"] = true, -- eras=Modern; Red zone upgrade: GCI station
     -- @gui visibleWhen="PvP:true"
     -- @gui linkedKeys="ShopPrices:zgci;ShopRankRequirements:zgci"
     ["rzewr"] = true, -- Red zone upgrade: EWR
-    -- @gui visibleWhen="PvP:true;Era:Modern"
+    -- @gui visibleWhen="PvP:true"
     -- @gui linkedKeys="ShopPrices:zhimars;ShopRankRequirements:zhimars"
-    ["rzarty"] = true, -- Red zone upgrade: Grad
+    ["rzarty"] = true, -- eras=Modern; Red zone upgrade: Grad
 
 }
 
@@ -1817,7 +1814,6 @@ ShopPrices = {
 	-- @gui visibleWhen="PvP|PvEKillableAwacs:true"
 	replaceawacs  = 1000, -- Replace one lost AWACS
 	dynamiccas    = 1000, -- AI Attack CAS Flight
-	-- @gui visibleWhen="Era:Modern|Coldwar|Gulfwar"
 	dynamicdecoy  = 300,  -- AI Attack TALD DECOY Flight
 	dynamicsead   = 500,  -- AI Attack SEAD Flight
 	groundattack  = 1000, -- AI Attack Ground attack
@@ -1831,11 +1827,11 @@ ShopPrices = {
 	cruisemsl     = 800,  -- Cruise Missile Strike
 	supplies2     = 200,  -- Resupply friendly Zone
 	supplies      = 1000, -- Fully Upgrade Friendly Zone
-	-- @gui visibleWhen="PvP:false;Era:Modern|Coldwar|Gulfwar"
+	-- @gui visibleWhen="PvP:false"
 	jtac          = 500,  -- MQ-9 Reaper JTAC mission
-	-- @gui visibleWhen="PvP:false;Era:Modern|Coldwar|Gulfwar"
+	-- @gui visibleWhen="PvP:false"
 	["9lineam"]   = 0,    -- Jtac 9line AM
-	-- @gui visibleWhen="PvP:false;Era:Modern|Coldwar|Gulfwar"
+	-- @gui visibleWhen="PvP:false"
 	["9linefm"]   = 0,    -- Jtac 9line FM
 	-- @gui visibleWhen="PvP:false"
 	armor         = 100,  -- Deploy armor
@@ -1845,11 +1841,11 @@ ShopPrices = {
 	recon         = 50,   -- Deploy recon group
 	-- @gui visibleWhen="PvP:false"
 	airdef        = 150,  -- Deploy air defence
-	-- @gui visibleWhen="PvP:false;Era:Modern|Coldwar|Gulfwar"
+	-- @gui visibleWhen="PvP:false"
 	calav         = 100,  -- Deploy LAV-25 group
-	-- @gui visibleWhen="PvP:false;Era:Modern"
+	-- @gui visibleWhen="PvP:false"
 	camgs         = 100,  -- Deploy M1128 MGS group
-	-- @gui visibleWhen="PvP:false;Era:Modern"
+	-- @gui visibleWhen="PvP:false"
 	cadragoon     = 100,  -- Deploy M1296 Dragoon group
 	capture       = 500,  -- Capture neutral zone
 	-- @gui visibleWhen="PvP:false"
@@ -1861,9 +1857,7 @@ ShopPrices = {
 	zroland       = 1000, -- Blue zone upgrade: Roland
 	zgepard       = 750, -- Blue zone upgrade: Gepard
 	zvulcan       = 500, -- Blue zone upgrade: Vulcan
-	-- @gui visibleWhen="Era:Modern"
 	zcram         = 1500, -- Blue zone upgrade: C-RAM
-	-- @gui visibleWhen="Era:Modern|Coldwar|Gulfwar"
 	zsam          = 2000, -- Blue zone upgrade: NASAMS
 	zlogc         = 5000, -- Blue Logistic Center [WH]
 	zwhrepair     = 2000, -- Repair Logistic Center (30 min)
@@ -1872,19 +1866,17 @@ ShopPrices = {
 	-- @gui visibleWhen="PvP:false"
 	zwh50         = 500,  -- Resupply warehouse with 50
 	zarm          = 1000, -- Blue zone upgrade: Armor
-	-- @gui visibleWhen="Era:Modern|Coldwar|Gulfwar"
 	zpat          = 5000, -- Blue zone upgrade: Patriot
 	zgci          = 500,  -- Blue zone upgrade: GCI station
 	gslot         = 3000, -- Unlock extra upgrade slot
 	farphere      = 1000, -- Deploy FARP
-    -- @gui visibleWhen="Era:Modern"
     zhimars       = 2500, -- Blue zone upgrade: HIMARS
 }
 
 -- Shop ranks.
 -- @gui installPolicy="replaceTable" rowLabel="comment"
 ShopRankRequirements = {
-	-- @gui visibleWhen="PvP:false;Era:Modern|Coldwar|Gulfwar"
+	-- @gui visibleWhen="PvP:false"
 	jtac           = 2,  -- MQ-9 Reaper JTAC mission
 	dynamiccap     = 2,  -- CAP Flight
 	dynamiccas     = 5,  -- AI Attack CAS Flight
@@ -1894,7 +1886,6 @@ ShopRankRequirements = {
 	strategicbomber = 6, -- AI Attack Strategic bomber
 	dynamicsead    = 4,  -- AI Attack SEAD Flight
 	groundattack   = 5,  -- AI Attack Ground attack
-	-- @gui visibleWhen="Era:Modern|Coldwar|Gulfwar"
 	dynamicdecoy   = 1,  -- AI Attack TALD DECOY Flight
 	-- @gui visibleWhen="PvP:false"
 	dynamicstatic  = 4,  -- AI Attack Static structure Flight
@@ -1919,9 +1910,7 @@ ShopRankRequirements = {
 	zroland       = 5, -- Blue zone upgrade: Roland
 	zgepard       = 4, -- Blue zone upgrade: Gepard
 	zvulcan       = 3, -- Blue zone upgrade: Vulcan
-	-- @gui visibleWhen="Era:Modern"
 	zcram         = 6, -- Blue zone upgrade: C-RAM
-	-- @gui visibleWhen="Era:Modern|Coldwar|Gulfwar"
 	zsam          = 6,  -- Blue zone upgrade: NASAMS
 	zlogc          = 1,  -- Blue Logistic Center [WH]
 	-- @gui visibleWhen="PvP:false"
@@ -1929,7 +1918,6 @@ ShopRankRequirements = {
 	-- @gui visibleWhen="PvP:false"
 	zwh50          = 2,  -- Resupply warehouse with 50
 	gslot          = 9,  -- Unlock extra upgrade slot
-	-- @gui visibleWhen="Era:Modern|Coldwar|Gulfwar"
 	zpat           = 8,  -- Blue zone upgrade: Patriot
 	zgci           = 3,  -- Blue zone upgrade: GCI station
 	-- @gui visibleWhen="PvP:false"
@@ -1940,19 +1928,18 @@ ShopRankRequirements = {
 	recon          = 3,  -- Deploy recon group
 	-- @gui visibleWhen="PvP:false"
 	airdef         = 3,  -- Deploy air defence
-	-- @gui visibleWhen="PvP:false;Era:Modern|Coldwar|Gulfwar"
+	-- @gui visibleWhen="PvP:false"
 	calav          = 3,  -- Deploy LAV-25 group
-	-- @gui visibleWhen="PvP:false;Era:Modern"
+	-- @gui visibleWhen="PvP:false"
 	camgs          = 3,  -- Deploy M1128 MGS group
-	-- @gui visibleWhen="PvP:false;Era:Modern"
+	-- @gui visibleWhen="PvP:false"
 	cadragoon      = 3,  -- Deploy M1296 Dragoon group
-	-- @gui visibleWhen="PvP:false;Era:Modern|Coldwar|Gulfwar"
+	-- @gui visibleWhen="PvP:false"
 	["9lineam"]    = 1,  -- Jtac 9line AM
-	-- @gui visibleWhen="PvP:false;Era:Modern|Coldwar|Gulfwar"
+	-- @gui visibleWhen="PvP:false"
 	["9linefm"]    = 1,  -- Jtac 9line FM
 	-- @gui visibleWhen="PvP:false"
 	cruisemsl      = 10, -- Cruise Missile Strike
-    -- @gui visibleWhen="Era:Modern"
     zhimars        = 8,  -- Blue zone upgrade: HIMARS
 }
 
@@ -3612,6 +3599,9 @@ if externalConfigChunk then
     end
     SCHEDULER:New(nil, function() trigger.action.outText("Loaded " .. saveFile .. " externally.", 30) end, {}, 1)
 end
+
+-- Older configs may omit the Huey. Allow it in Cold War and Vietnam unless the host turned it off.
+BlueSupplyHeloEnabled["BLUE_UH1H_SUPPLY_UNARMED"] = (Era == "Coldwar" or Era == "Gulfwar" or Era == "Vietnam") and BlueSupplyHeloEnabled["BLUE_UH1H_SUPPLY_UNARMED"] ~= false
 
 if env.mission.theatre ~= 'Caucasus' and env.mission.theatre ~= 'Syria' and env.mission.theatre ~= 'PersianGulf' then PvP = false end
 FootholdConfigLoadedOk = true
