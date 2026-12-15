@@ -34,6 +34,196 @@ internal sealed partial class MainForm
         return dialog;
     }
 
+    private Form CreateMissionFilesRecoveryDialog(string sourcePath, string destination, bool running,
+        Func<string?, Task<MissionFilesApplyItem>> apply, CancellationToken token)
+    {
+        var area = Screen.FromControl(this).WorkingArea;
+        var scale = _uiZoomPercent / 100f;
+        int DialogSize(int value) => (int)Math.Round(value * scale);
+        var width = Math.Min(DialogSize(520), area.Width - DialogSize(32));
+        var dialogFont = new Font(Font.FontFamily, BaseFontSize * scale, FontStyle.Regular);
+        var body = new TableLayoutPanel { ColumnCount = 1, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
+        body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        var banner = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top, WrapContents = false, Margin = Padding.Empty };
+        var glyph = new Panel { Name = "MissionFilesRecoveryWarning", AccessibleName = "!", Size = new Size(DialogSize(26), DialogSize(26)), Margin = new Padding(0, 0, DialogSize(8), 0) };
+        var heading = new Label { Name = "MissionFilesRecoveryHeading", AutoSize = true,
+            MaximumSize = new Size(width - DialogSize(84), 0), Margin = new Padding(0, DialogSize(3), 0, 0),
+            Text = ManagerLocalization.Translate(running ? "Mission is running in DCS" : "Mission file is in use") };
+        var headingFont = new Font(dialogFont.FontFamily, dialogFont.Size * 1.18f, FontStyle.Bold);
+        heading.Font = headingFont;
+        banner.Controls.AddRange([glyph, heading]);
+        var source = new Label { Name = "MissionFilesRecoverySource", AutoSize = true, Dock = DockStyle.Top,
+            Text = Path.GetFileName(sourcePath), UseMnemonic = false, MaximumSize = new Size(width - DialogSize(40), 0),
+            Padding = new Padding(DialogSize(8), DialogSize(6), DialogSize(8), DialogSize(6)), Margin = new Padding(0, DialogSize(12), 0, 0) };
+        var explanation = new Label { AutoSize = true, MaximumSize = source.MaximumSize,
+            Text = ManagerLocalization.Translate(running
+                ? "Save a separate copy now, or stop the mission before retrying."
+                : "Another process has the file open. Create a separate copy, or close the file before retrying."),
+            Margin = new Padding(0, DialogSize(10), 0, DialogSize(8)) };
+        var label = new Label { Text = ManagerLocalization.Translate("New mission filename"), AutoSize = true };
+        var name = new TextBox { Name = "MissionFilesRecoveryName", Dock = DockStyle.Top, BorderStyle = BorderStyle.None, Margin = Padding.Empty,
+            Text = WeatherExportNames.AvailableName(destination, WeatherExportNames.MissionStem(sourcePath) + "_Updated.miz"),
+            AccessibleName = label.Text };
+        var nameFrame = new Panel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Margin = new Padding(0, DialogSize(4), 0, 0), Padding = new Padding(DialogSize(8), DialogSize(6), DialogSize(8), DialogSize(6)) };
+        nameFrame.Controls.Add(name);
+        var message = new Label { Name = "MissionFilesRecoveryMessage", AutoSize = true, MaximumSize = source.MaximumSize,
+            Margin = new Padding(0, DialogSize(6), 0, 0), AccessibleRole = AccessibleRole.StaticText };
+        body.Controls.Add(banner, 0, 0); body.Controls.Add(source, 0, 1); body.Controls.Add(explanation, 0, 2);
+        body.Controls.Add(label, 0, 3); body.Controls.Add(nameFrame, 0, 4); body.Controls.Add(message, 0, 5);
+        var dialog = CreateMissionDownloadDialog(ManagerLocalization.Translate("Files-only update"),
+            ManagerLocalization.Translate("Create updated copy"), body, out var copy);
+        dialog.Name = "MissionFilesRecovery";
+        dialog.Font = dialogFont;
+        dialog.FormBorderStyle = FormBorderStyle.FixedDialog;
+        dialog.ClientSize = new Size(width, dialog.ClientSize.Height);
+        dialog.Disposed += (_, _) => { headingFont.Dispose(); dialogFont.Dispose(); };
+        var layout = (TableLayoutPanel)dialog.Controls[0];
+        layout.RowStyles[0].SizeType = SizeType.AutoSize;
+        body.Dock = DockStyle.Top;
+        var actions = (FlowLayoutPanel)layout.GetControlFromPosition(0, 1)!;
+        var close = (Button)dialog.CancelButton!;
+        close.Text = ManagerLocalization.Translate("Close");
+        copy.Name = "MissionFilesRecoveryCopy";
+        copy.DialogResult = DialogResult.None;
+        var retry = MakeButton(ManagerLocalization.Translate("Retry"), () => { });
+        retry.Name = "MissionFilesRecoveryRetry";
+        retry.Dock = DockStyle.None;
+        retry.Margin = copy.Margin;
+        actions.Controls.Add(retry);
+        actions.Controls.SetChildIndex(retry, 1);
+        ApplyDialogChrome(dialog);
+        ((PreviewButton)copy).EquipmentNavigation = true;
+        ((PreviewButton)copy).SelectionEmphasis = true;
+        close.BackColor = MainBackground;
+        close.FlatAppearance.BorderSize = 0;
+        source.BackColor = nameFrame.BackColor = name.BackColor = InputBackground;
+        nameFrame.Paint += (_, e) =>
+        {
+            using var outline = ConfigSearchSurface.RoundedRectangle(new RectangleF(.5f, .5f,
+                nameFrame.Width - 1f, nameFrame.Height - 1f), DialogSize(4));
+            using var pen = new Pen(ControlBorderColor);
+            e.Graphics.DrawPath(pen, outline);
+        };
+        void SizeAction(Button button)
+        {
+            button.Font = dialogFont;
+            button.Size = new Size(TextRenderer.MeasureText(button.Text, dialogFont).Width + DialogSize(24), DialogSize(32));
+            button.MinimumSize = button.Size;
+        }
+        SizeAction(close); SizeAction(retry); SizeAction(copy);
+        message.ForeColor = SystemInformation.HighContrast ? SystemColors.WindowText
+            : IsDarkPalette() ? Color.FromArgb(255, 195, 115) : Color.SaddleBrown;
+
+        var busy = false;
+        void FitHeight()
+        {
+            layout.PerformLayout();
+            dialog.ClientSize = new Size(width, Math.Min(area.Height - Zoomed(60),
+                layout.GetPreferredSize(new Size(width, 0)).Height));
+        }
+        glyph.Paint += (_, e) =>
+        {
+            var success = dialog.Tag is MissionFilesApplyItem { OutputPath: not null };
+            var ink = SystemInformation.HighContrast ? SystemColors.WindowText
+                : success ? IsDarkPalette() ? Color.PaleGreen : Color.DarkGreen : message.ForeColor;
+            var fill = SystemInformation.HighContrast ? SystemColors.Window
+                : success ? IsDarkPalette() ? Color.FromArgb(33, 56, 46) : Color.Honeydew
+                : IsDarkPalette() ? Color.FromArgb(53, 44, 36) : Color.OldLace;
+            e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            var bounds = Rectangle.Inflate(glyph.ClientRectangle, -1, -1);
+            using var brush = new SolidBrush(fill);
+            using var pen = new Pen(ink);
+            e.Graphics.FillEllipse(brush, bounds); e.Graphics.DrawEllipse(pen, bounds);
+            TextRenderer.DrawText(e.Graphics, success ? "✓" : "!", headingFont, glyph.ClientRectangle, ink,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        };
+        void SetCorners()
+        {
+            const int cornerPreference = 33;
+            const int round = 2;
+            if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
+            {
+                if (!SystemInformation.HighContrast)
+                {
+                    var caption = ColorTranslator.ToWin32(EditorBackground);
+                    var text = ColorTranslator.ToWin32(PrimaryTextColor);
+                    DwmSetWindowAttribute(dialog.Handle, 35, ref caption, sizeof(int));
+                    DwmSetWindowAttribute(dialog.Handle, 36, ref text, sizeof(int));
+                }
+                var preference = round;
+                if (DwmSetWindowAttribute(dialog.Handle, cornerPreference, ref preference, sizeof(int)) == 0) return;
+            }
+            using var shape = ConfigSearchSurface.RoundedRectangle(new RectangleF(0, 0, dialog.Width, dialog.Height), Zoomed(6));
+            dialog.Region = new Region(shape);
+        }
+        dialog.HandleCreated += (_, _) => SetCorners();
+        dialog.SizeChanged += (_, _) =>
+        {
+            if (dialog.IsHandleCreated && dialog.Region is not null) SetCorners();
+        };
+        dialog.Shown += (_, _) => { FitHeight(); name.Select(); name.SelectionStart = name.TextLength; };
+        dialog.FormClosing += (_, e) => { if (busy && e.CloseReason == CloseReason.UserClosing) e.Cancel = true; };
+
+        async Task ResolveAsync(bool createCopy)
+        {
+            if (busy) return;
+            if (dialog.Tag is MissionFilesApplyItem)
+            {
+                dialog.DialogResult = DialogResult.OK;
+                return;
+            }
+            busy = true;
+            copy.Enabled = retry.Enabled = name.Enabled = close.Enabled = false;
+            message.Text = ManagerLocalization.Translate(createCopy ? "Creating updated mission copies…" : "Checking your missions…");
+            FitHeight();
+            try
+            {
+                var filename = createCopy ? WeatherExportNames.Normalize(name.Text, sourcePath, destination, keepBoth: false) : null;
+                if (filename is not null)
+                {
+                    if (filename.Length > 255)
+                        throw new InvalidDataException(ManagerLocalization.Translate("The mission filename is too long. Choose a shorter name."));
+                    var path = Path.Combine(destination, filename);
+                    if (File.Exists(path) || Directory.Exists(path))
+                        throw new InvalidDataException(ManagerLocalization.Translate("A mission with this filename already exists. Choose another name to keep it unchanged."));
+                }
+                var result = await apply(filename);
+                message.Text = result.Error ?? "";
+                if (result.OutputPath is not null)
+                {
+                    dialog.Tag = result;
+                    heading.Text = ManagerLocalization.Translate(createCopy ? "Updated copy created" : "Mission reinstalled");
+                    source.Text = Path.GetFileName(result.OutputPath);
+                    explanation.Text = ManagerLocalization.Translate(createCopy
+                        ? "The original is unchanged. Load the updated copy in DCS when you’re ready."
+                        : "The files-only update was applied to the original mission.");
+                    glyph.AccessibleName = "✓";
+                    glyph.Invalidate();
+                    label.Hide(); nameFrame.Hide(); retry.Hide(); close.Hide();
+                    copy.Text = ManagerLocalization.Translate("Done");
+                    SizeAction(copy);
+                }
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+            {
+                message.Text = error.Message;
+            }
+            finally
+            {
+                busy = false;
+                copy.Enabled = retry.Enabled = name.Enabled = close.Enabled = true;
+                FitHeight();
+                if (token.IsCancellationRequested) dialog.Close();
+                else if (dialog.Tag is MissionFilesApplyItem) copy.Select();
+            }
+        }
+        copy.Click += async (_, _) => await ResolveAsync(createCopy: true);
+        retry.Click += async (_, _) => await ResolveAsync(createCopy: false);
+        return dialog;
+    }
+
     private Form CreateMissionDownloadNameDialog(ReviewedMissionDownload reviewed, MissionVariantPlan output,
         Func<Form, DialogResult>? showConflict = null)
     {

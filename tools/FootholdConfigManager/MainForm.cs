@@ -1645,6 +1645,7 @@ internal sealed partial class MainForm : Form
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         base.OnFormClosing(e); // Includes every existing handler, including late Weather cancellation.
+        if (_remoteConfigSaving && e.CloseReason == CloseReason.UserClosing) e.Cancel = true;
         if (!e.Cancel && e.CloseReason == CloseReason.UserClosing)
         {
             HideCurrentGridSelectionHighlights();
@@ -2266,7 +2267,7 @@ internal sealed partial class MainForm : Form
         _undoButton = MakeToolbarButton(_localization.Text("Undo"), UndoLastChange, "Revert the last unsaved edit, add, or remove action.", ToolbarIconKind.Undo);
         BindShellToolbarHelp(_undoButton, "Revert the last unsaved edit, add, or remove action.");
         statusActions.Controls.Add(_undoButton);
-        _saveButton = MakeToolbarButton(_localization.Text("Save"), SaveConfig, "Write pending changes to the current config.", ToolbarIconKind.Save);
+        _saveButton = MakeToolbarButton(_localization.Text("Save"), SaveActiveConfig, "Write pending changes to the current config.", ToolbarIconKind.Save);
         BindShellToolbarHelp(_saveButton, "Write pending changes to the current config.");
         statusActions.Controls.Add(_saveButton);
         SizeTopToolbarButtons();
@@ -2566,6 +2567,7 @@ internal sealed partial class MainForm : Form
             ShowCheckMargin = false
         };
         AddLocalizedShellMenuItem(_manageInstanceMenu, "Add instance…", (_, _) => AddInstance());
+        AddLocalizedShellMenuItem(_manageInstanceMenu, "Remote instances…", (_, _) => ShowRemoteInstances());
         var renameInstanceItem = AddLocalizedShellMenuItem(_manageInstanceMenu, "Rename selected instance…", (_, _) => RenameInstance());
         var removeInstanceItem = AddLocalizedShellMenuItem(_manageInstanceMenu, "Remove selected instance", (_, _) => RemoveInstance());
         _manageInstanceMenu.Items.Add(new ToolStripSeparator());
@@ -2575,7 +2577,7 @@ internal sealed partial class MainForm : Form
         {
             var hasSelectedInstance = _instanceBox.SelectedItem is InstanceItem;
             renameInstanceItem.Enabled = hasSelectedInstance;
-            removeInstanceItem.Enabled = hasSelectedInstance;
+            removeInstanceItem.Enabled = hasSelectedInstance || _instanceBox.SelectedItem is SavedRemoteInstance;
             openLocationItem.Enabled = _document is not null && File.Exists(_document.Path);
         };
         StyleToolbarMenus();
@@ -2843,6 +2845,38 @@ internal sealed partial class MainForm : Form
         button.Width = DialogButtonWidth(button.Text, minimumWidth);
         button.Height = DialogButtonHeight();
         button.MinimumSize = new Size(button.Width, button.Height);
+    }
+
+    private int ManagerDialogActionHeight() =>
+        Math.Max(Zoomed(40), GetConfigValueFont(2.1f).Height + Zoomed(12));
+
+    private void SizeManagerDialogButton(Button button, int minimumWidth = 96)
+    {
+        button.MinimumSize = Size.Empty;
+        SizeTopToolbarButton(button, minimumWidth, ManagerDialogActionHeight());
+        button.MinimumSize = button.Size;
+    }
+
+    private Button MakeImportDialogButton(string text, int minimumWidth = 96)
+    {
+        var button = new PreviewButton { Text = text, AutoEllipsis = true, Font = GetConfigValueFont(.6f) };
+        SizeManagerDialogButton(button, minimumWidth);
+        StyleButton(button);
+        button.EnabledChanged += (_, _) => StyleButton(button);
+        return button;
+    }
+
+    private Panel FrameManagerList(ListBox list)
+    {
+        list.Dock = DockStyle.Fill;
+        list.Margin = Padding.Empty;
+        list.BorderStyle = BorderStyle.None;
+        PopupScrollbarWindow.AttachToDialogControl(list);
+        var frame = new Panel { Dock = DockStyle.Fill, Padding = new Padding(Zoomed(3)) };
+        frame.Controls.Add(list);
+        frame.Paint += (_, e) => InputChrome.DrawFrame(e.Graphics, frame.ClientRectangle,
+            EditorBackground, ControlBorderColor, frame.DeviceDpi / 96f);
+        return frame;
     }
 
     private static int GetComboBoxDropDownWidth(ComboBox comboBox)
@@ -5979,9 +6013,15 @@ internal sealed partial class MainForm : Form
         var rejectedCandidates = rememberedSelection.Failures.ToList();
         if (rememberedSelection.Document is not null && rememberedSelection.Path is not null)
         {
+            var previousDraft = _openRemoteInstanceDraft;
+            _openRemoteInstanceDraft = FindRememberedRemoteDraft(rememberedSelection.Path);
             if (ActivateLoadedConfig(rememberedSelection.Path, rememberedSelection.Document))
             {
                 ShowRejectedConfigCandidates(rejectedCandidates);
+            }
+            else
+            {
+                _openRemoteInstanceDraft = previousDraft;
             }
 
             return;
@@ -6856,6 +6896,13 @@ internal sealed partial class MainForm : Form
 
             if (selectedIndex < 0)
                 selectedIndex = familyIndex;
+            foreach (var instance in _settings.RemoteInstances.OrderBy(instance => instance.ToString(), StringComparer.OrdinalIgnoreCase))
+            {
+                var index = _instanceBox.Items.Add(instance);
+                if (selectedIndex < 0 && _openRemoteInstanceDraft is { } draft
+                    && instance.MatchesTarget(draft.Instance) && PathsEqual(currentPath, draft.Path))
+                    selectedIndex = index;
+            }
             if (selectedIndex < 0)
                 selectedIndex = _instanceBox.Items.Add(ManagerLocalization.Translate("No saved instance selected"));
             _instanceBox.SelectedIndex = selectedIndex;
@@ -6984,10 +7031,17 @@ internal sealed partial class MainForm : Form
 
     private async void SwitchInstance()
     {
-        if (_loadingInstances || _configLoadingOperation || _instanceBox.SelectedItem is not InstanceItem item)
+        if (_loadingInstances || _configLoadingOperation) return;
+        if (_instanceBox.SelectedItem is SavedRemoteInstance saved)
         {
+            try { await OpenRemoteInstancesAsync(saved, openSavedDraft: true); }
+            finally
+            {
+                if (!IsDisposed && !Disposing) RefreshInstanceList();
+            }
             return;
         }
+        if (_instanceBox.SelectedItem is not InstanceItem item) return;
 
         var targetPath = Path.GetFullPath(item.Profile.ConfigPath);
         if (_document is not null && Path.GetFullPath(_document.Path).Equals(targetPath, StringComparison.OrdinalIgnoreCase))
@@ -7830,6 +7884,14 @@ internal sealed partial class MainForm : Form
 
     private void RemoveInstance()
     {
+        if (_instanceBox.SelectedItem is SavedRemoteInstance saved)
+        {
+            if (ConfirmRemoveSavedRemoteInstance(this, saved))
+                SetStatus(TryUpdateSavedRemoteInstance(saved, saved)
+                    ? ManagerLocalization.Translate("Instance removed: {0}", saved)
+                    : ManagerLocalization.Translate("Could not save the Manager settings."));
+            return;
+        }
         if (_instanceBox.SelectedItem is not InstanceItem item)
         {
             MessageBox.Show(this, ManagerLocalization.Translate("Select an instance to remove."), ManagerLocalization.Translate("Remove Instance"), MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -8194,10 +8256,7 @@ internal sealed partial class MainForm : Form
     }
 
     private PresetBatchUpdateResult UpdateOtherPresetsFromSource(
-        ServerProfileSettings profile,
         string sourceConfigPath,
-        string sourceReferencePath,
-        string sourceKind,
         IReadOnlyList<PresetUpdateTargetChoice> targets,
         IReadOnlyDictionary<string, bool> decisions,
         ConfigDocument? previousCleanDocument,
@@ -8251,18 +8310,6 @@ internal sealed partial class MainForm : Form
                     throw new InvalidOperationException(string.Join(Environment.NewLine, validationErrors.Take(8)));
                 }
 
-                StoreConfigBackup(
-                    target.Preset.ConfigPath,
-                    sourceReferencePath,
-                    _settings.ServerProfiles,
-                    ConfigBackupsDirectory,
-                    ConfigBackupsIndexPath,
-                    sourceKind,
-                    Path.Combine(
-                        MakeSafeFileName(profile.Name),
-                        "Presets",
-                        MakeSafeFileName(target.Preset.Name)),
-                    profile.Name);
                 PresetStore.ReplaceConfig(target.Preset, path => outputDocument.SaveImportedTo(path, preview.ImportWarnings));
                 result.UpdatedNames.Add(target.Preset.Name);
                 result.Warnings.AddRange(preview.ImportWarnings.Select(warning => ManagerLocalization.Translate("{0}: {1}", target.Preset.Name, warning)));
@@ -15644,7 +15691,8 @@ internal sealed partial class MainForm : Form
         }
     }
 
-    private string? PromptForText(string title, string labelText, string defaultText = "", string confirmText = "Add")
+    private string? PromptForText(string title, string labelText, string defaultText = "", string confirmText = "Add", bool password = false,
+        IWin32Window? owner = null)
     {
         using var dialog = new Form
         {
@@ -15668,7 +15716,8 @@ internal sealed partial class MainForm : Form
         {
             Location = new Point(Zoomed(12), Zoomed(38)),
             Width = Zoomed(396),
-            Text = defaultText
+            Text = defaultText,
+            UseSystemPasswordChar = password
         };
         dialog.Controls.Add(textBox);
 
@@ -15698,7 +15747,7 @@ internal sealed partial class MainForm : Form
             textBox.Focus();
             textBox.SelectAll();
         };
-        return dialog.ShowDialog(this) == DialogResult.OK ? textBox.Text : null;
+        return dialog.ShowDialog(owner ?? this) == DialogResult.OK ? textBox.Text : null;
     }
 
     private (string Aircraft, string Callsign)? PromptForCallsignRow(string defaultAircraft)
@@ -20309,7 +20358,7 @@ internal sealed partial class MainForm : Form
             var currentPlan = new InstanceImportPlan(
                 FindInstanceProfileForConfig(targetPath)?.Name ?? ManagerLocalization.Lookup("Ui.UpdateConfig.CurrentConfig"),
                 currentDocument, newDocument, previousCleanDocument, preview, valueChoices, tableChoices);
-            var importScope = new InstanceImportScope(this, currentPlan, cleanSource);
+            using var importScope = new InstanceImportScope(this, currentPlan, cleanSource);
             bool accepted;
             try
             {
@@ -20317,8 +20366,7 @@ internal sealed partial class MainForm : Form
                         previewText,
                         "Import MIZ Config Preview",
                         AppendActivePresetUpdateNotice(
-                            ManagerLocalization.Translate("Tick rows to keep your current values. Untick rows to use the new MIZ defaults.\nYour current config will be backed up automatically before this update.")
-                                .ReplaceLineEndings(Environment.NewLine),
+                            ManagerLocalization.Translate("Tick rows to keep your current values. Untick rows to use the new MIZ defaults."),
                             targetPath),
                         "Import",
                         "Your current value",
@@ -20338,9 +20386,9 @@ internal sealed partial class MainForm : Form
                 return;
             }
 
-            if (importScope.AllInstances)
+            if (importScope.IsBatch)
             {
-                await CompleteInstanceImports(importScope, mizPath, extractedConfig, progress);
+                await CompleteInstanceImports(importScope, mizPath, extractedConfig, progress, token);
                 return;
             }
 
@@ -20354,7 +20402,6 @@ internal sealed partial class MainForm : Form
 
             var importedNewMarkers = CaptureImportedNewMarkers(preview);
             var storedDefaults = StoreMizDefaults(mizPath, extractedConfig, targetPath);
-            BackupCurrentConfigBeforeMizUpdate(currentDocument.Path, mizPath);
             newDocument.SaveImportedTo(targetPath, preview.ImportWarnings);
             RecordImportedMissionRelease(newDocument);
             var pendingNewItemWarning = PersistImportedBucketNewItems(targetPath, preview);
@@ -20370,10 +20417,7 @@ internal sealed partial class MainForm : Form
             var presetUpdateResult = presetProfile is null
                 ? new PresetBatchUpdateResult()
                 : UpdateOtherPresetsFromSource(
-                    presetProfile,
                     extractedConfig.Path,
-                    mizPath,
-                    "miz-preset-update",
                     presetTargets,
                     decisions,
                     previousCleanDocument,
@@ -21312,16 +21356,6 @@ internal sealed partial class MainForm : Form
             .ToList();
         index.Items = keptItems;
         return removedItems;
-    }
-
-    private void BackupCurrentConfigBeforeMizUpdate(string configPath, string mizPath)
-    {
-        StoreConfigBackup(
-            configPath,
-            mizPath,
-            _settings.ServerProfiles,
-            ConfigBackupsDirectory,
-            ConfigBackupsIndexPath);
     }
 
     private static ConfigBackupInfo StoreConfigBackup(
@@ -23173,7 +23207,7 @@ internal sealed partial class MainForm : Form
         }
 
         PreserveStringListItems(currentDocument, newDocument, preview);
-        ApplyNewAiFlightTemplateEraDefaults(newDocument, preview.NewEntries);
+        ApplyNewTemplateEraDefaults(newDocument, preview.NewEntries);
         newDocument.PrepareTupleChoiceMigration();
         return preview;
     }
@@ -23627,7 +23661,7 @@ internal sealed partial class MainForm : Form
                     : keptValue.NewDefault;
             }
         }
-        ApplyNewAiFlightTemplateEraDefaults(targetDocument, preview.NewEntries);
+        ApplyNewTemplateEraDefaults(targetDocument, preview.NewEntries);
         targetDocument.PrepareTupleChoiceMigration();
     }
 
@@ -23729,7 +23763,7 @@ internal sealed partial class MainForm : Form
             var currentPlan = new InstanceImportPlan(
                 FindInstanceProfileForConfig(currentPath)?.Name ?? ManagerLocalization.Lookup("Ui.UpdateConfig.CurrentConfig"),
                 currentDocument, outputDocument, previousCleanDocument, preview, valueChoices, tableChoices);
-            var importScope = new InstanceImportScope(this, currentPlan, sourceDocument);
+            using var importScope = new InstanceImportScope(this, currentPlan, sourceDocument);
             bool accepted;
             try
             {
@@ -23757,9 +23791,9 @@ internal sealed partial class MainForm : Form
                 return;
             }
 
-            if (importScope.AllInstances)
+            if (importScope.IsBatch)
             {
-                await CompleteInstanceImports(importScope, sourcePath, extracted: null, progress: progress);
+                await CompleteInstanceImports(importScope, sourcePath, extracted: null, progress: progress, token: token);
                 return;
             }
 
@@ -23788,10 +23822,7 @@ internal sealed partial class MainForm : Form
             var presetUpdateResult = presetProfile is null
                 ? new PresetBatchUpdateResult()
                 : UpdateOtherPresetsFromSource(
-                    presetProfile,
                     sourcePath,
-                    sourcePath,
-                    "config-preset-update",
                     presetTargets,
                     decisions,
                     previousCleanDocument);
@@ -23906,16 +23937,12 @@ internal sealed partial class MainForm : Form
         IReadOnlyList<PresetUpdateTargetChoice>? presetTargets = null,
         InstanceImportScope? importScope = null)
     {
-        using var dialog = new Form
+        using var dialog = new ManagerDialog(this, ManagerLocalization.Translate(title), canMaximize: true)
         {
-            Text = ManagerLocalization.Translate(title),
-            StartPosition = FormStartPosition.CenterParent,
-            FormBorderStyle = FormBorderStyle.Sizable,
-            MinimizeBox = false,
-            MaximizeBox = true,
             ClientSize = FittedDialogClientSize(980, 700, 780, 560),
             MinimumSize = FittedDialogMinimumSize(780, 560),
-            Font = Font,
+            AutoScaleMode = AutoScaleMode.None,
+            Font = GetConfigValueFont(.6f),
             BackColor = MainBackground,
             ForeColor = PrimaryTextColor
         };
@@ -23935,11 +23962,7 @@ internal sealed partial class MainForm : Form
         var choicesRow = presetRow + 1;
         var detailsRow = choicesRow + 1;
         var buttonsRow = detailsRow + 1;
-        if (importScope is not null)
-        {
-            importScope.AllInstances = false;
-            panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        }
+        if (importScope is not null) panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         var presetRowStyle = new RowStyle(
             SizeType.Absolute,
             presetTargets is { Count: > 0 } ? Zoomed(82) : 0);
@@ -23947,7 +23970,8 @@ internal sealed partial class MainForm : Form
         panel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         var detailsRowStyle = new RowStyle(SizeType.Absolute, 0);
         panel.RowStyles.Add(detailsRowStyle);
-        panel.RowStyles.Add(new RowStyle(SizeType.Absolute, Zoomed(56)));
+        var actionHeight = ManagerDialogActionHeight();
+        panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         dialog.Controls.Add(panel);
 
         string Plural(int count, string singular, string plural)
@@ -24143,24 +24167,20 @@ internal sealed partial class MainForm : Form
                     Padding = new Padding(0),
                     BackColor = MainBackground
                 };
-                choicePanel.RowStyles.Add(new RowStyle(SizeType.Absolute, Zoomed(38)));
+                choicePanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
                 choicePanel.RowStyles.Add(plan is null ? new RowStyle(SizeType.Percent, 100) : new RowStyle(SizeType.AutoSize));
 
                 var actionBar = new FlowLayoutPanel
                 {
-                    Dock = DockStyle.Fill,
-                    FlowDirection = FlowDirection.LeftToRight,
-                    Margin = new Padding(0),
-                    WrapContents = false,
-                    AutoScroll = true,
+                    Dock = DockStyle.Top,
+                    AutoSize = true,
+                    Margin = Padding.Empty,
                     BackColor = MainBackground
                 };
-                var selectAllButton = new Button { Text = selectedActionLabel, Margin = new Padding(Zoomed(2)) };
-                var clearAllButton = new Button { Text = otherActionLabel, Margin = new Padding(Zoomed(2)) };
+                var selectAllButton = MakeImportDialogButton(selectedActionLabel, 190);
+                var clearAllButton = MakeImportDialogButton(otherActionLabel, 170);
                 selectAllButton.Enabled = orderedChoices.Count > 0;
                 clearAllButton.Enabled = orderedChoices.Count > 0;
-                SizeDialogButton(selectAllButton, 190);
-                SizeDialogButton(clearAllButton, 170);
                 actionBar.Controls.Add(selectAllButton);
                 actionBar.Controls.Add(clearAllButton);
                 choicePanel.Controls.Add(actionBar, 0, 0);
@@ -24436,7 +24456,10 @@ internal sealed partial class MainForm : Form
                     RefreshSelectionUi();
                 };
 
-                choicePanel.Controls.Add(scrollPanel, 0, 1);
+                var choiceViewport = scrollPanel.AutoScroll
+                    ? new WeatherScrollHost(scrollPanel) { Dock = DockStyle.Fill }
+                    : scrollPanel;
+                choicePanel.Controls.Add(choiceViewport, 0, 1);
                 choiceControl = choicePanel;
             }
 
@@ -24494,22 +24517,8 @@ internal sealed partial class MainForm : Form
         panel.SizeChanged += (_, _) => summaryLabel.MaximumSize = new Size(
             Math.Max(1, panel.ClientSize.Width - panel.Padding.Horizontal - summaryLabel.Margin.Horizontal), 0);
 
-        var currentScopeButton = new RadioButton
-        {
-            Text = ManagerLocalization.Translate("Current instance"),
-            Checked = true,
-            AutoSize = true,
-            Margin = new Padding(Zoomed(2), Zoomed(4), Zoomed(18), Zoomed(4))
-        };
-        var allScopeButton = new RadioButton
-        {
-            Text = importScope is null
-                ? ManagerLocalization.Translate("All instances")
-                : ManagerLocalization.Translate("All instances ({0} {1})", importScope.TargetCount,
-                    GetLocalizedConfigVariantLabel(importScope.Current.Current.Path)),
-            AutoSize = true,
-            Margin = new Padding(Zoomed(2), Zoomed(4), Zoomed(2), Zoomed(4))
-        };
+        var currentScopeButton = MakeImportDialogButton(ManagerLocalization.Translate("Current instance"));
+        var chooseScopeButton = MakeImportDialogButton(ManagerLocalization.Translate("Choose instances…"));
         if (importScope is not null)
         {
             var scopePanel = new FlowLayoutPanel
@@ -24521,7 +24530,7 @@ internal sealed partial class MainForm : Form
                 BackColor = MainBackground
             };
             scopePanel.Controls.Add(currentScopeButton);
-            scopePanel.Controls.Add(allScopeButton);
+            scopePanel.Controls.Add(chooseScopeButton);
             panel.Controls.Add(scopePanel, 0, 1);
         }
 
@@ -24561,7 +24570,7 @@ internal sealed partial class MainForm : Form
                 presetTargetList.Items.Add(target.Preset.Name, target.Selected);
             }
 
-            presetTargetPanel.Controls.Add(presetTargetList, 0, 1);
+            presetTargetPanel.Controls.Add(FrameManagerList(presetTargetList), 0, 1);
             presetTargetControl = presetTargetPanel;
             panel.Controls.Add(presetTargetPanel, 0, presetRow);
         }
@@ -24572,7 +24581,10 @@ internal sealed partial class MainForm : Form
             AutoScroll = importScope is not null,
             BackColor = MainBackground
         };
-        panel.Controls.Add(choiceHost, 0, choicesRow);
+        var choicesViewport = choiceHost.AutoScroll
+            ? new WeatherScrollHost(choiceHost) { Dock = DockStyle.Fill }
+            : choiceHost;
+        panel.Controls.Add(choicesViewport, 0, choicesRow);
         Control? choiceControl = null;
 
         void RebuildChoiceControls()
@@ -24586,39 +24598,50 @@ internal sealed partial class MainForm : Form
                 {
                     choiceControl = BuildChoiceControl(null);
                 }
-                else if (importScope is { AllInstances: true, TargetCount: > 3 })
+                else if (importScope.IsBatch)
                 {
                     var compactPanel = new TableLayoutPanel
                     {
                         Dock = DockStyle.Top,
                         AutoSize = true,
                         ColumnCount = 1,
-                        RowCount = 2,
+                        RowCount = 3,
                         Margin = new Padding(0),
                         BackColor = MainBackground
                     };
                     compactPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
                     compactPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                    compactPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
                     compactPanel.Controls.Add(new Label
                     {
-                        Text = ManagerLocalization.Translate("A summary preview is used for this selection. The buttons below apply to every selected instance."),
+                        Text = ManagerLocalization.Translate("Instances ready to update"),
                         AutoSize = true,
                         Dock = DockStyle.Top,
                         Padding = new Padding(0, Zoomed(8), 0, Zoomed(8)),
                         BackColor = MainBackground,
                         ForeColor = PrimaryTextColor
                     }, 0, 0);
+                    var targets = new ListBox
+                    {
+                        IntegralHeight = false, HorizontalScrollbar = true,
+                        AccessibleName = ManagerLocalization.Translate("Instances ready to update")
+                    };
+                    targets.Items.AddRange(importScope.Plans.Select(plan => plan.Name).ToArray());
+                    targets.Items.AddRange(importScope.Skipped.Select(item => ManagerLocalization.Translate("Skipped: {0}", item)).ToArray());
+                    var targetsFrame = FrameManagerList(targets);
+                    targetsFrame.Dock = DockStyle.Top;
+                    targetsFrame.Height = Zoomed(104);
+                    compactPanel.Controls.Add(targetsFrame, 0, 1);
                     var bulkActions = new FlowLayoutPanel
                     {
                         Dock = DockStyle.Top,
                         AutoSize = true,
                         Margin = new Padding(0),
-                        BackColor = MainBackground
+                        BackColor = MainBackground,
+                        Enabled = importScope.Plans.Count > 0
                     };
-                    var keepCurrentButton = new Button { Text = selectedActionLabel, Margin = new Padding(Zoomed(2)) };
-                    var useSourceButton = new Button { Text = otherActionLabel, Margin = new Padding(Zoomed(2)) };
-                    SizeDialogButton(keepCurrentButton, 190);
-                    SizeDialogButton(useSourceButton, 170);
+                    var keepCurrentButton = MakeImportDialogButton(selectedActionLabel, 190);
+                    var useSourceButton = MakeImportDialogButton(otherActionLabel, 170);
                     void SetAllChoices(bool selected)
                     {
                         foreach (var plan in importScope.Plans)
@@ -24630,7 +24653,7 @@ internal sealed partial class MainForm : Form
                     useSourceButton.Click += (_, _) => SetAllChoices(false);
                     bulkActions.Controls.Add(keepCurrentButton);
                     bulkActions.Controls.Add(useSourceButton);
-                    compactPanel.Controls.Add(bulkActions, 0, 1);
+                    compactPanel.Controls.Add(bulkActions, 0, 2);
                     choiceControl = compactPanel;
                 }
                 else
@@ -24677,7 +24700,7 @@ internal sealed partial class MainForm : Form
             Margin = new Padding(0),
             Padding = new Padding(0)
         };
-        previewPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, DialogButtonHeight() + Zoomed(6) + SystemInformation.HorizontalScrollBarHeight));
+        previewPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, actionHeight + Zoomed(8) + SystemInformation.HorizontalScrollBarHeight));
         previewPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         previewFrame.Controls.Add(previewPanel);
 
@@ -24692,6 +24715,7 @@ internal sealed partial class MainForm : Form
             Padding = new Padding(0, 0, 0, Zoomed(6))
         };
         previewPanel.Controls.Add(previewTabs, 0, 0);
+        PopupScrollbarWindow.AttachToDialogControl(previewTabs);
 
         var previewBox = new RichTextBox
         {
@@ -24707,18 +24731,15 @@ internal sealed partial class MainForm : Form
             Margin = new Padding(0)
         };
         previewPanel.Controls.Add(previewBox, 0, 1);
+        PopupScrollbarWindow.AttachToDialogControl(previewBox);
 
         var previewTabText = new Dictionary<Button, string>();
 
         Button AddPreviewTab(string tabTitle, string tabText, string? captionKey = null)
         {
-            var button = new Button
-            {
-                Text = captionKey is null ? ManagerLocalization.Translate(tabTitle) : ManagerLocalization.Lookup(captionKey),
-                Tag = tabTitle,
-                Margin = new Padding(0, 0, Zoomed(6), 0)
-            };
-            SizeDialogButton(button, 90);
+            var button = MakeImportDialogButton(
+                captionKey is null ? ManagerLocalization.Translate(tabTitle) : ManagerLocalization.Lookup(captionKey), 90);
+            button.Tag = tabTitle;
             previewTabText[button] = tabText;
             button.Click += (_, _) => SelectPreviewTab(button);
             previewTabs.Controls.Add(button);
@@ -24767,27 +24788,19 @@ internal sealed partial class MainForm : Form
 
         var buttons = new FlowLayoutPanel
         {
-            Dock = DockStyle.Fill,
+            Dock = DockStyle.Top,
+            AutoSize = true,
             FlowDirection = FlowDirection.RightToLeft,
-            WrapContents = false,
+            Margin = Padding.Empty,
             Padding = new Padding(0, Zoomed(8), 0, 0),
             BackColor = MainBackground
         };
-        var confirmButton = new Button
-        {
-            Text = ManagerLocalization.Translate(confirmText),
-            DialogResult = DialogResult.OK
-        };
-        var cancelButton = new Button
-        {
-            Text = ManagerLocalization.Translate("Cancel"),
-            DialogResult = DialogResult.Cancel
-        };
+        var confirmButton = MakeImportDialogButton(ManagerLocalization.Translate(confirmText));
+        confirmButton.DialogResult = DialogResult.OK;
+        var cancelButton = MakeImportDialogButton(ManagerLocalization.Translate("Cancel"));
+        cancelButton.DialogResult = DialogResult.Cancel;
         var detailsDirty = false;
-        var detailsButton = new Button
-        {
-            Text = ManagerLocalization.Translate("Show details")
-        };
+        var detailsButton = MakeImportDialogButton(ManagerLocalization.Translate("Show details"), 120);
         detailsButton.Click += (_, _) =>
         {
             previewFrame.Visible = !previewFrame.Visible;
@@ -24796,9 +24809,6 @@ internal sealed partial class MainForm : Form
             detailsButton.Text = previewFrame.Visible ? ManagerLocalization.Translate("Hide details") : ManagerLocalization.Translate("Show details");
             panel.PerformLayout();
         };
-        SizeDialogButton(confirmButton);
-        SizeDialogButton(cancelButton);
-        SizeDialogButton(detailsButton, 120);
         buttons.Controls.Add(confirmButton);
         buttons.Controls.Add(cancelButton);
         buttons.Controls.Add(detailsButton);
@@ -24813,25 +24823,18 @@ internal sealed partial class MainForm : Form
             var plans = importScope.Plans;
             var compactSummary = BuildCompactSummary();
             summaryLabel.Text = compactSummary + Environment.NewLine +
-                (importScope.AllInstances
-                    ? ManagerLocalization.Translate("Tick rows to keep each instance's current values. Untick rows to use the source defaults.\nEach updated config receives its own backup.")
-                        .ReplaceLineEndings(Environment.NewLine)
+                (importScope.IsBatch
+                    ? ManagerLocalization.Translate("Tick rows to keep each instance's current values. Untick rows to use the source defaults.")
                     : message);
             confirmButton.Text = ManagerLocalization.IsEnglish ? confirmText + " " + Plural(plans.Count, "instance", "instances")
                 : ManagerLocalization.Translate("Import {0} instance(s)", plans.Count);
-            SizeDialogButton(confirmButton);
-            allScopeButton.Text = ManagerLocalization.Translate("All instances ({0} {1})",
-                importScope.AllInstances ? plans.Count : importScope.TargetCount,
-                GetLocalizedConfigVariantLabel(importScope.Current.Current.Path));
-            if (importScope is { AllInstances: true, TargetCount: > 3 })
+            SizeManagerDialogButton(confirmButton);
+            if (importScope.IsBatch)
             {
-                summaryLabel.Text = compactSummary + Environment.NewLine +
-                    ManagerLocalization.Translate("Keep each instance's current values, or use the selected config values for every instance.\nEach updated config receives its own backup.")
-                        .ReplaceLineEndings(Environment.NewLine);
-                if (importScope.Skipped.Count > 0)
-                    summaryLabel.Text += Environment.NewLine + (ManagerLocalization.IsEnglish
-                        ? "Skipped: " + Plural(importScope.Skipped.Count, "instance", "instances") + "."
-                        : ManagerLocalization.Translate("Skipped: {0} instance(s).", importScope.Skipped.Count));
+                summaryLabel.Text = ManagerLocalization.Translate("{0} instance(s) ready to update ({1}).",
+                    plans.Count, GetLocalizedConfigVariantLabel(importScope.Current.Current.Path)) + Environment.NewLine +
+                    ManagerLocalization.Translate("Keep each instance's current values or use the source defaults.");
+                AddBatchSummary();
                 previewFrame.Visible = false;
                 detailsRowStyle.Height = 0;
                 detailsButton.Text = ManagerLocalization.Translate("Show details");
@@ -24842,7 +24845,7 @@ internal sealed partial class MainForm : Form
                 previewBox.Clear();
                 return;
             }
-            detailsButton.Enabled = true;
+            detailsButton.Enabled = plans.Count > 0;
             if (!rebuildTabs && !previewFrame.Visible)
             {
                 detailsDirty = true;
@@ -24895,13 +24898,6 @@ internal sealed partial class MainForm : Form
                     lines.Add("");
                 }
             }
-            if (importScope.AllInstances && importScope.Skipped.Count > 0)
-            {
-                summaryLines.Add("");
-                summaryLines.Add(ManagerLocalization.Lookup("Ui.UpdateConfig.SkippedInstancesHeading"));
-                summaryLines.AddRange(importScope.Skipped);
-                if (rebuildTabs) detailGroups["Skipped Instances"] = importScope.Skipped.ToList();
-            }
             var summaryText = string.Join(Environment.NewLine, summaryLines);
             if (rebuildTabs)
             {
@@ -24925,14 +24921,26 @@ internal sealed partial class MainForm : Form
             detailsDirty = false;
         }
 
+        void AddBatchSummary()
+        {
+            if (importScope is not { IsBatch: true } scope) return;
+            var remoteCount = scope.Plans.Count(plan => plan.Remote is not null);
+            if (remoteCount > 0)
+                summaryLabel.Text += Environment.NewLine + ManagerLocalization.Translate(
+                    "Import sends changes to {0} selected remote instance(s).", remoteCount);
+            if (scope.Skipped.Count > 0)
+                summaryLabel.Text += Environment.NewLine + ManagerLocalization.Translate(
+                    "Could not prepare {0} selected instance(s).", scope.Skipped.Count);
+        }
+
         var preparingScope = false;
-        async Task ChangeImportScopeAsync(bool allInstances)
+        async Task ChangeImportScopeAsync(IReadOnlyList<InstanceImportTarget>? selection)
         {
             if (preparingScope || dialog.IsDisposed || dialog.Disposing) return;
             preparingScope = true;
             var prepared = false;
             currentScopeButton.Enabled = false;
-            allScopeButton.Enabled = false;
+            chooseScopeButton.Enabled = false;
             confirmButton.Enabled = false;
             detailsButton.Enabled = false;
             choiceHost.Enabled = false;
@@ -24955,21 +24963,22 @@ internal sealed partial class MainForm : Form
             panel.PerformLayout();
             try
             {
-                importScope!.AllInstances = allInstances;
-                if (allInstances)
+                var scope = importScope!;
+                if (selection is null)
+                    scope.SelectCurrent();
+                else
                 {
-                    // Keep the modal responsive while the existing scope loads and validates its cached plans.
                     await Task.Yield();
                     if (dialog.IsDisposed || dialog.Disposing || !dialog.Visible || dialog.DialogResult != DialogResult.None) return;
-                    await importScope.PrepareAllAsync();
+                    await scope.PrepareSelectionAsync(selection, dialog);
                 }
                 if (dialog.IsDisposed || dialog.Disposing || !dialog.Visible || dialog.DialogResult != DialogResult.None) return;
                 RebuildChoiceControls();
                 if (presetTargetControl is not null)
                 {
-                    presetTargetControl.Visible = !allInstances;
-                    presetTargetControl.Enabled = !allInstances;
-                    presetRowStyle.Height = allInstances ? 0 : Zoomed(82);
+                    presetTargetControl.Visible = !scope.IsBatch;
+                    presetTargetControl.Enabled = !scope.IsBatch;
+                    presetRowStyle.Height = scope.IsBatch ? 0 : Zoomed(82);
                 }
                 RefreshScopeText(true);
                 panel.PerformLayout();
@@ -24986,28 +24995,30 @@ internal sealed partial class MainForm : Form
                 if (!dialog.IsDisposed && !dialog.Disposing && dialog.Visible && dialog.DialogResult == DialogResult.None)
                 {
                     currentScopeButton.Enabled = true;
-                    allScopeButton.Enabled = true;
+                    chooseScopeButton.Enabled = true;
                     choiceHost.Enabled = prepared;
-                    confirmButton.Enabled = prepared;
-                    detailsButton.Enabled = prepared && importScope is not { AllInstances: true, TargetCount: > 3 };
+                    confirmButton.Enabled = prepared && importScope!.Plans.Count > 0;
+                    detailsButton.Enabled = prepared && !importScope!.IsBatch;
                 }
             }
         }
         if (importScope is not null)
         {
-            currentScopeButton.CheckedChanged += async (_, _) =>
+            currentScopeButton.Click += async (_, _) =>
             {
-                if (currentScopeButton.Checked) await ChangeImportScopeAsync(false);
+                if (importScope.IsBatch) await ChangeImportScopeAsync(null);
             };
-            allScopeButton.CheckedChanged += async (_, _) =>
+            chooseScopeButton.Click += async (_, _) =>
             {
-                if (allScopeButton.Checked) await ChangeImportScopeAsync(true);
+                var selection = PromptForInstanceImportTargets(dialog, importScope);
+                if (selection is { Count: > 0 }) await ChangeImportScopeAsync(selection);
             };
             refreshScopeSummary = () => RefreshScopeText();
             RefreshScopeText(true);
         }
 
         ApplyDialogChrome(dialog);
+        dialog.ApplyCaption();
         SelectPreviewTab(summaryButton);
         dialog.AcceptButton = confirmButton;
         dialog.CancelButton = cancelButton;
@@ -25020,7 +25031,7 @@ internal sealed partial class MainForm : Form
             return false;
         }
 
-        if (importScope?.AllInstances != true && presetTargetList is not null && presetTargets is not null)
+        if (importScope?.IsBatch != true && presetTargetList is not null && presetTargets is not null)
         {
             for (var i = 0; i < presetTargets.Count && i < presetTargetList.Items.Count; i++)
             {

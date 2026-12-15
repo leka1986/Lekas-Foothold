@@ -1,37 +1,27 @@
-# Foothold Config Manager source
+# Foothold Config Manager 2.7.5
 
-Build this project on Windows with the .NET 8 SDK and its Windows desktop support. Download or clone the repository with both `tools/FootholdConfigManager` and `tools/test-configs` present. The two sample Configs in the sibling folder are build resources; they are not installed into a DCS instance by building this project.
-
-From the repository root:
+This is the Windows desktop Manager source. The project builds the User edition by default. Run these commands from the repository root with the .NET 8 SDK on Windows.
 
 ```powershell
 dotnet build tools/FootholdConfigManager/FootholdConfigManager.csproj -c Release
-dotnet run --project tools/FootholdConfigManager/FootholdConfigManager.csproj -c Release
-```
-
-For a single-file, framework-dependent Windows build:
-
-```powershell
 dotnet publish tools/FootholdConfigManager/FootholdConfigManager.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:PublishReadyToRun=false -p:DebugType=None -p:DebugSymbols=false -o manager-publish
 ```
 
-The published executable requires the .NET 8 Windows Desktop Runtime. Normal source builds include the administrative tools. To create a player distribution with selected GUI settings, use Export User EXE in the Manager's designer. Exports compile from a temporary copy of this source tree and do not overwrite the source build's metadata.
+The published EXE requires the .NET 8 Windows Desktop Runtime. Keep the sibling `tools/test-configs` folder for source and Admin builds that embed sample Configs. For a local Admin build, set `EmbeddedBuildMode.txt` to `admin` in a separate copy. Admin and Testing unlocks use their respective environment variables when configured. Remote credentials are entered at runtime and, when explicitly remembered, are stored in Windows Credential Manager.
 
-Admin builds include a default Admin Designer password. Set `FOOTHOLD_CONFIG_MANAGER_ADMIN_PASSWORD` to override it for the current process. Testing requires its own `FOOTHOLD_CONFIG_MANAGER_TESTING_PASSWORD` setting.
+## DCSServerBot web integration
 
-The current source includes full mission downloads and files-only updates for compatible missions, mission-source folders, optional remembered output folders, and warehouse transfer during full downloads. The editor includes grouped/collapsible settings, responsive content width and remembered grid-column widths. Files-only availability depends on the compatibility assets supplied with a mission release.
+A Foothold release offers **files-only updates** when it publishes both `foothold-files.json` and the script ZIP named in its `payload` section. Read them from the same GitHub release. The manifest identifies supported mission families, source versions, and the archive entries to replace. Verify the release tag, asset and payload hashes, the raw contract hash, and the installed MIZ's compatibility before changing it. The Manager checks the script cohort and mission/resource references. A filename or version label alone is insufficient. Use the full mission ZIP when the asset is absent, invalid, or the MIZ fails compatibility checks. Stage and verify the replacement as a copy if the server is using the original. [Foothold v6.7.2 release assets](https://github.com/leka1986/Lekas-Foothold/releases/tag/v6.7.2)
 
-Validation commands:
+`foothold-weapon-catalog.json` is a separate asset. It has `schema: 1`, the matching `releaseTag`, and a `weaponIds` array. The desktop Manager merges those IDs into the warehouse weapon picker alongside the built-in IDs and any custom IDs already in the Config. Use it for picker choices and search. Warehouse stock and allowed quantities are managed separately.
+
+The saved Config is Lua. The editor uses `@gui` comments and GUI metadata for labels, groups, controls, choices, and visibility. Some behavior is implemented in C#, including the custom AI Flights, aircraft and weapons, SAM, and warehouse editors, plus merge, validation, and migration rules. A web editor can start with the metadata-driven controls and port the special editors and rules it supports. Preserve unknown Lua values and comments when saving edits. See [ConfigDocument.cs](ConfigDocument.cs), [GuiMetadata.cs](GuiMetadata.cs), [MainForm.EditorSections.cs](MainForm.EditorSections.cs), [MissionFileUpdateService.cs](MissionFileUpdateService.cs), and [ReleaseWeaponCatalog.cs](ReleaseWeaponCatalog.cs).
+
+## Validation
 
 ```powershell
-dotnet run --project tools/FootholdConfigManager/FootholdConfigManager.csproj -c Release -- --self-test-stability
-dotnet run --project tools/FootholdConfigManager/FootholdConfigManager.csproj -c Release -- --self-test-merge
 dotnet run --project tools/FootholdConfigManager/FootholdConfigManager.csproj -c Release -- --check "path/to/Foothold Config.lua"
 dotnet run --project tools/FootholdConfigManager/FootholdConfigManager.csproj -c Release -- --audit "path/to/Foothold Config.lua" "manager-audit.log"
 ```
 
-The optional external Lua syntax oracle is used only when `FOOTHOLD_CONFIG_MANAGER_LUAC_ORACLE` is configured. The regular parser and validation remain available without it.
-
-Saved preferences, instances and presets belong to `Saved Games/Foothold Config Manager`. They are not source files and should not be copied into this directory. Existing versioned executables are independent of a new source build.
-
-See CHANGELOG.md for the source update's user-facing changes. New metadata-driven controls need a Config containing their annotations. AI-only aircraft warehouse handling also needs the corresponding mission update.
+See [CHANGELOG.md](CHANGELOG.md) for user-facing changes and [SIGNED_RELEASE_SETUP.md](SIGNED_RELEASE_SETUP.md) for the optional signed release workflow.

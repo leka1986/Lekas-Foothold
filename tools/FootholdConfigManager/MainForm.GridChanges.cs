@@ -15,18 +15,30 @@ internal sealed partial class MainForm
         private int _gridBadgeHeight;
         private string _gridAddedCaption = "";
         private string _gridRemovedCaption = "";
+        private string _gridChangedCaption = "";
+        private Size _gridChangedBadgeSize;
         private LinkLabel? _removedRowsLink;
         private string[] _removedGridRows = Array.Empty<string>();
         internal int? GridRemovalVersion { get; set; }
 
         internal void ConfigureGridChangeBadges(Font font) => _gridBadgeFont = font;
 
-        private void MeasureGridChangeBadges()
+        private void MeasureGridChangeBadges(string badge)
         {
-            if (_gridBadgeWidth != 0 || _gridBadgeFont is not { } font) return;
+            if (_gridBadgeFont is not { } font) return;
+            const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+            if (badge == "Changed")
+            {
+                if (_gridChangedBadgeSize.IsEmpty)
+                {
+                    _gridChangedCaption = ManagerLocalization.Translate("Changed");
+                    _gridChangedBadgeSize = TextRenderer.MeasureText(_gridChangedCaption, font, Size.Empty, flags);
+                }
+                return;
+            }
+            if (_gridBadgeWidth != 0) return;
             _gridAddedCaption = ManagerLocalization.Translate("ADDED");
             _gridRemovedCaption = ManagerLocalization.Translate("REMOVED");
-            const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
             var added = TextRenderer.MeasureText(_gridAddedCaption, font, Size.Empty, flags);
             var removed = TextRenderer.MeasureText(_gridRemovedCaption, font, Size.Empty, flags);
             _gridBadgeWidth = Math.Max(added.Width, removed.Width);
@@ -66,7 +78,7 @@ internal sealed partial class MainForm
             {
                 var help = original.Length == 0 ? note : note + Environment.NewLine + original;
                 if (old is not null && old.Help == help && old.Badge == badge && cell.ToolTipText == help) return;
-                if (badge is not null) MeasureGridChangeBadges();
+                if (badge is not null) MeasureGridChangeBadges(badge);
                 _gridChangeMarks ??= new();
                 _gridChangeMarks[cell] = new GridChangeMark(original, help, badge);
                 cell.ToolTipText = help;
@@ -103,12 +115,14 @@ internal sealed partial class MainForm
             {
                 graphics.SetClip(e.ClipBounds, CombineMode.Intersect);
                 var inset = Math.Max(1, (int)Math.Round(DeviceDpi / 96f));
-                var badgeWidth = _gridBadgeWidth + inset * 8;
+                var namedChange = mark.Badge == "Changed";
+                var badgeWidth = (namedChange ? _gridChangedBadgeSize.Width : _gridBadgeWidth) + inset * 8;
                 if (mark.Badge is not null && _gridBadgeFont is not null && !e.Handled &&
                     bounds.Width >= badgeWidth + inset * 8 + (e.CellStyle!.Font ?? Font).Height)
                 {
                     e.Paint(e.ClipBounds, e.PaintParts & ~DataGridViewPaintParts.ContentForeground);
-                    var height = Math.Min(bounds.Height - inset * 4, _gridBadgeHeight + inset * 2);
+                    var textHeight = namedChange ? _gridChangedBadgeSize.Height : _gridBadgeHeight;
+                    var height = Math.Min(bounds.Height - inset * 4, textHeight + inset * 2);
                     var badge = new Rectangle(bounds.Right - badgeWidth - inset * 5,
                         bounds.Y + (bounds.Height - height) / 2, badgeWidth, height);
                     var textBounds = Rectangle.FromLTRB(bounds.Left + inset * 4, bounds.Top, badge.Left - inset * 5, bounds.Bottom);
@@ -118,7 +132,11 @@ internal sealed partial class MainForm
                         TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine |
                         TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
                     PaintEquipmentChangeBadge(graphics, mark.Badge, _gridBadgeFont, badge, inset * 3,
-                        mark.Badge == "ADDED" ? _gridAddedCaption : _gridRemovedCaption);
+                        namedChange ? _gridChangedCaption : mark.Badge == "ADDED" ? _gridAddedCaption : _gridRemovedCaption);
+                }
+                else if (namedChange)
+                {
+                    if (!e.Handled) e.Paint(e.ClipBounds, e.PaintParts);
                 }
                 else
                 {
@@ -163,7 +181,7 @@ internal sealed partial class MainForm
     }
 
     private static void MarkGridValue(SmoothDataGridView grid, DataGridViewCell cell, string? saved, string current,
-        ConfigTupleFieldKind kind = ConfigTupleFieldKind.Raw)
+        ConfigTupleFieldKind kind = ConfigTupleFieldKind.Raw, string? badge = null)
     {
         if (saved is null || StringComparer.Ordinal.Equals(saved, current))
         {
@@ -180,7 +198,7 @@ internal sealed partial class MainForm
             current = ManagerLocalization.Translate(current.Equals("true", StringComparison.OrdinalIgnoreCase) ? "true" : "false");
         }
         grid.MarkPendingGridCell(cell, !StringComparer.Ordinal.Equals(saved, current)
-            ? ManagerLocalization.Lookup("Ui.Grid.ChangedValue", saved, current) : null);
+            ? ManagerLocalization.Lookup("Ui.Grid.ChangedValue", saved, current) : null, badge);
     }
 
     private static void MarkAddedGridRow(SmoothDataGridView grid, DataGridViewRow row, bool added) =>
@@ -193,6 +211,13 @@ internal sealed partial class MainForm
     {
         if (row.DataGridView is not SmoothDataGridView grid || _document is null) return;
         var saved = SavedGridEntryValue(entry);
+        if (entry.ParentKey is RedSamTableKey or BlueSamTableKey && entry.Kind == ConfigValueKind.Boolean &&
+            saved is not null && grid.Columns.Contains("value"))
+        {
+            grid.MarkPendingGridCell(row.Cells["value"], null);
+            MarkGridValue(grid, row.Cells[0], saved, entry.ValueText, ConfigTupleFieldKind.Boolean, "Changed");
+            return;
+        }
         MarkAddedGridRow(grid, row, saved is null);
         if (grid.Columns.Contains("value"))
         {

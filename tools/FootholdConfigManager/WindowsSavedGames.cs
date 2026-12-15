@@ -4,7 +4,7 @@ namespace FootholdConfigManager;
 
 internal static class WindowsSavedGames
 {
-    private static readonly Guid SavedGamesId = new("4C5C32FF-BB9D-43B0-B5B4-2D72E54EAAA4");
+    internal static readonly Guid SavedGamesId = new("4C5C32FF-BB9D-43B0-B5B4-2D72E54EAAA4");
     private static readonly Guid DownloadsId = new("374DE290-123F-4565-9164-39C4925E467B");
     private const uint DontVerify = 0x00004000;
 

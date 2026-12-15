@@ -241,6 +241,8 @@ internal sealed class FilePatchEnvelopeCacheConverter : System.Text.Json.Seriali
 internal sealed record MissionFilesApplyItem(string SourcePath, string? OutputPath, string? Sha256, string? Error)
 {
     public IReadOnlyDictionary<string, string> ConfigSha256 { get; init; } = new Dictionary<string, string>();
+    public bool LockedReinstallation { get; init; }
+    public bool RecoveredAsCopy { get; init; }
 }
 internal sealed record MissionFilesApplyResult(IReadOnlyList<MissionFilesApplyItem> Items, bool Cancelled);
 internal sealed record MissionFilesRoot(string Id, string Name, string MissionsDirectory)
@@ -427,12 +429,20 @@ internal sealed class MissionFileUpdateService : IDisposable
                 {
                     if (token.IsCancellationRequested) { cancelled = true; break; }
                     MissionFilesApplyItem item;
-                    try { item = WriteCopy(row, merge, token, directory ?? (row.IsCurrentVersion ? Path.GetDirectoryName(row.Identity.Path)! : row.DefaultOutputDirectory ?? Path.GetDirectoryName(row.Identity.Path)!), names?[row.Identity.Path], row.IsCurrentVersion && directory is null); }
+                    var replaceCurrent = row.IsCurrentVersion && directory is null;
+                    try { item = WriteCopy(row, merge, token, directory ?? (row.IsCurrentVersion ? Path.GetDirectoryName(row.Identity.Path)! : row.DefaultOutputDirectory ?? Path.GetDirectoryName(row.Identity.Path)!), names?[row.Identity.Path], replaceCurrent); }
                     catch (OperationCanceledException) when (token.IsCancellationRequested) { cancelled = true; break; }
                     catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or System.Text.DecoderFallbackException)
-                    { item = new(row.Identity.Path, null, null, error.Message); }
+                    {
+                        const int sharingViolation = unchecked((int)0x80070020);
+                        const int lockViolation = unchecked((int)0x80070021);
+                        item = new(row.Identity.Path, null, null, error.Message)
+                        {
+                            LockedReinstallation = replaceCurrent && error is IOException && error.HResult is sharingViolation or lockViolation
+                        };
+                    }
                     results.Add(item);
-                    if (row.IsCurrentVersion && directory is null && item.OutputPath is not null)
+                    if (replaceCurrent && item.OutputPath is not null)
                     { Evict(row.Identity.Path); Prepared = null; }
                     // Move is the commit point. Report it before observing subsequent cancellation.
                     progress.Report(item);

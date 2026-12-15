@@ -6342,10 +6342,22 @@ do
 
     local scheduleRemoveCratesNearby = Foothold_ctld.__RemoveCratesNearby
     function Foothold_ctld:__RemoveCratesNearby(delay, group, unit, crates)
-      -- This runs before MOOSE schedules the removal notification.
+      -- Cancel the shipment before the tracker can treat manual removal as cargo loss.
+      local carriers
       for _, cargo in pairs(crates) do
         local entry = zoneSupplyCrates[cargo]
-        if entry and entry.specialDeliveryRun then clearUntouchedShipment(entry.specialDeliveryRun) end
+        local run = entry and entry.specialDeliveryRun
+        if run and run.offer.run == run then
+          if #run.order.pieces > 1 then
+            -- A sibling crate may have been loaded or unloaded since the last tracking tick.
+            carriers = carriers or getGroundCrewSupplyCarriers(side)
+            for i,piece in ipairs(run.order.pieces) do
+              local ref = run.objects[i]
+              piece.aboard = ref and carriers[ref.id] ~= nil
+            end
+          end
+          close(run, true)
+        end
       end
       return scheduleRemoveCratesNearby(self, delay, group, unit, crates)
     end

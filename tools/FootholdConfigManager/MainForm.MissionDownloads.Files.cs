@@ -590,11 +590,16 @@ internal sealed partial class MainForm
                         catch (OperationCanceledException) { throw; }
                         catch (Exception error) { configPreparationError = error.Message; }
                     }
-                    var applied = await _missionFilesService!.ApplyWithOutputNamesAsync(preparation, paths, CreateMissionFilesConfigMerger(),
-                        new Progress<MissionFilesApplyItem>(item => {
+                    var applyProgress = new Progress<MissionFilesApplyItem>(item => {
                             if (!_updatesDisposed && generation == _missionFilesOperationGeneration)
                                 progress.Report(new LoadingProgress(ManagerLocalization.Translate("Creating {0}…", Path.GetFileName(item.SourcePath))));
-                        }), token, outputDirectory, outputNames, allowCurrentReinstallation: allowReinstallation);
+                        });
+                    var applied = await _missionFilesService!.ApplyWithOutputNamesAsync(preparation, paths, CreateMissionFilesConfigMerger(),
+                        applyProgress, token, outputDirectory, outputNames, allowCurrentReinstallation: allowReinstallation);
+                    _missionFilesApplied = applied;
+                    if (!applied.Cancelled && applied.Items.Any(item => item.LockedReinstallation))
+                        applied = await RecoverLockedMissionFilesAsync(applied, preparation, release, current.FilesEnvelope.Data!,
+                            roots, applyProgress, token);
                     _missionFilesApplied = applied;
                     committedMissions = applied;
                     RecordInstalledMissionWarehouseSources(applied.Items.Where(item => item.OutputPath is not null && item.Error is null)
@@ -602,11 +607,19 @@ internal sealed partial class MainForm
                     if (RememberMissionMapUpdates(MissionUpdateProgress.FilesOnly(preparation, roots, release.Tag, applied)) is { } progressWarning)
                         outcomes.Add(progressWarning);
                     cancelled = applied.Cancelled;
-                    var successes = applied.Items.Where(item => item.OutputPath is not null).Select(item => item.SourcePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    var successes = applied.Items.Where(item => item.OutputPath is not null && !item.RecoveredAsCopy)
+                        .Select(item => item.SourcePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    var recoveryCopies = applied.Items.Where(item => item.RecoveredAsCopy)
+                        .Select(item => item.SourcePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
                     foreach (var plan in plans)
                     {
                         if (!plan.SourcePaths.Any(successes.Contains))
-                        { configOutcomes[plan.Path] = ("skipped", ManagerLocalization.Translate("No applicable mission copy succeeded.")); continue; }
+                        {
+                            configOutcomes[plan.Path] = ("skipped", ManagerLocalization.Translate(plan.SourcePaths.Any(recoveryCopies.Contains)
+                                ? "The instance Config was kept because the update was saved as a separate copy."
+                                : "No applicable mission copy succeeded."));
+                            continue;
+                        }
                         if (plan.Error is not null) { configOutcomes[plan.Path] = ("failed", plan.Error); continue; }
                         token.ThrowIfCancellationRequested();
                         if (_updatesDisposed) return;
@@ -694,6 +707,91 @@ internal sealed partial class MainForm
             if (_missionCloseRequested && !IsDisposed && !Disposing) { _missionCloseRequested = false; Close(); }
         }
     }
+    private async Task<MissionFilesApplyResult> RecoverLockedMissionFilesAsync(MissionFilesApplyResult applied,
+        MissionFilesPreparation original, FootholdReleaseInfo release, FilePatchEnvelope envelope,
+        MissionFilesRoot[] roots, IProgress<MissionFilesApplyItem> progress, CancellationToken token)
+    {
+        var items = applied.Items.ToArray();
+        var external = CaptureMissionFilesExternalPaths();
+        var service = _missionFilesService!;
+        try
+        {
+            for (var index = 0; index < items.Length; index++)
+            {
+                if (!items[index].LockedReinstallation) continue;
+                token.ThrowIfCancellationRequested();
+                var path = items[index].SourcePath;
+                var source = original.Compatible[path];
+                var directory = source.DefaultOutputDirectory ?? Path.GetDirectoryName(path)!;
+                var row = original.Rows.Single(candidate => PathsEqual(candidate.Path, path));
+                var root = roots.FirstOrDefault(candidate => candidate.Id == row.GroupId);
+                var target = root is null ? null : new DcsServerTarget(root.Id, root.Name, root.MissionsDirectory);
+                var running = await Task.Run(() => ReadMissionRecoveryStateAsync(target, path, token), token);
+                token.ThrowIfCancellationRequested();
+                using var dialog = CreateMissionFilesRecoveryDialog(path, directory, running == true, ApplyAsync, token);
+                using var modal = _loadingScreen?.SuspendForModal(dialog);
+                dialog.ShowDialog(this);
+                if (dialog.Tag is not MissionFilesApplyItem recovered) break;
+                items[index] = recovered;
+                _missionFilesApplied = new(Array.AsReadOnly(items), false);
+
+                async Task<MissionFilesApplyItem> ApplyAsync(string? filename)
+                {
+                    token.ThrowIfCancellationRequested();
+                    var prepared = service.Prepared ?? await PrepareMissionFilesSharedAsync(release, envelope, roots, external,
+                        null, token, refreshInventory: true);
+                    if (!prepared.Compatible.TryGetValue(path, out var candidate) || candidate.Identity != source.Identity)
+                        return new(path, null, null, ManagerLocalization.Translate("This mission changed. Refresh missions before trying again."));
+
+                    if (filename is null)
+                    {
+                        var active = await Task.Run(() => ReadMissionRecoveryStateAsync(target, path, token), token);
+                        if (active != false)
+                            return new(path, null, null, ManagerLocalization.Translate(active == true
+                                ? "DCS still reports this mission is running."
+                                : "The Manager could not verify that this mission is stopped. Create a separate copy or try again."));
+                    }
+
+                    var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                        { [path] = filename ?? Path.GetFileName(path) };
+                    var attempt = await service.ApplyWithOutputNamesAsync(prepared, [path], CreateMissionFilesConfigMerger(),
+                        progress, token, filename is null ? null : directory, names, allowCurrentReinstallation: true);
+                    if (attempt.Items.Count == 0) token.ThrowIfCancellationRequested();
+                    var result = attempt.Items.Single();
+                    return result with { RecoveredAsCopy = filename is not null && result.OutputPath is not null };
+                }
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        return new(Array.AsReadOnly(items), token.IsCancellationRequested);
+    }
+
+    private static async Task<bool?> ReadMissionRecoveryStateAsync(DcsServerTarget? target, string sourcePath, CancellationToken token)
+    {
+        if (target is null || sourcePath.EndsWith(".miz.orig", StringComparison.OrdinalIgnoreCase)) return null;
+        try
+        {
+            var platform = new DcsDedicatedServerPlatform();
+            var snapshot = platform.CaptureCapabilities(token);
+            if (snapshot.UnavailableReason is not null) return null;
+            var local = platform.ResolveLocalTarget(target, snapshot, token);
+            if (local is null)
+                return platform.CaptureRegistrationTarget(target, snapshot, token) is not null ? false : null;
+
+            using var client = new DcsWebGuiClient(local.Endpoint, local.Process.InstallationDirectory);
+            var reportedRoot = await client.GetDefaultMissionsDirectoryAsync(token).ConfigureAwait(false);
+            if (!PathsEqual(platform.CanonicalPath(reportedRoot), local.CanonicalMissionsDirectory)) return null;
+            var state = await client.GetMissionStateAsync(token).ConfigureAwait(false);
+            if (state.Mode != 4 || string.IsNullOrEmpty(state.CurrentPath) || !Path.IsPathFullyQualified(state.CurrentPath)
+                || !platform.IsCurrent(local.Process)) return null;
+            return PathsEqual(platform.CanonicalPath(sourcePath), platform.CanonicalPath(state.CurrentPath));
+        }
+        catch (Exception error) when (!token.IsCancellationRequested && (DcsDedicatedServerPlatform.Unavailable(error)
+            || error is HttpRequestException or System.Text.Json.JsonException or System.Security.Cryptography.CryptographicException
+                or OperationCanceledException or KeyNotFoundException or FormatException))
+        { return null; }
+    }
+
     // Final projection uses only the admitted selection and recorded results, never another inspection.
     private void PresentMissionFilesOutcomes(IReadOnlyList<string> paths,
         IReadOnlyDictionary<string, (string State, string Reason)> configOutcomes,

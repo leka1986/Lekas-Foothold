@@ -28,6 +28,7 @@ internal sealed class RuntimeSettings
     public string? LastImportConfigDirectory { get; set; }
     public List<string> RecentConfigPaths { get; set; } = new();
     public List<ServerProfileSettings> ServerProfiles { get; set; } = new();
+    public List<SavedRemoteInstance> RemoteInstances { get; set; } = new();
     public List<MissionMapUpdate> MissionMapUpdates { get; set; } = new();
     public bool MissionScanCustomSourcesOnly { get; set; }
     public bool AutomaticMissionScan { get; set; } = true;
@@ -69,6 +70,8 @@ internal sealed class RuntimeSettings
         loaded.RecentConfigPaths = NormalizePaths(loaded.RecentConfigPaths);
         loaded.DeployTargetFolders = NormalizePaths(loaded.DeployTargetFolders);
         loaded.ServerProfiles = NormalizeServerProfiles(loaded.ServerProfiles);
+        loaded.RemoteInstances ??= new();
+        loaded.RemoteInstances.RemoveAll(instance => instance is null || !instance.IsValid);
         loaded.MissionMapUpdates ??= new();
         loaded.UiZoomPercent = Math.Clamp(loaded.UiZoomPercent, 80, 130);
         loaded.UiZoomUserSelected ??= true; // Legacy settings already contain a saved preferred zoom.
@@ -313,4 +316,29 @@ internal sealed class ServerProfileSettings
     public bool DeployTarget { get; set; }
     public string? MissionDirectory { get; set; }
     public Dictionary<string, string> ActivePresetIds { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+}
+
+internal sealed record SavedRemoteInstance(
+    string Host, int Port, bool UseHttps, string User, string SavedGames, string Profile, string File)
+{
+    internal bool IsValid =>
+        Uri.CheckHostName(Host) != UriHostNameType.Unknown && Port is >= 1 and <= 65535
+        && !string.IsNullOrWhiteSpace(User) && !string.IsNullOrWhiteSpace(Profile)
+        && !string.IsNullOrEmpty(SavedGames) && SavedGames.Length >= 3 && SavedGames[1] == ':'
+        && System.IO.Path.IsPathFullyQualified(SavedGames)
+        && RuntimeSettings.SupportedConfigFileNames.Contains(File, StringComparer.Ordinal);
+
+    internal bool MatchesTarget(SavedRemoteInstance other) =>
+        string.Equals(Host, other.Host, StringComparison.OrdinalIgnoreCase)
+        && Port == other.Port && UseHttps == other.UseHttps
+        && string.Equals(Profile, other.Profile, StringComparison.OrdinalIgnoreCase)
+        && string.Equals(File, other.File, StringComparison.Ordinal)
+        && string.Equals(System.IO.Path.TrimEndingDirectorySeparator(SavedGames),
+            System.IO.Path.TrimEndingDirectorySeparator(other.SavedGames), StringComparison.OrdinalIgnoreCase);
+
+    public override string ToString()
+    {
+        var label = $"[{Host}:{Port}] {Profile}";
+        return File == RuntimeSettings.Ww2ConfigFileName ? $"{label} · WW2" : label;
+    }
 }

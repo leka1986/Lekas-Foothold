@@ -8,17 +8,36 @@ internal sealed partial class MainForm
     // Its non-client bar uses the same geometry and paint as the manager's bars.
     internal sealed class PopupScrollbarWindow : NativeWindow, IDisposable
     {
+        private const int HorizontalHit = 6, VerticalHit = 7;
         private readonly Control _owner;
-        private bool _hover, _dragging;
+        private readonly bool _dialogControl;
+        private int _hover, _dragging;
         private bool _instantOpening;
         private int _grabOffset;
         private IntPtr _previousCapture;
 
         internal PopupScrollbarWindow(ComboBox owner) => _owner = owner;
         internal PopupScrollbarWindow(ListBox owner) => _owner = owner;
+
+        // The dialog owns the scrollable control, including any handle it recreates.
+        internal static void AttachToDialogControl(Control control)
+        {
+            var presenter = new PopupScrollbarWindow(control);
+            control.HandleCreated += (_, _) => presenter.Attach();
+            control.HandleDestroyed += (_, _) => { presenter.EndDrag(); presenter.ReleaseHandle(); };
+            control.Disposed += (_, _) => presenter.Dispose();
+            if (control.IsHandleCreated) presenter.Attach();
+        }
+
+        private PopupScrollbarWindow(Control owner)
+        {
+            _owner = owner;
+            _dialogControl = true;
+        }
+
         internal void Attach()
         {
-            if (_owner is ListBox)
+            if (_owner is not ComboBox)
             {
                 if (Handle != _owner.Handle) { ReleaseHandle(); AssignHandle(_owner.Handle); }
                 return;
@@ -37,36 +56,76 @@ internal sealed partial class MainForm
         internal void PrepareInstantOpening() => _instantOpening = true;
         internal void CancelInstantOpening() => _instantOpening = false;
 
-        private bool Geometry(out Rectangle bar, out Rectangle thumb, out ScrollInfo scroll)
+        private readonly record struct Track(int Hit, Rectangle Bounds, Rectangle Thumb, ScrollInfo Range)
         {
-            bar = thumb = Rectangle.Empty;
-            scroll = new ScrollInfo { Size = (uint)Marshal.SizeOf<ScrollInfo>(), Mask = 7 };
-            var info = new BarInfo { Size = (uint)Marshal.SizeOf<BarInfo>() };
-            if (!GetWindowRect(Handle, out var window) || !GetScrollBarInfo(Handle, -5, ref info) ||
-                !GetScrollInfo(Handle, 1, ref scroll) || info.Bounds.Right <= info.Bounds.Left) return false;
-            bar = new Rectangle(info.Bounds.Left - window.Left, info.Bounds.Top - window.Top,
-                info.Bounds.Right - info.Bounds.Left, info.Bounds.Bottom - info.Bounds.Top);
-            thumb = SlimScrollbarWindow.CalculateThumbBounds(true, bar.Size, scroll.Min, scroll.Max,
-                (int)scroll.Page, scroll.Position, _owner.Font.SizeInPoints / BaseFontSize * _owner.DeviceDpi / 96f, true);
-            if (!thumb.IsEmpty) thumb.Offset(bar.Location);
-            return !thumb.IsEmpty;
+            internal bool Vertical => Hit == VerticalHit;
+            internal bool Visible => Hit != 0;
+            internal int Coordinate(Point point) => Vertical ? point.Y : point.X;
+            internal int ThumbStart => Vertical ? Thumb.Top : Thumb.Left;
+            internal int ThumbLength => Vertical ? Thumb.Height : Thumb.Width;
+            internal int TrackStart => Vertical ? Bounds.Top : Bounds.Left;
+            internal int Travel => (Vertical ? Bounds.Height : Bounds.Width) - ThumbLength;
         }
 
-        private void Draw(IntPtr providedDc = default)
+        private Track GetTrack(int hit, NativeRect window)
         {
-            if (!Geometry(out var bar, out var thumb, out _)) return;
+            var vertical = hit == VerticalHit;
+            var scroll = new ScrollInfo { Size = (uint)Marshal.SizeOf<ScrollInfo>(), Mask = 7 };
+            var info = new BarInfo { Size = (uint)Marshal.SizeOf<BarInfo>() };
+            const uint invisible = 0x8000, offscreen = 0x10000;
+            if (!GetScrollBarInfo(Handle, vertical ? -5 : -6, ref info)
+                || (_dialogControl && (info.State & (invisible | offscreen)) != 0)
+                || !GetScrollInfo(Handle, vertical ? 1 : 0, ref scroll)
+                || info.Bounds.Right <= info.Bounds.Left || info.Bounds.Bottom <= info.Bounds.Top) return default;
+            var bar = Rectangle.FromLTRB(info.Bounds.Left - window.Left, info.Bounds.Top - window.Top,
+                info.Bounds.Right - window.Left, info.Bounds.Bottom - window.Top);
+            var thumb = SlimScrollbarWindow.CalculateThumbBounds(vertical, bar.Size, scroll.Min, scroll.Max,
+                (int)scroll.Page, scroll.Position, _owner.Font.SizeInPoints / BaseFontSize * _owner.DeviceDpi / 96f, true);
+            if (!thumb.IsEmpty) thumb.Offset(bar.Location);
+            if (!_dialogControl && thumb.IsEmpty) return default;
+            return new Track(hit, bar, thumb, scroll);
+        }
+
+        private Track GetTrack(int hit) => GetWindowRect(Handle, out var window) ? GetTrack(hit, window) : default;
+
+        private int TrackAt(Point point)
+        {
+            if (GetTrack(VerticalHit).Bounds.Contains(point)) return VerticalHit;
+            return _dialogControl && GetTrack(HorizontalHit).Bounds.Contains(point) ? HorizontalHit : 0;
+        }
+
+        private bool Draw(IntPtr providedDc = default)
+        {
+            if (!GetWindowRect(Handle, out var window)) return false;
+            var vertical = GetTrack(VerticalHit, window);
+            var horizontal = _dialogControl ? GetTrack(HorizontalHit, window) : default;
+            if (!vertical.Visible && !horizontal.Visible) return false;
             var dc = providedDc != IntPtr.Zero ? providedDc : GetWindowDC(Handle);
-            if (dc == IntPtr.Zero) return;
+            if (dc == IntPtr.Zero) return false;
             try
             {
                 using var graphics = Graphics.FromHdc(dc);
-                using var buffer = BufferedGraphicsManager.Current.Allocate(graphics, bar);
-                SlimScrollbarWindow.DrawPresentation(buffer.Graphics, bar, thumb, _hover || _dragging);
-                buffer.Render(graphics);
-                if (_owner is ComboBox && GetWindowRect(Handle, out var window))
+                DrawTrack(vertical);
+                DrawTrack(horizontal);
+                if (vertical.Visible && horizontal.Visible)
+                {
+                    var corner = new Rectangle(vertical.Bounds.Left, horizontal.Bounds.Top, vertical.Bounds.Width, horizontal.Bounds.Height);
+                    SlimScrollbarWindow.DrawPresentation(graphics, corner, Rectangle.Empty, false);
+                }
+                if (_owner is ComboBox)
                 {
                     using var border = new Pen(ControlBorderColor);
                     graphics.DrawRectangle(border, 0, 0, window.Right - window.Left - 1, window.Bottom - window.Top - 1);
+                }
+                return true;
+
+                void DrawTrack(Track track)
+                {
+                    if (!track.Visible) return;
+                    using var buffer = BufferedGraphicsManager.Current.Allocate(graphics, track.Bounds);
+                    SlimScrollbarWindow.DrawPresentation(buffer.Graphics, track.Bounds, track.Thumb,
+                        _hover == track.Hit || _dragging == track.Hit);
+                    buffer.Render(graphics);
                 }
             }
             finally { if (providedDc == IntPtr.Zero) ReleaseDC(Handle, dc); }
@@ -80,17 +139,39 @@ internal sealed partial class MainForm
             return new Point(point.X - window.Left, point.Y - window.Top);
         }
 
-        private void ScrollTo(int value, ScrollInfo info)
+        private void ScrollTo(Track track, int value)
         {
-            var maximum = Math.Max(info.Min, info.Max - (int)info.Page + 1);
-            SendMessage(Handle, 0x0197, new IntPtr(Math.Clamp(value, info.Min, maximum)), IntPtr.Zero); // LB_SETTOPINDEX
-            Draw();
+            var range = track.Range;
+            var maximum = Math.Max(range.Min, range.Max - (int)range.Page + 1);
+            var position = Math.Clamp(value, range.Min, maximum);
+            switch (_owner)
+            {
+                case ScrollableControl container:
+                    var offset = container.AutoScrollPosition;
+                    container.AutoScrollPosition = track.Vertical ? new Point(-offset.X, position) : new Point(position, -offset.Y);
+                    break;
+                case RichTextBox:
+                    var point = new NativePoint();
+                    SendMessage(Handle, 0x04DD, IntPtr.Zero, ref point); // EM_GETSCROLLPOS
+                    if (track.Vertical) point.Y = position;
+                    else point.X = position;
+                    SendMessage(Handle, 0x04DE, IntPtr.Zero, ref point); // EM_SETSCROLLPOS
+                    break;
+                default:
+                    if (track.Vertical)
+                        SendMessage(Handle, 0x0197, new IntPtr(position), IntPtr.Zero); // LB_SETTOPINDEX
+                    else
+                        SendMessage(Handle, 0x0114, new IntPtr((Math.Min(position, ushort.MaxValue) << 16) | 4),
+                            IntPtr.Zero); // WM_HSCROLL / SB_THUMBPOSITION
+                    break;
+            }
         }
 
         internal void EndDrag()
         {
-            if (!_dragging) return;
-            _dragging = false;
+            _hover = 0;
+            if (_dragging == 0) return;
+            _dragging = 0;
             if (GetCapture() == Handle && _previousCapture != Handle)
             {
                 if (_owner is ComboBox { DroppedDown: true } && _previousCapture != IntPtr.Zero) SetCapture(_previousCapture);
@@ -118,62 +199,66 @@ internal sealed partial class MainForm
             switch (message.Msg)
             {
                 case 0x0085: // WM_NCPAINT: never flash the native white track first.
-                    if (Geometry(out _, out _, out _)) { Draw(); message.Result = IntPtr.Zero; return; }
+                    if (Draw()) { message.Result = IntPtr.Zero; return; }
                     break;
                 case 0x00A1: // WM_NCLBUTTONDOWN
                 case 0x00A3: // WM_NCLBUTTONDBLCLK
                 case 0x0201: // Captured popup input arrives as client mouse messages.
                 case 0x0203:
-                    if (Geometry(out var bar, out var thumb, out var info))
+                    var point = Pointer(message.LParam, message.Msg is 0x0201 or 0x0203);
+                    var hit = TrackAt(point);
+                    if (hit == 0) break;
+                    var track = GetTrack(hit);
+                    if (track.Thumb.Contains(point))
                     {
-                        var point = Pointer(message.LParam, message.Msg is 0x0201 or 0x0203);
-                        if (!bar.Contains(point)) break;
-                        var y = point.Y;
-                        if (y >= thumb.Top && y < thumb.Bottom)
-                        {
-                            _grabOffset = y - thumb.Top; _dragging = true;
-                            _previousCapture = GetCapture();
-                            if (_previousCapture != Handle) SetCapture(Handle);
-                        }
-                        else ScrollTo(info.Position + (y < thumb.Top ? -(int)info.Page : (int)info.Page), info);
-                        Draw(); message.Result = IntPtr.Zero; return;
+                        _grabOffset = track.Coordinate(point) - track.ThumbStart;
+                        _dragging = hit;
+                        _previousCapture = GetCapture();
+                        if (_previousCapture != Handle) SetCapture(Handle);
                     }
-                    break;
-                case 0x00A0: // WM_NCMOUSEMOVE
-                    if ((int)message.WParam == 7)
+                    else if (!track.Thumb.IsEmpty)
                     {
-                        if (!_hover)
+                        var page = (int)track.Range.Page;
+                        ScrollTo(track, track.Range.Position + (track.Coordinate(point) < track.ThumbStart ? -page : page));
+                    }
+                    Draw(); message.Result = IntPtr.Zero; return;
+                case 0x00A0: // WM_NCMOUSEMOVE
+                    var hovered = (int)message.WParam;
+                    if (hovered == VerticalHit || _dialogControl && hovered == HorizontalHit)
+                    {
+                        if (_hover == 0)
                         {
                             var tracking = new Tracking { Size = (uint)Marshal.SizeOf<Tracking>(), Flags = 2 | 16, Window = Handle };
                             TrackMouseEvent(ref tracking);
                         }
-                        _hover = true; Draw(); message.Result = IntPtr.Zero; return;
+                        _hover = hovered; Draw(); message.Result = IntPtr.Zero; return;
                     }
                     break;
                 case 0x02A2: // WM_NCMOUSELEAVE
-                    _hover = false; Draw(); message.Result = IntPtr.Zero; return;
+                    _hover = 0; Draw(); message.Result = IntPtr.Zero; return;
                 case 0x0200: // WM_MOUSEMOVE while captured
-                    if (_dragging && Geometry(out var track, out var draggingThumb, out var range))
+                    var pointer = Pointer(message.LParam, true);
+                    if (_dragging != 0)
                     {
-                        var travel = track.Height - draggingThumb.Height;
-                        if (travel > 0) ScrollTo(range.Min + (int)Math.Round((double)Math.Clamp(
-                            Pointer(message.LParam, true).Y - track.Top - _grabOffset, 0, travel) / travel *
-                            (Math.Max(range.Min, range.Max - (int)range.Page + 1) - range.Min)), range);
-                        message.Result = IntPtr.Zero; return;
+                        var draggedTrack = GetTrack(_dragging);
+                        var range = draggedTrack.Range;
+                        if (draggedTrack.Travel > 0)
+                            ScrollTo(draggedTrack, range.Min + (int)Math.Round((double)Math.Clamp(
+                                draggedTrack.Coordinate(pointer) - draggedTrack.TrackStart - _grabOffset, 0, draggedTrack.Travel) /
+                                draggedTrack.Travel * (Math.Max(range.Min, range.Max - (int)range.Page + 1) - range.Min)));
+                        Draw(); message.Result = IntPtr.Zero; return;
                     }
-                    if (Geometry(out var hoverBar, out _, out _) && hoverBar.Contains(Pointer(message.LParam, true)))
-                    {
-                        _hover = true; Draw(); message.Result = IntPtr.Zero; return;
-                    }
-                    if (_hover) { _hover = false; Draw(); }
+                    var hover = TrackAt(pointer);
+                    if (_hover != hover) { _hover = hover; Draw(); }
+                    if (hover != 0) { message.Result = IntPtr.Zero; return; }
                     break;
                 case 0x0202: // WM_LBUTTONUP
-                    if (_dragging) { EndDrag(); Draw(); message.Result = IntPtr.Zero; return; }
+                    if (_dragging != 0) { EndDrag(); Draw(); message.Result = IntPtr.Zero; return; }
                     break;
-                case 0x0215: _dragging = false; break; // WM_CAPTURECHANGED
+                case 0x0215: _dragging = 0; break; // WM_CAPTURECHANGED
             }
             base.WndProc(ref message);
-            if (message.Msg is 0x000F or 0x0115 or 0x020A or 0x0100 or 0x0005) Draw();
+            if (message.Msg is 0x000F or 0x0114 or 0x0115 or 0x020A or 0x020E or 0x0100 or 0x0005) Draw();
             if (_owner is ListBox && message.Msg is 0x0197 or 0x0186 or 0x0180 or 0x0182 or 0x0184) Draw();
             if (message.Msg == 0x0317 && message.WParam != IntPtr.Zero && ((long)message.LParam & 2) != 0) Draw(message.WParam);
         }
@@ -184,7 +269,13 @@ internal sealed partial class MainForm
         [StructLayout(LayoutKind.Sequential)] private struct NativePoint { public int X, Y; }
         [StructLayout(LayoutKind.Sequential)] private struct ComboInfo { public int Size; public NativeRect Item, Button; public int State; public IntPtr Combo, Edit, List; }
         [StructLayout(LayoutKind.Sequential)] private struct ScrollInfo { public uint Size, Mask; public int Min, Max; public uint Page; public int Position, TrackPosition; }
-        [StructLayout(LayoutKind.Sequential)] private struct BarInfo { public uint Size; public NativeRect Bounds; public int ButtonSize, ThumbTop, ThumbBottom, Reserved; [MarshalAs(UnmanagedType.ByValArray, SizeConst = 6)] public uint[] State; }
+        [StructLayout(LayoutKind.Sequential)] private struct BarInfo
+        {
+            public uint Size;
+            public NativeRect Bounds;
+            public int ButtonSize, ThumbTop, ThumbBottom, Reserved;
+            public uint State, TopArrowState, BeforeThumbState, ThumbState, AfterThumbState, BottomArrowState;
+        }
         [StructLayout(LayoutKind.Sequential)] private struct Tracking { public uint Size, Flags; public IntPtr Window; public uint Time; }
         [DllImport("user32.dll")] private static extern bool GetComboBoxInfo(IntPtr window, ref ComboInfo info);
         [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
@@ -200,5 +291,6 @@ internal sealed partial class MainForm
         [DllImport("user32.dll")] private static extern bool ReleaseCapture();
         [DllImport("user32.dll")] private static extern bool TrackMouseEvent(ref Tracking tracking);
         [DllImport("user32.dll", EntryPoint = "SendMessageW")] private static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+        [DllImport("user32.dll", EntryPoint = "SendMessageW")] private static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr wParam, ref NativePoint point);
     }
 }

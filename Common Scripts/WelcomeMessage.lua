@@ -2196,7 +2196,7 @@ function HandleEscortLandingForGroupName(groupName, orbitCenter)
         return
     end
 
-    if EscortTakeoffFromGround ~= true then
+    if EscortTakeoffFromGround ~= true and not (state and state.wingManEligible) then
         if state then state.wingManMenuPopulationBlocked = nil end
         if escortRequestMenus[groupName] or menuEscortRequest[groupName] then
             RemoveEscortRequestMenuHandle(groupName)

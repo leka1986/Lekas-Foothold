@@ -15,20 +15,20 @@ internal sealed partial class SignedReleaseService
         ConfigSearchIndex.cs ControlTreeDisposer.cs DcsWeatherCatalog.cs DebouncedSearchQuery.cs
         DuplicateTableRepair.cs ExperimentBootstrap.cs GitHubUpdateChecker.cs GuiMetadata.cs LoadingScreenController.cs
         LoadingScreenForm.cs LuaSyntaxValidator.cs LuaSyntaxValidatorRegressionSelfTest.cs MainForm.CategoryNavigation.cs
-        MainForm.cs MainForm.DropdownTypography.cs MainForm.EquipmentAccessibility.cs MainForm.IncrementalRefresh.cs MainForm.InputChrome.cs MainForm.InstanceImports.cs MainForm.ManagerDataFolder.cs
+        MainForm.cs MainForm.DropdownTypography.cs MainForm.EquipmentAccessibility.cs MainForm.GridChanges.cs MainForm.IncrementalRefresh.cs MainForm.InputChrome.cs MainForm.InstanceImports.cs MainForm.ManagerDataFolder.cs MainForm.ManualDownload.cs MainForm.RemoteNodes.cs
         MainForm.LinkedTable.cs MainForm.LoadingOperations.cs MainForm.ManagedLists.cs MainForm.NewVisibility.cs
         MainForm.AiFlights.cs MainForm.AircraftWeaponsTabs.cs MainForm.DifficultyAdvanced.cs MainForm.OptionsChanged.cs MainForm.PerformanceProbe.cs MainForm.PopupScrollbars.cs MainForm.PreviewAppearance.cs
         MainForm.PreviewStartup.cs MainForm.RequiredAircraft.cs MainForm.RequiredValues.cs MainForm.Scrollbars.cs
         MainForm.SignedRelease.cs MainForm.ResponsiveLayout.cs MainForm.StartupPreparation.cs MainForm.TableSizing.cs MainForm.TemplateWorkspace.cs
         MainForm.TupleChoices.cs MainForm.Updates.cs MainForm.Weather.cs MainForm.EditorSections.cs ManagerBuildInfo.cs ManagerLocalization.cs ManagerTextAliases.json MainForm.Localization.cs ManagerSelfUpdater.cs ManagerSelfUpdater.Completion.cs
         ManagerStartupContext.cs ManagerDataLocation.cs ManagerDataFolderDialog.cs MissionDateTimeSettings.cs MissionOptions.cs MissionOutputFolderStore.cs MissionSourceFolderStore.cs MissionWeather.cs PendingNewItemStore.cs
-        PresetStore.cs Program.cs RadarLoadingForm.cs RuntimeSettings.cs SingleInstanceCoordinator.cs SplashPictureSequence.cs
+        PresetStore.cs Program.cs RadarLoadingForm.cs RemoteCredentials.cs RemoteDraft.cs RemoteWinRm.cs RemoteWinRm.Config.cs RemoteWinRm.Discovery.cs RemoteWinRm.Mission.cs RemoteWinRm.Transfer.cs RuntimeSettings.cs SingleInstanceCoordinator.cs SplashPictureSequence.cs
         StabilityRegressionSelfTest.cs StringListCatalogStore.cs UiViewGeneration.cs UpdateNotificationStore.cs UserExeExporter.cs
         WeatherArtwork.cs WeatherAssemblyInfo.cs WeatherDateTimeInput.Chrome.cs WeatherDateTimeInput.TextEntry.cs
         WeatherExportNames.cs WeatherLua.cs WeatherMizService.cs WeatherPreviewControls.cs WeatherProfileStore.cs
         WeatherScrollHost.cs WeatherSettings.cs WeatherWindCoupling.cs WeatherWindDial.cs WeatherWindow.Bindings.cs
         WeatherWindow.Clouds.cs WeatherWindow.Controls.cs WeatherWindow.cs WeatherWindow.Export.cs WeatherWindow.Focus.cs
-        WeatherWindow.Import.cs WeatherWindow.Localization.cs WeatherWindow.MissionOptions.cs WeatherWindow.Options.cs WeatherWindow.Time.cs WeatherWindow.Visuals.cs
+        WeatherWindow.Fog.cs WeatherWindow.Import.cs WeatherWindow.Localization.cs WeatherWindow.MissionOptions.cs WeatherWindow.Options.cs WeatherWindow.Time.cs WeatherWindow.Visuals.cs
         WeatherWindow.Zoom.cs WheelSafeControls.cs WindowsSavedGames.cs
         MainForm.WarehouseWeaponLocations.cs WarehouseWeaponLocations.cs WarehouseWeaponIds.txt WarehouseWeaponAircraft.txt ReleaseWeaponCatalog.cs WarehouseLayoutProbe.cs
         SignedReleaseContracts.cs SignedReleaseCommands.cs SignedReleaseService.cs SignedReleaseSnapshot.cs SignedReleaseMonitor.cs SignedReleaseDialog.cs

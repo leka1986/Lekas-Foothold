@@ -36,6 +36,10 @@ internal sealed partial class MainForm
     private readonly HashSet<Control> _missionStyledInputs = new();
     private bool _missionPresentationUpdating;
     private readonly Dictionary<long, CheckBox> _missionAssetChecks = new();
+    private SavedRemoteInstance[] _missionRemoteInstances = [];
+    private Control[] _missionLocalOptions = [];
+    private Label? _missionRemoteFolder;
+    private bool _missionRemotePresentation;
     private readonly List<ComboBox> _missionProfileChoices = new();
     private bool _missionDownloadsRendering, _missionDownloadsArranging;
     private int _missionNextProfileId;
@@ -248,7 +252,7 @@ internal sealed partial class MainForm
         if (FindCurrentInstanceProfile() is { } saved) return saved;
         var configPath = _document?.Path ?? "";
         var id = configPath.Length == 0 ? "mission-download-folder" : RuntimeSettings.CreateStableProfileId(configPath);
-        var profile = _missionDestination?.Items.Cast<InstanceItem>().Select(item => item.Profile).FirstOrDefault(item => item.Id == id)
+        var profile = _missionDestination?.Items.OfType<InstanceItem>().Select(item => item.Profile).FirstOrDefault(item => item.Id == id)
             ?? new ServerProfileSettings { Id = id, Name = configPath.Length == 0 ? "Custom folder" : GuessInstanceName(configPath) };
         profile.ConfigPath = configPath;
         return profile;
@@ -276,7 +280,8 @@ internal sealed partial class MainForm
                 IReadOnlyList<ServerProfileSettings> profiles = _settings.ServerProfiles.Count == 0
                     ? new[] { GetMissionDownloadFallback() } : _settings.ServerProfiles;
                 var instances = profiles.Select(profile => (profile.Id, profile.Name, profile.ConfigPath, profile.MissionDirectory)).ToArray();
-                if (contentChanged || !_missionInstanceSnapshot.SequenceEqual(instances))
+                if (contentChanged || !_missionInstanceSnapshot.SequenceEqual(instances)
+                    || !_missionRemoteInstances.SequenceEqual(_settings.RemoteInstances))
                 {
                     ApplyMissionInstanceSnapshot(profiles, instances);
                     contentChanged = true;
@@ -353,6 +358,7 @@ internal sealed partial class MainForm
         (string Id, string Name, string ConfigPath, string? MissionDirectory)[] instances)
     {
         var selected = (_missionDestination!.SelectedItem as InstanceItem)?.Profile.Id;
+        var selectedRemote = _missionDestination.SelectedItem as SavedRemoteInstance;
         var checkedTargets = SelectedMissionConfigTargets.Select(i => i.Profile.Id).ToHashSet();
         _missionDestination.Items.Clear();
         foreach (var check in _missionTargetChecks) check.Dispose();
@@ -366,9 +372,18 @@ internal sealed partial class MainForm
             _missionDestination.Items.Add(item);
             if (profile.ConfigPath.Length > 0) AddMissionConfigTarget(item, checkedTargets.Contains(profile.Id));
         }
-        _missionDestination.SelectedItem = _missionDestination.Items.Cast<InstanceItem>()
-            .FirstOrDefault(i => i.Profile.Id == selected) ?? _missionDestination.Items.Cast<InstanceItem>()
-            .FirstOrDefault(i => PathsEqual(i.Profile.ConfigPath, _document?.Path ?? "")) ?? _missionDestination.Items.Cast<object>().FirstOrDefault();
+        _missionRemoteInstances = _settings.RemoteInstances.ToArray();
+        foreach (var group in _missionRemoteInstances.GroupBy(RemoteMissionDestinationKey, StringComparer.OrdinalIgnoreCase)
+                     .OrderBy(group => group.First().ToString(), StringComparer.OrdinalIgnoreCase))
+            _missionDestination.Items.Add(group.FirstOrDefault(instance => instance.File == RuntimeSettings.DefaultConfigFileName)
+                ?? group.First());
+
+        _missionDestination.SelectedItem = (object?)_missionDestination.Items.OfType<SavedRemoteInstance>()
+            .FirstOrDefault(i => selectedRemote is not null && RemoteMissionDestinationKey(i)
+                .Equals(RemoteMissionDestinationKey(selectedRemote), StringComparison.OrdinalIgnoreCase))
+            ?? _missionDestination.Items.OfType<InstanceItem>().FirstOrDefault(i => i.Profile.Id == selected)
+            ?? _missionDestination.Items.OfType<InstanceItem>().FirstOrDefault(i => PathsEqual(i.Profile.ConfigPath, _document?.Path ?? ""))
+            ?? _missionDestination.Items.Cast<object>().FirstOrDefault();
         if (!_missionTargetsManual) ApplyAutomaticMissionConfigTarget();
         if (selected is not null && (_missionDestination.SelectedItem as InstanceItem)?.Profile.Id != selected)
             _missionCopyWarehouses!.Checked = false;
@@ -385,7 +400,7 @@ internal sealed partial class MainForm
         IReadOnlyList<ServerProfileSettings> profiles = _settings.ServerProfiles.Count == 0
             ? new[] { GetMissionDownloadFallback() } : _settings.ServerProfiles;
         var instances = profiles.Select(profile => (profile.Id, profile.Name, profile.ConfigPath, profile.MissionDirectory)).ToArray();
-        if (_missionInstanceSnapshot.SequenceEqual(instances)) return;
+        if (_missionInstanceSnapshot.SequenceEqual(instances) && _missionRemoteInstances.SequenceEqual(_settings.RemoteInstances)) return;
         UpdateMissionDownloadPresentation(() =>
         {
             _missionDownloadsRendering = true;
@@ -670,6 +685,7 @@ internal sealed partial class MainForm
             }
             finally { _missionDownloadsRendering = false; }
             RefreshMissionDownloadSelection();
+            if (_missionDestination.SelectedItem is SavedRemoteInstance) return;
             await RefreshDedicatedRegistrationTargetsAsync();
             await EnsureMissionWarehouseSourcesAsync();
         };
@@ -767,6 +783,12 @@ internal sealed partial class MainForm
         Add(_missionFileOptions, _missionKeepZip);
         Add(_missionDownloadRight, Separator());
         Add(_missionDownloadRight, changes);
+        _missionLocalOptions = _missionDownloadRight.Controls.Cast<Control>()
+            .Where(control => _missionDownloadRight.GetRow(control) > _missionDownloadRight.GetRow(_missionDestination)).ToArray();
+        _missionRemoteFolder = Text("");
+        _missionRemoteFolder.Name = "MissionDownloadRemoteFolder";
+        _missionRemoteFolder.Visible = false;
+        Add(_missionDownloadRight, _missionRemoteFolder);
         Add(_missionDownloadPage, Separator());
         _missionDownloadAction = new TableLayoutPanel { Name = "MissionDownloadAction", AutoSize = true,
             Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 1 };
@@ -888,7 +910,7 @@ internal sealed partial class MainForm
                 var previousFolder = destination.MissionDirectory;
                 var folderChanged = previousFolder != folder;
                 destination.MissionDirectory = folder;
-                var item = _missionDestination!.Items.Cast<InstanceItem>().FirstOrDefault(candidate => ReferenceEquals(candidate.Profile, destination));
+                var item = _missionDestination!.Items.OfType<InstanceItem>().FirstOrDefault(candidate => ReferenceEquals(candidate.Profile, destination));
                 if (item is null)
                 {
                     item = new InstanceItem(destination);
@@ -996,6 +1018,21 @@ internal sealed partial class MainForm
         if (_missionDownloadsRendering || _missionDirectory is null) return;
         UpdateMissionDownloadPresentation(() =>
         {
+            var remote = _missionDestination?.SelectedItem as SavedRemoteInstance;
+            if (_missionRemotePresentation != (remote is not null))
+            {
+                _missionRemotePresentation = remote is not null;
+                foreach (var control in _missionLocalOptions) control.Visible = remote is null;
+                _missionRemoteFolder!.Visible = remote is not null;
+                _missionMapProgressSummary!.Visible = remote is null;
+                _missionMapProgressContext = null;
+            }
+            if (remote is not null)
+            {
+                RefreshRemoteMissionDownloadSelection(remote, retainResultSummary);
+                return;
+            }
+
             var destination = (_missionDestination?.SelectedItem as InstanceItem)?.Profile;
             var missionDirectory = destination is null ? null : RuntimeSettings.ResolveMissionsDirectory(destination);
             var hasMissionOutput = destination is not null && (_missionCustomFolderEnabled
@@ -1064,6 +1101,25 @@ internal sealed partial class MainForm
             ApplyMissionWarehousePrepareGate();
             RefreshMissionReleaseActions();
         });
+    }
+
+    private static string RemoteMissionDestinationKey(SavedRemoteInstance instance) =>
+        $"{instance.Host}\n{instance.Port}\n{instance.UseHttps}\n{Path.TrimEndingDirectorySeparator(instance.SavedGames)}\n{instance.Profile}";
+
+    private void RefreshRemoteMissionDownloadSelection(SavedRemoteInstance remote, bool retainResultSummary)
+    {
+        if (!retainResultSummary) _missionDownloadResultSummary = null;
+        _missionRemoteFolder!.Text = ManagerLocalization.Translate("Remote Missions folder · {0}",
+            Path.Combine(remote.SavedGames, remote.Profile, "Missions"));
+        RefreshMissionDownloadProgress(null);
+        _missionRemainingMaps!.Text = ManagerLocalization.Translate("Available to download ({0})", _missionAssetChecks.Count);
+        var selected = _missionAssetChecks.Values.Count(check => check.Checked);
+        _missionDownloadSelectionCount!.Text = selected == 1
+            ? ManagerLocalization.Translate("1 map selected") : ManagerLocalization.Translate("{0} maps selected", selected);
+        _missionDownloadSummary!.Text = _missionDownloadResultSummary?.Invoke()
+            ?? ManagerLocalization.Translate("Release missions will be uploaded as supplied. Existing missions will be kept.");
+        _missionPrepare!.Enabled = !_missionDownloadBusy && !_updatesInstalling && !_updatesBusy && selected != 0;
+        RefreshMissionReleaseActions();
     }
 
     private void StyleMissionProfileRow(TableLayoutPanel row, int columnWidth)

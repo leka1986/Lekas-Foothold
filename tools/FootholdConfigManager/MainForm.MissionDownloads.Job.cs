@@ -14,6 +14,11 @@ internal sealed partial class MainForm
         if (_missionDownloadBusy || _configLoadingOperation || _updatesInstalling || _updatesBusy || _missionDownloadRelease is null) return;
         var assets = _missionAssetChecks.Values.Where(check => check.Checked).Select(check => (MissionReleaseAsset)check.Tag!).ToArray();
         if (assets.Length == 0) return;
+        if (_missionDestination?.SelectedItem is SavedRemoteInstance remote)
+        {
+            await RunRemoteMissionDownloadAsync(_missionDownloadRelease, assets, remote);
+            return;
+        }
         var zipOnly = _missionZipOnly!.Checked;
         var registerServer = !zipOnly && CanOfferDownloadServerRegistration && _missionDownloadRegisterServer?.Checked == true;
         var destination = (_missionDestination!.SelectedItem as InstanceItem)?.Profile;
@@ -215,6 +220,113 @@ internal sealed partial class MainForm
                     var folder = Path.GetDirectoryName(result.Installed.Concat(result.SavedZips).First())!;
                     OpenMissionDownloadFolder(folder);
                 }
+            }
+            if (_updatesDisposed) DisposeMissionDownloadState();
+            if (_missionCloseRequested && !IsDisposed && !Disposing) { _missionCloseRequested = false; Close(); }
+        }
+    }
+
+    private async Task RunRemoteMissionDownloadAsync(
+        FootholdReleaseInfo release, MissionReleaseAsset[] assets, SavedRemoteInstance target)
+    {
+        const string title = "Download missions";
+        if (MessageBox.Show(this, ManagerLocalization.Translate("Download the selected maps and install them on {0}? Existing missions will be kept.", target),
+                ManagerLocalization.Translate(title), MessageBoxButtons.YesNo, MessageBoxIcon.Question,
+                MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+
+        var credentialTarget = RemoteCredentials.Target(target.Host, target.Port, target.UseHttps, target.User);
+        var password = RemoteCredentials.Read(credentialTarget) ?? PromptForText(title,
+            ManagerLocalization.Translate("Windows password for {0} on {1}", target.User, target.Host),
+            confirmText: "Connect", password: true);
+        if (string.IsNullOrEmpty(password)) return;
+
+        var connection = new RemoteNodeConnection(target.Host, target.Port, target.User, password, target.SavedGames)
+            { UseHttps = target.UseHttps };
+        _missionDownloadBusy = true;
+        _missionDownloadsPanel!.Enabled = false;
+        _missionDownloadResultDetails!.Hide();
+        _missionDownloadResultsToggle!.Hide();
+        _missionDownloadResultsToggle.Text = ManagerLocalization.Translate("Show installed files");
+        UpdateMissionDownloadLocation(null);
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_updatesLifetime.Token);
+        _missionDownloadCancellation = cancellation;
+        var details = new List<string>();
+        var installed = 0;
+        var kept = 0;
+        var total = 0;
+        var attempted = 0;
+        var cancelled = false;
+        try
+        {
+            RefreshUpdatesPresentation();
+            _missionDownloadService ??= new MissionDownloadService();
+            await RunConfigLoadingAsync(async (progress, token) =>
+            {
+                var prepared = await _missionDownloadService.PrepareAsync(release, assets, progress, token);
+                var missions = prepared.Templates;
+                total = missions.Count;
+                if (missions.Select(mission => mission.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != total)
+                    throw new InvalidDataException(ManagerLocalization.Translate("The selected release ZIPs include duplicate mission filenames."));
+                try
+                {
+                    foreach (var mission in missions)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        attempted++;
+                        progress.Report(new LoadingProgress(ManagerLocalization.Translate("Uploading {0} to {1}…", mission.Name, target.Host), attempted - 1, total));
+                        RemotePublishResult outcome;
+                        try
+                        {
+                            outcome = await RemoteWinRm.InstallMissionAsync(connection, target.Profile,
+                                mission.SourcePath, token, mission.Name, mission.Sha256);
+                        }
+                        catch (Exception error) when (error is IOException or TimeoutException or UnauthorizedAccessException
+                            or System.ComponentModel.Win32Exception or System.Text.Json.JsonException)
+                        {
+                            details.Add(ManagerLocalization.Translate("Could not verify {0} · {1}", mission.Name, error.Message));
+                            break;
+                        }
+
+                        if (outcome.Status == "installed")
+                        {
+                            installed++;
+                            details.Add(ManagerLocalization.Translate("Installed and verified · {0}", mission.Name));
+                        }
+                        else if (outcome.Status == "exists")
+                        {
+                            kept++;
+                            details.Add(ManagerLocalization.Translate("Existing mission kept · {0}", mission.Name));
+                        }
+                        else
+                        {
+                            details.Add(ManagerLocalization.Translate("Server did not confirm installation · {0}", mission.Name));
+                        }
+                    }
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    cancelled = true;
+                }
+            }, cancellation.Token, ManagerLocalization.Translate("Preparing mission downloads…"), errorTitle: ManagerLocalization.Translate(title));
+        }
+        finally
+        {
+            _missionDownloadBusy = false;
+            _missionDownloadCancellation = null;
+            if (!IsDisposed && !Disposing)
+            {
+                _missionDownloadsPanel.Enabled = true;
+                var status = cancelled || cancellation.IsCancellationRequested ? "Cancelled · {0}" : "Remote install · {0}";
+                _missionDownloadResultSummary = total == 0
+                    ? () => ManagerLocalization.Translate("No remote installation started.")
+                    : () => ManagerLocalization.Translate(status, target)
+                        + Environment.NewLine + ManagerLocalization.Translate(
+                            "{0} installed and verified, {1} existing kept, {2} unconfirmed, {3} not attempted.",
+                            installed, kept, attempted - installed - kept, total - attempted);
+                _missionDownloadResultDetails.Text = string.Join(Environment.NewLine, details);
+                if (details.Count != 0) _missionDownloadResultsToggle.Show();
+                RefreshMissionDownloadSelection(retainResultSummary: true);
+                RefreshUpdatesPresentation();
             }
             if (_updatesDisposed) DisposeMissionDownloadState();
             if (_missionCloseRequested && !IsDisposed && !Disposing) { _missionCloseRequested = false; Close(); }

@@ -22,9 +22,9 @@ internal sealed partial class MainForm
 
     private static bool IsAiFlightTemplate(string key) => AiFlightRoles.Any(role => role.Red == key || role.Blue == key);
 
-    private static void ApplyNewAiFlightTemplateEraDefaults(ConfigDocument document, IReadOnlyList<ConfigEntry> newEntries)
+    private static void ApplyNewTemplateEraDefaults(ConfigDocument document, IReadOnlyList<ConfigEntry> newEntries)
     {
-        var newTemplateKeys = newEntries.Where(entry => IsAiFlightTemplate(entry.ParentKey))
+        var newTemplateKeys = newEntries.Where(entry => IsAiFlightTemplate(entry.ParentKey) || entry.ParentKey == BlueSamTableKey)
             .Select(entry => entry.DisplayKey).ToHashSet(StringComparer.Ordinal);
         if (newTemplateKeys.Count == 0) return;
 

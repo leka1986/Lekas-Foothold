@@ -6,7 +6,9 @@ internal sealed partial class MainForm
     {
         public bool CreateMissing { get; set; }
         public MissionPathIdentity? ReviewedIdentity { get; set; }
-        public string Name { get; }
+        private readonly string _name;
+        public string Name => Remote?.Name ?? _name;
+        public InstanceImportRemote? Remote { get; set; }
         public ConfigDocument Current { get; }
         public ConfigDocument Output { get; }
         public ConfigDocument? PreviousDefaults { get; }
@@ -18,7 +20,7 @@ internal sealed partial class MainForm
             ConfigDocument? previousDefaults, MizMergePreview preview,
             List<SelectableValueChoice> valueChoices, List<SelectableValueChoice> tableChoices)
         {
-            Name = name; Current = current; Output = output; PreviousDefaults = previousDefaults;
+            _name = name; Current = current; Output = output; PreviousDefaults = previousDefaults;
             Preview = preview; ValueChoices = valueChoices; TableChoices = tableChoices;
             Choices = valueChoices.Concat(tableChoices).ToList();
             foreach (var choice in Choices) choice.ImportPlan = this;
@@ -40,119 +42,425 @@ internal sealed partial class MainForm
         ApplyKeptTableChoices(plan.Output, plan.Preview, plan.TableChoices);
         ApplyKeptValueChoices(plan.Output, plan.Preview, plan.ValueChoices);
     }
-    private sealed class InstanceImportScope
+    private sealed record InstanceImportTarget(string Name, string? LocalPath, SavedRemoteInstance? Remote, bool IsCurrent);
+
+    private sealed class InstanceImportDraft(string path)
     {
-        public InstanceImportPlan Current { get; }
-        public bool AllInstances { get; set; }
-        public int TargetCount { get; }
-        public List<string> Skipped { get; } = new();
-        private readonly ConfigDocument _cleanSource;
-        public ConfigDocument CleanSource => _cleanSource;
-        private readonly List<(string Name, string Path)> _targets;
-        private List<InstanceImportPlan>? _allPlans;
+        public string Path { get; } = path;
+        public bool Keep { get; set; }
+    }
+
+    private sealed record InstanceImportRemote(string Name, InstanceImportDraft? PreviewDraft,
+        Func<string, CancellationToken, Task<(string Message, bool Verified)>> Publish);
+
+    private sealed class InstanceImportScope : IDisposable
+    {
+        private readonly MainForm _owner;
+        private readonly List<InstanceImportDraft> _previewDrafts = new();
+        private readonly Func<RemoteNodeConnection, string, string, CancellationToken, Task<RemoteConfigCopy>> _readRemote;
+        private readonly Func<RemoteNodeConnection, string, string, string, CancellationToken, Task<(string Message, bool Verified)>> _publishRemote;
+        private readonly IReadOnlyList<InstanceImportPlan> _currentPlans;
+        private IReadOnlyList<InstanceImportPlan> _batchPlans = [];
         private CancellationTokenSource? _preparationCts;
-        private Task<List<InstanceImportPlan>>? _preparationTask;
-        public InstanceImportScope(MainForm owner, InstanceImportPlan current, ConfigDocument cleanSource)
+        private Task? _preparationTask;
+
+        public InstanceImportPlan Current { get; }
+        public bool IsBatch { get; private set; }
+        public IReadOnlyList<InstanceImportPlan> Plans => IsBatch ? _batchPlans : _currentPlans;
+        public IReadOnlyList<InstanceImportTarget> Targets { get; }
+        public IReadOnlyList<InstanceImportTarget> Selection { get; private set; }
+        public List<string> Skipped { get; } = new();
+        public ConfigDocument CleanSource { get; }
+
+        public InstanceImportScope(MainForm owner, InstanceImportPlan current, ConfigDocument cleanSource,
+            Func<RemoteNodeConnection, string, string, CancellationToken, Task<RemoteConfigCopy>>? readRemote = null,
+            Func<RemoteNodeConnection, string, string, string, CancellationToken, Task<(string Message, bool Verified)>>? publishRemote = null)
         {
-            Current = current; _cleanSource = cleanSource;
-            var fileName = System.IO.Path.GetFileName(current.Current.Path);
-            _targets = owner._settings.ServerProfiles.Select(profile =>
-                (Name: profile.Name, Path: ResolveMatchingCopyTargetPath(profile.ConfigPath, fileName)))
-                .Where(target => !PathsEqual(target.Path, current.Current.Path))
-                .DistinctBy(target => target.Path, StringComparer.OrdinalIgnoreCase).ToList();
-            TargetCount = 1 + _targets.Count(target => File.Exists(target.Path));
-        }
-        public List<InstanceImportPlan> Plans
-        {
-            get
+            _owner = owner;
+            _readRemote = readRemote ?? RemoteWinRm.ReadConfigAsync;
+            _publishRemote = publishRemote ?? ((connection, path, profile, file, token) =>
+                PublishSavedRemoteDraftAsync(connection, path, profile, file, token, createBackup: false));
+            Current = current;
+            CleanSource = cleanSource;
+            _currentPlans = [current];
+            var currentPath = current.Current.Path;
+            var fileName = Path.GetFileName(currentPath);
+            var activeRemote = owner._openRemoteInstanceDraft is { } open && PathsEqual(open.Path, currentPath)
+                ? open.Instance : null;
+            var currentTarget = new InstanceImportTarget(activeRemote?.ToString() ?? current.Name,
+                currentPath, activeRemote, IsCurrent: true);
+            var targets = new List<InstanceImportTarget> { currentTarget };
+            var localPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { Path.GetFullPath(currentPath) };
+            foreach (var profile in owner._settings.ServerProfiles)
             {
-                if (!AllInstances) return new List<InstanceImportPlan> { Current };
-                if (_allPlans is not null) return _allPlans;
-                if (_preparationTask is not null) return _preparationTask.GetAwaiter().GetResult();
-                return BuildAllPlans(CancellationToken.None);
+                var path = ResolveMatchingCopyTargetPath(profile.ConfigPath, fileName);
+                if (File.Exists(path) && localPaths.Add(Path.GetFullPath(path)))
+                    targets.Add(new InstanceImportTarget(profile.Name, path, null, IsCurrent: false));
             }
+            foreach (var remote in owner._settings.RemoteInstances)
+            {
+                if (remote.File == fileName && !targets.Any(target => target.Remote?.MatchesTarget(remote) == true))
+                    targets.Add(new InstanceImportTarget(remote.ToString(), null, remote, IsCurrent: false));
+            }
+            Targets = targets;
+            Selection = [currentTarget];
         }
-        public Task<List<InstanceImportPlan>> PrepareAllAsync()
+
+        public void SelectCurrent()
         {
-            if (!AllInstances) return Task.FromResult(new List<InstanceImportPlan> { Current });
-            if (_allPlans is not null) return Task.FromResult(_allPlans);
-            if (_preparationTask is not null) return _preparationTask;
-            _preparationCts = new CancellationTokenSource();
-            var token = _preparationCts.Token;
-            _preparationTask = Task.Run(() => BuildAllPlans(token), token);
-            return _preparationTask;
+            Current.Remote = null;
+            IsBatch = false;
+            _batchPlans = [];
+            Skipped.Clear();
         }
+
+        public Task PrepareSelectionAsync(IReadOnlyList<InstanceImportTarget> selection, IWin32Window owner)
+        {
+            Current.Remote = null;
+            IsBatch = true;
+            Selection = selection;
+            _batchPlans = [];
+            Skipped.Clear();
+            _preparationCts?.Dispose();
+            _preparationCts = new CancellationTokenSource();
+            return _preparationTask = BuildSelectionAsync(owner, _preparationCts.Token);
+        }
+
         public void CancelPreparation() => _preparationCts?.Cancel();
+
         public async Task CancelAndWaitForPreparationAsync()
         {
             var task = _preparationTask;
-            var cancellation = _preparationCts;
-            if (task is null || cancellation is null) return;
-            var token = cancellation.Token;
-            cancellation.Cancel();
+            if (task is null) return;
+            CancelPreparation();
             try { await task; }
-            catch (OperationCanceledException ex) when (token.IsCancellationRequested && ex.CancellationToken == token) { }
-            finally
-            {
-                if (ReferenceEquals(_preparationTask, task))
-                {
-                    _preparationTask = null;
-                    _preparationCts = null;
-                    cancellation.Dispose();
-                }
-            }
+            catch (OperationCanceledException) when (_preparationCts?.IsCancellationRequested == true) { }
         }
-        private List<InstanceImportPlan> BuildAllPlans(CancellationToken token)
+
+        private async Task BuildSelectionAsync(IWin32Window owner, CancellationToken token)
         {
-            token.ThrowIfCancellationRequested();
-            if (_allPlans is not null) return _allPlans;
-            var plans = new List<InstanceImportPlan> { Current };
-            var skipped = new List<string>();
+            var plans = new List<InstanceImportPlan>();
+            var passwords = new Dictionary<string, string?>(StringComparer.Ordinal);
             List<StoredMizDefaultsInfo>? defaultSources = null;
-            Dictionary<string, ConfigDocument>? successfulDefaults = null;
-            ConfigDocument? LoadPreviousDefaults(string configPath)
+            var cachedDefaults = new Dictionary<string, ConfigDocument>(StringComparer.OrdinalIgnoreCase);
+            ConfigDocument? LoadPreviousDefaults(string path)
             {
                 defaultSources ??= LoadStoredRestoreDefaultsSources();
-                var source = SelectStoredMizDefaultsForConfig(defaultSources, configPath);
+                var source = SelectStoredMizDefaultsForConfig(defaultSources, path);
                 if (source is null) return null;
-                string key;
-                try { key = Path.GetFullPath(source.ConfigPath); }
-                catch { return null; }
-                if (successfulDefaults is not null && successfulDefaults.TryGetValue(key, out var cached))
+                if (cachedDefaults.TryGetValue(source.ConfigPath, out var cached))
                     return File.Exists(source.ConfigPath) ? cached : null;
                 var document = TryLoadStoredMizDefaults(source);
-                if (document is not null)
-                    (successfulDefaults ??= new(StringComparer.OrdinalIgnoreCase)).Add(key, document);
+                if (document is not null) cachedDefaults.Add(source.ConfigPath, document);
                 return document;
             }
-            foreach (var target in _targets)
+
+            foreach (var target in Selection)
             {
                 token.ThrowIfCancellationRequested();
                 try
                 {
-                    if (!File.Exists(target.Path))
+                    var path = target.LocalPath;
+                    InstanceImportRemote? remoteImport = null;
+                    if (target.Remote is { } remote)
                     {
-                        skipped.Add(ManagerLocalization.Translate("{0}: matching config is missing.", target.Name));
-                        continue;
+                        var key = RemoteCredentials.Target(remote.Host, remote.Port, remote.UseHttps, remote.User);
+                        if (!passwords.TryGetValue(key, out var password))
+                        {
+                            password = RemoteCredentials.Read(key) ?? _owner.PromptForText(
+                                "Remote instance update", ManagerLocalization.Translate("Windows password for {0} on {1}", remote.User, remote.Host),
+                                confirmText: "Continue", password: true, owner: owner);
+                            passwords.Add(key, password);
+                        }
+                        if (string.IsNullOrEmpty(password))
+                        {
+                            Skipped.Add(ManagerLocalization.Translate("{0}: password entry cancelled.", target.Name));
+                            continue;
+                        }
+
+                        var connection = new RemoteNodeConnection(remote.Host, remote.Port, remote.User, password, remote.SavedGames)
+                            { UseHttps = remote.UseHttps };
+                        InstanceImportDraft? previewDraft = null;
+                        if (path is null)
+                        {
+                            var copy = await _readRemote(connection, remote.Profile, remote.File, token);
+                            token.ThrowIfCancellationRequested();
+                            path = RemoteDraft.Create(RemoteDraftsDirectory, connection, remote.Profile, remote.File, copy);
+                            previewDraft = new InstanceImportDraft(path);
+                            _previewDrafts.Add(previewDraft);
+                        }
+                        else RemoteDraft.Load(path, connection, remote.Profile, remote.File);
+                        remoteImport = new InstanceImportRemote(target.Name, previewDraft,
+                            (draftPath, cancellation) => _publishRemote(connection, draftPath, remote.Profile, remote.File, cancellation));
                     }
-                    var current = ConfigDocument.Load(target.Path);
-                    var currentErrors = current.ValidateForImport(new List<string>());
-                    if (currentErrors.Count > 0) throw new InvalidOperationException(string.Join(Environment.NewLine, currentErrors.Take(8)));
-                    token.ThrowIfCancellationRequested();
-                    var plan = PrepareInstanceImport(current, _cleanSource.CreateWorkingCopy(),
-                        LoadPreviousDefaults(target.Path), target.Name);
-                    var errors = plan.Output.ValidateForImport(plan.Preview.ImportWarnings);
-                    if (errors.Count > 0) throw new InvalidOperationException(string.Join(Environment.NewLine, errors.Take(8)));
-                    token.ThrowIfCancellationRequested();
+
+                    var plan = target.IsCurrent ? Current : await Task.Run(() => PrepareTarget(path!, target.Name, LoadPreviousDefaults), token);
+                    plan.Remote = remoteImport;
+                    if (target.IsCurrent) plan.ReviewedIdentity ??= MissionPathIdentity.Capture(plan.Current.Path);
                     plans.Add(plan);
                 }
-                catch (OperationCanceledException ex) when (token.IsCancellationRequested && ex.CancellationToken == token) { throw; }
-                catch (Exception ex) { skipped.Add(target.Name + ": " + ex.Message); }
+                catch (Exception ex) when (IsRemoteOperationError(ex) || ex is InvalidOperationException)
+                {
+                    Skipped.Add(target.Name + ": " + ex.Message);
+                }
             }
             token.ThrowIfCancellationRequested();
-            Skipped.AddRange(skipped);
-            _allPlans = plans;
-            return plans;
+            _batchPlans = plans;
+        }
+
+        private InstanceImportPlan PrepareTarget(string path, string name, Func<string, ConfigDocument?> loadPreviousDefaults)
+        {
+            var identity = MissionPathIdentity.Capture(path);
+            if (!identity.Exists)
+                throw new FileNotFoundException(ManagerLocalization.Translate("The matching config is missing."));
+            var current = ConfigDocument.Load(path);
+            var currentErrors = current.ValidateForImport(new List<string>());
+            if (currentErrors.Count > 0) throw new InvalidOperationException(string.Join(Environment.NewLine, currentErrors.Take(8)));
+            var plan = PrepareInstanceImport(current, CleanSource.CreateWorkingCopy(),
+                loadPreviousDefaults(path), name);
+            var errors = plan.Output.ValidateForImport(plan.Preview.ImportWarnings);
+            if (errors.Count > 0) throw new InvalidOperationException(string.Join(Environment.NewLine, errors.Take(8)));
+            identity.RequireUnchanged();
+            plan.ReviewedIdentity = identity;
+            return plan;
+        }
+
+        public void Dispose()
+        {
+            _preparationCts?.Dispose();
+            foreach (var draft in _previewDrafts.Where(draft => !draft.Keep))
+            {
+                var directory = Path.GetDirectoryName(draft.Path)!;
+                try
+                {
+                    File.Delete(draft.Path);
+                    File.Delete(Path.Combine(directory, "remote-draft.json"));
+                    Directory.Delete(directory);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
+        }
+    }
+
+    private IReadOnlyList<InstanceImportTarget>? PromptForInstanceImportTargets(Form owner, InstanceImportScope scope)
+    {
+        using var picker = new ManagerDialog(this, ManagerLocalization.Translate("Choose instances"))
+        {
+            ClientSize = FittedDialogClientSize(640, 440, 510, 340),
+            MinimumSize = FittedDialogMinimumSize(510, 340),
+            AutoScaleMode = AutoScaleMode.None,
+            Font = GetConfigValueFont(.6f)
+        };
+        var layout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new Padding(Zoomed(12))
+        };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        picker.Controls.Add(layout);
+        var description = new Label
+        {
+            Text = ManagerLocalization.Translate("Choose which {0} configs to update.",
+                GetLocalizedConfigVariantLabel(scope.Current.Current.Path)),
+            AutoSize = true, Dock = DockStyle.Top
+        };
+        layout.Controls.Add(description, 0, 0);
+
+        var actions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top };
+        var selectAll = MakeImportDialogButton(ManagerLocalization.Translate("Select all"));
+        var clear = MakeImportDialogButton(ManagerLocalization.Translate("Clear"));
+        actions.Controls.Add(selectAll);
+        actions.Controls.Add(clear);
+        layout.Controls.Add(actions, 0, 1);
+
+        var list = new CheckedListBox
+        {
+            Dock = DockStyle.Fill, CheckOnClick = true, IntegralHeight = false, HorizontalScrollbar = true,
+            AccessibleName = ManagerLocalization.Translate("Instances to update")
+        };
+        for (var index = 0; index < scope.Targets.Count; index++)
+        {
+            var target = scope.Targets[index];
+            var label = target.Remote is null
+                ? ManagerLocalization.Translate("{0} · Local", target.Name)
+                : ManagerLocalization.Translate("{0} · Remote", target.Name);
+            list.Items.Add(label, scope.Selection.Contains(target));
+        }
+        layout.Controls.Add(FrameManagerList(list), 0, 2);
+
+        var footer = new FlowLayoutPanel
+        {
+            AutoSize = true, Dock = DockStyle.Top, FlowDirection = FlowDirection.RightToLeft
+        };
+        var preview = MakeImportDialogButton(ManagerLocalization.Translate("Preview selection"));
+        preview.DialogResult = DialogResult.OK;
+        preview.Enabled = list.CheckedItems.Count > 0;
+        var cancel = MakeImportDialogButton(ManagerLocalization.Translate("Cancel"));
+        cancel.DialogResult = DialogResult.Cancel;
+        footer.Controls.Add(preview);
+        footer.Controls.Add(cancel);
+        layout.Controls.Add(footer, 0, 3);
+
+        void CheckAll(bool value)
+        {
+            for (var index = 0; index < list.Items.Count; index++) list.SetItemChecked(index, value);
+        }
+
+        selectAll.Click += (_, _) => CheckAll(true);
+        clear.Click += (_, _) => CheckAll(false);
+        list.ItemCheck += (_, args) =>
+        {
+            var total = list.CheckedItems.Count;
+            if (args.CurrentValue == CheckState.Checked) total--;
+            if (args.NewValue == CheckState.Checked) total++;
+            preview.Enabled = total > 0;
+        };
+        picker.AcceptButton = preview;
+        picker.CancelButton = cancel;
+        ApplyDialogChrome(picker);
+        picker.ApplyCaption();
+        if (picker.ShowDialog(owner) != DialogResult.OK) return null;
+        return list.CheckedIndices.Cast<int>().Select(index => scope.Targets[index]).ToArray();
+    }
+
+    private sealed class ManagerDialog : Form
+    {
+        private readonly int _edge;
+        private readonly int _radius;
+        private readonly int _captionHeight;
+
+        internal ManagerDialog(MainForm owner, string title, bool canMaximize = false)
+        {
+            Text = title;
+            StartPosition = FormStartPosition.CenterParent;
+            MinimizeBox = false;
+            MaximizeBox = canMaximize;
+            if (SystemInformation.HighContrast) return;
+
+            _edge = owner.Zoomed(5);
+            _radius = owner.Zoomed(7);
+            _captionHeight = Math.Max(owner.Zoomed(34), owner.GetConfigValueFont(.6f).Height + owner.Zoomed(8));
+            FormBorderStyle = FormBorderStyle.None;
+            Padding = new Padding(_edge);
+            SetStyle(ControlStyles.ResizeRedraw, true);
+        }
+
+        internal void ApplyCaption()
+        {
+            if (FormBorderStyle != FormBorderStyle.None) return;
+
+            var body = Controls[0];
+            Controls.Remove(body);
+            var chrome = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2,
+                BackColor = MainBackground
+            };
+            chrome.RowStyles.Add(new RowStyle(SizeType.Absolute, _captionHeight));
+            chrome.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            var header = new Panel
+            {
+                Name = "ManagerDialogCaption", Dock = DockStyle.Fill,
+                Margin = Padding.Empty, BackColor = EditorBackground
+            };
+            var title = new Label
+            {
+                Text = Text, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft,
+                AutoEllipsis = true, Padding = new Padding(_edge, 0, 0, 0)
+            };
+            var close = MakeCaptionButton("×", ManagerLocalization.Translate("Close"),
+                () => DialogResult = DialogResult.Cancel);
+            header.Controls.Add(title);
+            if (MaximizeBox)
+            {
+                var maximize = MakeCaptionButton("□", ManagerLocalization.Translate("Maximize"), ToggleMaximize);
+                Resize += (_, _) =>
+                {
+                    var maximized = WindowState == FormWindowState.Maximized;
+                    maximize.Text = maximized ? "❐" : "□";
+                    maximize.AccessibleName = ManagerLocalization.Translate(maximized ? "Restore" : "Maximize");
+                };
+                header.Controls.Add(maximize);
+            }
+            header.Controls.Add(close);
+            header.MouseDown += DragCaption;
+            title.MouseDown += DragCaption;
+            chrome.Controls.Add(header, 0, 0);
+            chrome.Controls.Add(body, 0, 1);
+            Controls.Add(chrome);
+            UpdateOutline();
+
+            Button MakeCaptionButton(string text, string name, Action click)
+            {
+                var button = MakeButton(text, click);
+                button.Name = "ManagerCaptionAction";
+                button.AccessibleName = name;
+                button.Dock = DockStyle.Right;
+                button.Width = _captionHeight;
+                button.BackColor = EditorBackground;
+                button.FlatAppearance.BorderColor = EditorBackground;
+                return button;
+            }
+        }
+
+        private void DragCaption(object? sender, MouseEventArgs args)
+        {
+            if (args.Button != MouseButtons.Left || sender is not Control control) return;
+            control.Capture = false;
+            SendZoomRedrawMessage(Handle, 0x00A1, new IntPtr(2), IntPtr.Zero);
+        }
+
+        private void ToggleMaximize()
+        {
+            MaximizedBounds = Screen.FromControl(this).WorkingArea;
+            WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized;
+        }
+
+        protected override void OnSizeChanged(EventArgs e)
+        {
+            base.OnSizeChanged(e);
+            UpdateOutline();
+        }
+
+        private void UpdateOutline()
+        {
+            if (_radius == 0 || Width < 2 || Height < 2) return;
+
+            var previous = Region;
+            using var outline = ConfigSearchSurface.RoundedRectangle(new RectangleF(0, 0, Width, Height), _radius);
+            Region = WindowState == FormWindowState.Maximized ? null : new Region(outline);
+            previous?.Dispose();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            if (_radius == 0 || WindowState != FormWindowState.Normal || Width < 2 || Height < 2) return;
+
+            using var outline = ConfigSearchSurface.RoundedRectangle(new RectangleF(.5f, .5f, Width - 1, Height - 1), _radius);
+            using var pen = new Pen(ControlBorderColor);
+            e.Graphics.DrawPath(pen, outline);
+        }
+
+        protected override void WndProc(ref Message message)
+        {
+            const int nonClientHitTest = 0x0084;
+            base.WndProc(ref message);
+            if (_edge == 0 || message.Msg != nonClientHitTest || message.Result.ToInt32() != 1
+                || WindowState != FormWindowState.Normal) return;
+
+            var coordinates = message.LParam.ToInt64();
+            var point = PointToClient(new Point(unchecked((short)coordinates), unchecked((short)(coordinates >> 16))));
+            const int left = 10, right = 11, top = 12, topLeft = 13, topRight = 14;
+            const int bottom = 15, bottomLeft = 16, bottomRight = 17;
+            var horizontal = point.X < _edge ? left : point.X >= ClientSize.Width - _edge ? right : 1;
+            var hit = point.Y < _edge ? horizontal switch { left => topLeft, right => topRight, _ => top }
+                : point.Y >= ClientSize.Height - _edge ? horizontal switch { left => bottomLeft, right => bottomRight, _ => bottom }
+                : horizontal;
+            message.Result = new IntPtr(hit);
         }
     }
 
@@ -160,19 +468,21 @@ internal sealed partial class MainForm
     {
         public bool Cancelled { get; set; }
         public List<InstanceImportPlan> Updated { get; } = new();
+        public List<InstanceImportPlan> RetainedRemoteDrafts { get; } = new();
         public List<string> Warnings { get; } = new();
         public List<string> Failed { get; } = new();
     }
 
     private async Task<InstanceImportResult> CommitInstanceImports(InstanceImportScope scope, string sourcePath,
-        ExtractedMizConfig? extracted, IProgress<LoadingProgress>? progress = null)
+        ExtractedMizConfig? extracted, IProgress<LoadingProgress>? progress = null, CancellationToken token = default)
     {
-        return await CommitInstanceImportPlans(scope.Plans, scope.CleanSource, sourcePath, extracted, progress);
+        return await CommitInstanceImportPlans(scope.Plans, scope.CleanSource, sourcePath, extracted, progress, token,
+            createBackup: false);
     }
 
     private async Task<InstanceImportResult> CommitInstanceImportPlans(IReadOnlyList<InstanceImportPlan> plans,
         ConfigDocument cleanSource, string sourcePath, ExtractedMizConfig? extracted,
-        IProgress<LoadingProgress>? progress = null, CancellationToken token = default, bool recordRelease = true)
+        IProgress<LoadingProgress>? progress = null, CancellationToken token = default, bool recordRelease = true, bool createBackup = true)
     {
         var result = new InstanceImportResult();
         var instanceNumber = 0;
@@ -202,11 +512,12 @@ internal sealed partial class MainForm
             }
             if (token.IsCancellationRequested)
             {
-                if (result.Updated.Count == 0) token.ThrowIfCancellationRequested();
+                if (result.Updated.Count == 0 && result.Failed.Count == 0) token.ThrowIfCancellationRequested();
                 result.Cancelled = true;
                 break;
             }
             FileStream? newConfigReservation = null;
+            var remoteDraftWritten = false;
             try
             {
                 plan.ReviewedIdentity?.RequireUnchanged();
@@ -217,10 +528,17 @@ internal sealed partial class MainForm
                     newConfigReservation = new FileStream(plan.Current.Path, FileMode.CreateNew,
                         FileAccess.ReadWrite, FileShare.Read | FileShare.Delete);
                 }
-                else
+                else if (createBackup && plan.Remote is null)
                     StoreConfigBackup(plan.Current.Path, sourcePath, _settings.ServerProfiles,
                         ConfigBackupsDirectory, ConfigBackupsIndexPath, extracted is null ? "config" : "miz");
                 plan.Output.SaveImportedTo(plan.Current.Path, plan.Preview.ImportWarnings);
+                if (plan.Remote is { } remote)
+                {
+                    if (remote.PreviewDraft is { } previewDraft) previewDraft.Keep = true;
+                    remoteDraftWritten = true;
+                    var outcome = await remote.Publish(plan.Current.Path, token);
+                    if (!outcome.Verified) throw new IOException(outcome.Message);
+                }
             }
             catch (Exception ex)
             {
@@ -233,7 +551,9 @@ internal sealed partial class MainForm
                 {
                     result.Warnings.Add(ManagerLocalization.Translate("{0}: could not remove the empty Config reservation at {1}: {2}", plan.Name, plan.Current.Path, cleanupError.Message));
                 }
-                result.Failed.Add(plan.Name + ": " + ex.Message);
+                if (remoteDraftWritten) result.RetainedRemoteDrafts.Add(plan);
+                result.Failed.Add(plan.Name + ": " + ex.Message + (remoteDraftWritten
+                    ? Environment.NewLine + ManagerLocalization.Translate("Local draft: {0}", plan.Current.Path) : ""));
                 continue;
             }
             finally { newConfigReservation?.Dispose(); }
@@ -281,10 +601,10 @@ internal sealed partial class MainForm
     }
 
     private async Task CompleteInstanceImports(InstanceImportScope scope, string sourcePath, ExtractedMizConfig? extracted,
-        IProgress<LoadingProgress>? progress = null)
+        IProgress<LoadingProgress>? progress = null, CancellationToken token = default)
     {
-        var result = await CommitInstanceImports(scope, sourcePath, extracted, progress);
-        if (result.Updated.Contains(scope.Current))
+        var result = await CommitInstanceImports(scope, sourcePath, extracted, progress, token);
+        if (result.Updated.Contains(scope.Current) || result.RetainedRemoteDrafts.Contains(scope.Current))
         {
             UpdateSelectedInstanceConfigPath(scope.Current.Current.Path);
             LoadConfig(scope.Current.Current.Path);
@@ -292,9 +612,9 @@ internal sealed partial class MainForm
         }
         var lines = new List<string>
         {
-            ManagerLocalization.Translate("Updated {0} instance(s): {1}", result.Updated.Count, string.Join(", ", result.Updated.Select(plan => plan.Name))),
-            ManagerLocalization.Translate("Each updated instance kept its own selected settings and has its own pre-update backup.")
+            ManagerLocalization.Translate("Updated {0} instance(s): {1}", result.Updated.Count, string.Join(", ", result.Updated.Select(plan => plan.Name)))
         };
+        if (result.Cancelled) lines.Add(ManagerLocalization.Translate("The update was cancelled before it reached every selected instance."));
         if (scope.Skipped.Count > 0) lines.Add(ManagerLocalization.Translate("Skipped:") + Environment.NewLine + string.Join(Environment.NewLine, scope.Skipped));
         if (result.Failed.Count > 0) lines.Add(ManagerLocalization.Translate("Not updated:") + Environment.NewLine + string.Join(Environment.NewLine, result.Failed));
         if (result.Warnings.Count > 0) lines.Add(ManagerLocalization.Translate("Warnings:") + Environment.NewLine + string.Join(Environment.NewLine, result.Warnings));

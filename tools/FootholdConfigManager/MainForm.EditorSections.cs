@@ -5,6 +5,10 @@ namespace FootholdConfigManager;
 
 internal sealed partial class MainForm
 {
+    private const string RedSamTableKey = "RedTemplateEnabled";
+    private const string BlueSamTableKey = "BlueTemplateEnabled";
+    private const string SamCoalitionChoices = "SamCoalitionChoices";
+    private bool _showBlueSams;
     private bool _layingOutEditorContent;
     private int SettingsInputColumnWidth => Zoomed(175);
     private int SettingsInputLeadingInset => Zoomed(12);
@@ -199,6 +203,7 @@ internal sealed partial class MainForm
             bool CanShareRow(EditorSection section)
             {
                 if (ReferenceEquals(section, warehouseAfter) || !section.Collapsible ||
+                    section.HeaderActions?.Name == SamCoalitionChoices ||
                     section.Body.MinimumSize.Width > available / columns) return false;
                 var grids = EnumerateChildControls<DataGridView>(section.Body).Take(2).ToArray();
                 return grids.Length == 1 && grids[0].Columns.GetColumnCount(DataGridViewElementStates.Visible) <= 2;
@@ -547,6 +552,7 @@ internal sealed partial class MainForm
         internal bool Collapsible { get; }
         internal bool NeedsPalette { get; private set; } = true;
         internal FlowLayoutPanel? EditorHeader { get; private set; }
+        internal FlowLayoutPanel? HeaderActions { get; private set; }
         internal event Action<bool>? UserExpansionChanged;
 
         private void ToggleExpanded()
@@ -590,6 +596,12 @@ internal sealed partial class MainForm
             EditorHeader!.Dock = DockStyle.None;
             EditorHeader.Anchor = AnchorStyles.Left | AnchorStyles.Right;
             _heading.Padding = new Padding(_inset, _inset / 2, _inset, _inset / 2);
+            AddHeaderActions(choices);
+        }
+
+        internal void AddHeaderActions(FlowLayoutPanel choices)
+        {
+            HeaderActions = choices;
             _heading.ColumnCount = 3;
             _heading.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             _heading.Controls.Add(choices, 2, 0);
@@ -825,11 +837,110 @@ internal sealed partial class MainForm
         return null;
     }
 
-    private static Control RevealEditorSection(Control editor)
+    private Control RevealEditorSection(Control editor)
     {
         if (ContainingEditorSection(editor) is not { Collapsible: true } section) return editor;
+        if (section.HeaderActions?.Name == SamCoalitionChoices && section.Parent is TableLayoutPanel panel)
+            ShowSamCoalition(panel, section.Key == BlueSamTableKey);
         section.Expanded = true;
         return section;
+    }
+
+    private void ArrangeSamCoalitions(TableLayoutPanel panel)
+    {
+        var red = panel.Controls["EditorSection:" + RedSamTableKey] as EditorSection;
+        var blue = panel.Controls["EditorSection:" + BlueSamTableKey] as EditorSection;
+        if (red is null || blue is null)
+        {
+            var only = red ?? blue;
+            if (only is not null)
+            {
+                if (only.HeaderActions is { Name: SamCoalitionChoices } actions) actions.Hide();
+                only.Show();
+            }
+            return;
+        }
+
+        AddChoices(red, isBlue: false);
+        AddChoices(blue, isBlue: true);
+        ShowSamCoalition(panel, _showBlueSams);
+
+        void AddChoices(EditorSection section, bool isBlue)
+        {
+            if (section.HeaderActions is { } existing)
+            {
+                existing.Show();
+                return;
+            }
+
+            var choices = new FlowLayoutPanel
+            {
+                Name = SamCoalitionChoices, AccessibleName = ManagerLocalization.Translate("Coalition"),
+                AutoSize = true, WrapContents = false, Margin = Padding.Empty, Anchor = AnchorStyles.Right
+            };
+            var redButton = MakeAiFlightNavigationButton("Red", "SamCoalition:Red", false, () => Switch(false), useEquipmentSizing: true);
+            var blueButton = MakeAiFlightNavigationButton("Blue", "SamCoalition:Blue", false, () => Switch(true), useEquipmentSizing: true);
+            redButton.SelectionEmphasis = !isBlue;
+            blueButton.SelectionEmphasis = isBlue;
+            (isBlue ? blueButton : redButton).AccessibleDescription = ManagerLocalization.Translate("Selected");
+            choices.Controls.Add(redButton);
+            choices.Controls.Add(blueButton);
+            section.AddHeaderActions(choices);
+
+            void Switch(bool showBlue)
+            {
+                var moveFocus = choices.ContainsFocus;
+                ShowSamCoalition(panel, showBlue);
+                if (moveFocus)
+                {
+                    var key = showBlue ? BlueSamTableKey : RedSamTableKey;
+                    if (panel.Controls["EditorSection:" + key] is EditorSection selected)
+                        selected.HeaderActions?.Controls[showBlue ? "SamCoalition:Blue" : "SamCoalition:Red"]?.Focus();
+                }
+            }
+        }
+    }
+
+    private void ShowSamCoalition(TableLayoutPanel panel, bool blue)
+    {
+        if (panel.Controls["EditorSection:" + RedSamTableKey] is not EditorSection redSection ||
+            panel.Controls["EditorSection:" + BlueSamTableKey] is not EditorSection blueSection) return;
+        _showBlueSams = blue;
+        var next = blue ? blueSection : redSection;
+        var previous = blue ? redSection : blueSection;
+        if (next.Visible && !previous.Visible) return;
+
+        var viewport = _formHost.Parent;
+        var redrawHandle = !_startupPresentationHeld && ReferenceEquals(panel.Parent, _formHost) &&
+            _formHost.Visible && viewport is { IsHandleCreated: true } ? viewport.Handle : IntPtr.Zero;
+        if (redrawHandle != IntPtr.Zero) SendZoomRedrawMessage(redrawHandle, 0x000B, IntPtr.Zero, IntPtr.Zero);
+        try
+        {
+            panel.SuspendLayout();
+            try
+            {
+                previous.Hide();
+                next.Show();
+            }
+            finally { EditorSection.RunLayoutPass(() => panel.ResumeLayout(true)); }
+
+            if (redrawHandle != IntPtr.Zero)
+            {
+                // Compact grids normally finish their height on the next message loop.
+                // Flush the selected grid within the same redraw hold as the visibility change.
+                if (next.Body.Controls[0].Tag is TableEditorBinding { Grid: SmoothDataGridView grid })
+                    grid.FlushPendingCompactHeightLayout();
+                WeatherScrollHost.SynchronizeParent(_formHost);
+            }
+        }
+        finally
+        {
+            if (redrawHandle != IntPtr.Zero && viewport is { IsHandleCreated: true } && viewport.Handle == redrawHandle)
+            {
+                SendZoomRedrawMessage(redrawHandle, 0x000B, new IntPtr(1), IntPtr.Zero);
+                viewport.Invalidate(true);
+            }
+        }
     }
 
     private void ArrangeEditorSections(TableLayoutPanel panel, string category, IReadOnlyList<DesignerItem> items, bool applyPalette = false)
@@ -927,6 +1038,7 @@ internal sealed partial class MainForm
         foreach (var section in existing.Values.Where(section => !retained.Contains(section) && !difficultySections.Contains(section)))
             ControlTreeDisposer.Dispose(section, _toolTip);
         difficulty?.Bind(difficultySections);
+        if (category.Equals("Ground Units", StringComparison.OrdinalIgnoreCase)) ArrangeSamCoalitions(panel);
         panel.RowCount = retained.Count + firstSectionRow + (warehouseLocations is null ? 0 : 1);
         if (warehouseLocations is not null)
         {
