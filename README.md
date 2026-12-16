@@ -39,6 +39,7 @@ The manager can install the configuration the first time you open it. Select **I
 <img width="2123" height="1330" alt="image" src="https://github.com/user-attachments/assets/54f5c5c0-ddda-42d8-bc44-465198322366" />
 
 You can also download the mission, directly from the manager.
+
 <img width="2132" height="1331" alt="image" src="https://github.com/user-attachments/assets/8ee9e8ea-736c-4f40-a891-49035d125b87" />
 
 
