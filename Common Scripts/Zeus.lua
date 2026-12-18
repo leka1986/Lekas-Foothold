@@ -61,16 +61,6 @@ function handleExplodeRequest(text, coord)
     coord:Explosion(power, delay)
 end
 
-function handleSmokeRequest(text, coord)
-    local c = (string.match(text, "-smoke (%a+)") or "red"):lower()
-    if     c == "red"    then coord:SmokeRed()
-    elseif c == "blue"   then coord:SmokeBlue()
-    elseif c == "green"  then coord:SmokeGreen()
-    elseif c == "orange" then coord:SmokeOrange()
-    elseif c == "white"  then coord:SmokeWhite()
-    else  coord:SmokeRed() end
-end
-
 function dispatchCommand(Event)
     if not (Event.text and Event.text:sub(1,1) == "-") then return end
     local text = Event.text:lower()
@@ -88,12 +78,12 @@ function dispatchCommand(Event)
     elseif text == "-illuminate" then
         coord.y = coord.y + 1000
         coord:IlluminationBomb(700000)
-    elseif text:find("-smoke")    then handleSmokeRequest(text, coord)
     else return end
     trigger.action.removeMark(Event.idx)
 end
 
 function SupportHandler:onEvent(Event)
+    if DisableZeus ~= false then return end
     if Event.id == world.event.S_EVENT_MARK_ADDED
         or Event.id == world.event.S_EVENT_MARK_CHANGE then
         dispatchCommand(Event)

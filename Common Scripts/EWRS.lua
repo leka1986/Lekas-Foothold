@@ -117,6 +117,7 @@ ewrs.defaultMeasurements = ewrs_defaultMeasurements or "imperial" --Default meas
 ewrs.defaultAircraftRangeLimit = ewrs_defaultAircraftRangeLimit or 60
 ewrs.defaultHelicopterRangeLimit = ewrs_defaultHelicopterRangeLimit or 20
 if ewrs_defaultShowTankers ~= nil then ewrs.defaultShowTankers = ewrs_defaultShowTankers else ewrs.defaultShowTankers = false end -- Default show tankers in picture report
+if ewrs_defaultShowBullseye ~= nil then ewrs.defaultShowBullseye = ewrs_defaultShowBullseye else ewrs.defaultShowBullseye = false end -- Default show bullseye positions in picture report
 if ewrs_enableRedTeam ~= nil then ewrs.enableRedTeam = ewrs_enableRedTeam else ewrs.enableRedTeam = true end -- enables / disables EWRS for the red team
 if ewrs_enableBlueTeam ~= nil then ewrs.enableBlueTeam = ewrs_enableBlueTeam else ewrs.enableBlueTeam = true end -- enables / disables EWRS for the blue team
 if ewrs_disableMessageWhenNoThreats ~= nil then ewrs.disableMessageWhenNoThreats = ewrs_disableMessageWhenNoThreats else ewrs.disableMessageWhenNoThreats = true end -- disables message when no threats are detected - Thanks Rivvern - NOTE: If using ewrs.onDemand = true, this has no effect
@@ -380,13 +381,14 @@ local function ewrs_clonePersistentSettings(src)
     messages = src.messages,
     reportStyle = src.reportStyle,
     customized = src.customized or src._hasCustomizations or false,
+    showBullseye = src.showBullseye,
   }
 end
 
 local function ewrs_settingsEqual(a, b)
   if a == b then return true end
   if type(a) ~= "table" or type(b) ~= "table" then return false end
-  local keys = {"reference","measurements","rangeLimit","maxThreats","showFriendlies","showTankers","maxFriendlies","messages","reportStyle"}
+  local keys = {"reference","measurements","rangeLimit","maxThreats","showFriendlies","showTankers","maxFriendlies","messages","reportStyle","showBullseye"}
   for _,key in ipairs(keys) do
     if a[key] ~= b[key] then
       return false
@@ -441,6 +443,7 @@ local function ewrs_encodeCompactProfile(settings)
     [8] = settings.messages,
     [9] = settings.reportStyle,
     [10] = settings.customized,
+    [11] = settings.showBullseye,
   }
   return next(profile) and profile or nil
 end
@@ -460,6 +463,7 @@ local function ewrs_decodeCompactProfile(profile)
   if type(profile[8]) == "boolean" then settings.messages = profile[8] end
   if tonumber(profile[9]) then settings.reportStyle = tonumber(profile[9]) end
   if type(profile[10]) == "boolean" then settings.customized = profile[10] end
+  if type(profile[11]) == "boolean" then settings.showBullseye = profile[11] end
   return next(settings) and settings or nil
 end
 
@@ -704,6 +708,45 @@ function ewrs.getAspect(bearing, heading)
   end
 end
 
+-- The main bullseye comes from the mission and scripts cannot move it, so each side's point is read once.
+local ewrsBullseyeBySide = {}
+local function ewrsBullseyeFor(side)
+  local bullseye = ewrsBullseyeBySide[side]
+  if not bullseye then
+    bullseye = coalition.getMainRefPoint(side)
+    ewrsBullseyeBySide[side] = bullseye
+  end
+  return bullseye
+end
+
+-- A contact is only reported to the opposing coalition, so its bullseye geometry in the shared
+-- report facts is valid for every recipient of that report.
+local function ewrsBullsMeters(facts, bullseye, pos)
+  local meters = facts and facts.bullsMeters
+  if not meters then
+    meters = ewrs.getDistance(bullseye.x, bullseye.z, pos.p.x, pos.p.z)
+    if facts then facts.bullsMeters = meters end
+  end
+  return meters
+end
+
+local function ewrsBullsDegrees(facts, bullseye, pos)
+  local degrees = facts and facts.bullsDegrees
+  if not degrees then
+    degrees = ewrs.getBearing(bullseye.x, bullseye.z, pos.p.x, pos.p.z)
+    if facts then facts.bullsDegrees = degrees end
+  end
+  return degrees
+end
+
+-- Whole degrees and whole NM/km, as bullseye calls are given.
+local function ewrsBullsCall(degrees, meters, useMetric)
+  local bearing = UTILS.Round(degrees, 0) % 360
+  if bearing == 0 then bearing = 360 end
+  local range = useMetric and UTILS.Round(meters / 1000, 0) or UTILS.Round(UTILS.MetersToNM(meters), 0)
+  return bearing, range
+end
+
 function ewrs.buildThreatTable(activePlayer,bogeyDope)
   local reportContacts=ewrs.runtimeCache.reportContacts
   ewrs.runtimeCache.reportContacts=nil
@@ -712,16 +755,25 @@ function ewrs.buildThreatTable(activePlayer,bogeyDope)
   if activePlayer.side==2 then targets=ewrs.currentlyDetectedRedUnits else targets=ewrs.currentlyDetectedBlueUnits end
   local bogeyDope=bogeyDope or false
   local groupSettings=ewrs.getGroupSettingsTable(activePlayer.groupID)
-  local playerUnit=ewrs.getCachedUnitByName(activePlayer.unitname)
   local referenceX
   local referenceZ
+  local selfpos
+  local bullseye
+  local bullsReference=false
+  local bullsSuffix=false
   if groupSettings.reference=="self" or bogeyDope then
+    local playerUnit=ewrs.getCachedUnitByName(activePlayer.unitname)
     if not playerUnit then return {} end
-    local selfpos=playerUnit:getPosition()
+    selfpos=playerUnit:getPosition()
     referenceX=selfpos.p.x
     referenceZ=selfpos.p.z
+    if groupSettings.showBullseye then
+      bullseye=ewrsBullseyeFor(activePlayer.side)
+      bullsSuffix=true
+    end
   else
-    local bullseye=coalition.getMainRefPoint(activePlayer.side)
+    bullseye=ewrsBullseyeFor(activePlayer.side)
+    bullsReference=true
     referenceX=bullseye.x
     referenceZ=bullseye.z
   end
@@ -735,7 +787,7 @@ function ewrs.buildThreatTable(activePlayer,bogeyDope)
       facts={position=bogeypos}
       reportContacts[obj]=facts
     end
-    local range=ewrs.getDistance(referenceX,referenceZ,bogeypos.p.x,bogeypos.p.z)
+    local range=bullsReference and ewrsBullsMeters(facts,bullseye,bogeypos) or ewrs.getDistance(referenceX,referenceZ,bogeypos.p.x,bogeypos.p.z)
     local rawRangeNm=UTILS.MetersToNM(range)
     if useMetric then
       local km=range/1000
@@ -754,7 +806,8 @@ function ewrs.buildThreatTable(activePlayer,bogeyDope)
         local unit=UNIT:Find(obj) if unit and dcsTypeName then bogeyType=ewrsReportingNameFor(dcsTypeName) end
         if not bogeyType then bogeyType = "Unknown" end
       end
-      local bearing = (math.floor((ewrs.getBearing(referenceX,referenceZ,bogeypos.p.x,bogeypos.p.z)+2.5)/5)*5) % 360
+      local rawBearing = bullsReference and ewrsBullsDegrees(facts,bullseye,bogeypos) or ewrs.getBearing(referenceX,referenceZ,bogeypos.p.x,bogeypos.p.z)
+      local bearing = (math.floor((rawBearing+2.5)/5)*5) % 360
       if bearing == 0 then bearing = 360 end
       local heading=facts and facts.heading or ewrs.getHeading(velocity)
       local aspect=ewrs.getAspect(bearing,heading)
@@ -787,13 +840,17 @@ function ewrs.buildThreatTable(activePlayer,bogeyDope)
       threatTable[j].speed=speed
       threatTable[j].heading=heading
       threatTable[j].aspect=aspect
+      if bullsSuffix then
+        threatTable[j].bullsBearing,threatTable[j].bullsRange=ewrsBullsCall(ewrsBullsDegrees(facts,bullseye,bogeypos),ewrsBullsMeters(facts,bullseye,bogeypos),useMetric)
+      end
     end
   end
     if activePlayer.side==2 and not bogeyDope and groupSettings.showTankers then
 
     local function addTanker(name,label)
       local g=Group.getByName(name)
-      local t=g and g:isExist() and g:getUnits() and g:getUnits()[1] or nil
+      local units=g and g:isExist() and g:getUnits()
+      local t=units and units[1] or nil
       if t and t:isExist() and t:isActive() and t:getLife()>0 then
         local tp=t:getPosition()
         local vel=t:getVelocity()
@@ -874,11 +931,12 @@ function ewrs.buildThreatTable(activePlayer,bogeyDope)
             if facts then facts.velocity=vel end
             local bearing=(math.floor((ewrs.getBearing(referenceX,referenceZ,tp.p.x,tp.p.z)+2.5)/5)*5)%360
             if bearing==0 then bearing=360 end
-            local heading=ewrs.getHeading(vel)
+            local heading=facts and facts.heading or ewrs.getHeading(vel)
             local aspect=ewrs.getAspect(bearing,heading)
             local altitude=tp.p.y
-            local altitudeFeet=UTILS.MetersToFeet(altitude)
-            local speed=ewrs.getSpeed(vel)
+            local altitudeFeet=facts and facts.altitudeFeet or UTILS.MetersToFeet(altitude)
+            local speed=facts and facts.speed or ewrs.getSpeed(vel)
+            if facts then facts.heading=heading;facts.altitudeFeet=altitudeFeet;facts.speed=speed end
             if useMetric then
               speed=UTILS.Round(UTILS.MpsToKmph(speed),-1)
               altitude=UTILS.Round(altitude,-1)
@@ -921,6 +979,9 @@ function ewrs.buildThreatTable(activePlayer,bogeyDope)
     end
     threatTable=filtered
   end
+  if bullsSuffix then
+    threatTable.bullsBearing,threatTable.bullsRange=ewrsBullsCall(ewrs.getBearing(bullseye.x,bullseye.z,selfpos.p.x,selfpos.p.z),ewrs.getDistance(bullseye.x,bullseye.z,selfpos.p.x,selfpos.p.z),useMetric)
+  end
   return threatTable
 end
 
@@ -946,12 +1007,19 @@ function ewrs.formatContactLine(contact, groupSettings, rangeUnits, altUnits, tr
   local altitudeText = ewrsAltitudeText(contact, altUnits)
   if ewrsReportStyleValue(groupSettings.reportStyle) == 2 then
     local line = T:Format("EWRS_CONTACT_LINE_STYLE_2", contact.bearing, contact.range.." "..rangeUnits, altitudeText, asp, unitType)
+    if contact.bullsBearing then
+      line = line .. " | " .. T:Format("EWRS_BULLSEYE_CONTACT", contact.bullsBearing, contact.bullsRange)
+    end
     if not contact.isFriendly and contact.rawRangeNm and ewrs.mergedRangeNm > 0 and contact.rawRangeNm < ewrs.mergedRangeNm then
       line = line .. " | " .. T:Get("EWRS_MERGED")
     end
     return line
   end
-  return T:Format("EWRS_CONTACT_LINE", unitType, contact.bearing, contact.range..rangeUnits, altitudeText, asp)
+  local line = T:Format("EWRS_CONTACT_LINE", unitType, contact.bearing, contact.range..rangeUnits, altitudeText, asp)
+  if contact.bullsBearing then
+    line = line .. "\t\t" .. T:Format("EWRS_BULLSEYE_CONTACT", contact.bullsBearing, contact.bullsRange)
+  end
+  return line
 end
 
 function ewrs.getFriendlyHeader(groupSettings, translator)
@@ -1003,6 +1071,9 @@ function ewrs.outText(activePlayer, threatTable, bogeyDope, greeting)
             maxThreats = threatLimit
           end
           messageGreeting = T:Format("EWRS_REPORT_RELATIVE", displayPlayerName, ewrsReferenceLabel(groupSettings.reference, T))
+        end
+        if threatTable.bullsBearing then
+          messageGreeting = messageGreeting .. " | " .. T:Format("EWRS_BULLSEYE_POSITION", threatTable.bullsBearing, threatTable.bullsRange)
         end
       else
         messageGreeting = greeting
@@ -1108,97 +1179,6 @@ function ewrs.onDemandMessage(args)
   end)
   if not status then
     env.error(string.format("EWRS onDemandMessage Error: %s", result))
-  end
-end
-
-function ewrs.buildFriendlyTable(friendlyNames,activePlayer)
-  local function sortRanges(v1,v2) return v1.range<v2.range end
-
-  local groupSettings=ewrs.getGroupSettingsTable(activePlayer.groupID)
-  local useMetric=groupSettings.measurements=="metric"
-  local units={}
-  for i=1,#friendlyNames do
-    local unit=ewrs.getCachedUnitByName(friendlyNames[i])
-    if unit and unit:isActive() then table.insert(units,unit) end
-  end
-
-  local _self=ewrs.getCachedUnitByName(activePlayer.unitname)
-  if not _self then return {} end
-  local selfpos=_self:getPosition()
-  local referenceX=selfpos.p.x
-  local referenceZ=selfpos.p.z
-
-  local friendlyTable={}
-
-  for k,v in pairs(units) do
-    local velocity=v:getVelocity()
-    local pos=v:getPosition()
-    local unit=UNIT:Find(v)
-      if unit then                                        -- << guard >>
-        local bogeyType=nil
-        local dcsTypeName=ewrsGetUnitTypeName(v)
-        if dcsTypeName then bogeyType=ewrsReportingNameFor(dcsTypeName) end
-        if not bogeyType then bogeyType = "Unknown" end
-        if not ewrs.shouldHideFriendlyReportingName(bogeyType) and pos.p.x~=selfpos.p.x and pos.p.z~=selfpos.p.z then
-        local bearing=ewrs.getBearing(referenceX,referenceZ,pos.p.x,pos.p.z)
-        local heading=ewrs.getHeading(velocity)
-        local range=ewrs.getDistance(referenceX,referenceZ,pos.p.x,pos.p.z)
-        local altitude=pos.p.y
-        local altitudeFeet=UTILS.MetersToFeet(altitude)
-        local speed=ewrs.getSpeed(velocity)
-
-    if useMetric then
-      local km=range/1000
-      if km>=20 then range=UTILS.Round(km,-1) else range=UTILS.Round(km,0) end
-      speed=UTILS.Round(UTILS.MpsToKmph(speed),-1)
-      altitude=UTILS.Round(altitude,-1)
-    else
-      local nm=UTILS.MetersToNM(range)
-      if nm>=20 then range=UTILS.Round(nm,-1) else range=UTILS.Round(nm,0) end
-      speed=UTILS.Round(UTILS.MpsToKnots(speed),-1)
-      altitude=UTILS.Round(altitudeFeet,-3)
-    end
-
-        local j=#friendlyTable+1
-        friendlyTable[j]={}
-        friendlyTable[j].unitType=bogeyType
-        friendlyTable[j].typeName=dcsTypeName
-        friendlyTable[j].isFriendly=true
-        friendlyTable[j].bearing=bearing
-        friendlyTable[j].range=range
-        friendlyTable[j].altitude=altitude
-        friendlyTable[j].altitudeFeet=altitudeFeet
-        friendlyTable[j].speed=speed
-        friendlyTable[j].heading=heading
-      end
-    end
-  end
-  table.sort(friendlyTable,sortRanges)
-  return friendlyTable
-end
-
-function ewrs.friendlyPicture(args)
-  local status, result = pcall(function()
-    for i = 1, #ewrs.activePlayers do
-      if ewrs.activePlayers[i].groupID == args[1] then
-        local sideString = nil
-        if  ewrs.activePlayers[i].side == 1 then
-          sideString = "[red]"
-        else
-          sideString = "[blue]"
-        end
-        --local filter = {sideString.."[helicopter]", sideString.."[plane]"}
-        --local friendlies = mist.makeUnitTable(filter) --find a way to do this only once if there is more then 1 person in a group
-        local friendlies = SET_UNIT:New():FilterCoalitions(sideString):FilterTypes({"helicopter","plane"}):FilterOnce()
-        local friendlyTable = ewrs.buildFriendlyTable(friendlies:GetSetNames(),ewrs.activePlayers[i])
-        local T = L10N:ForGroup(ewrs.activePlayers[i].groupID)
-        local greeting = T:Format("EWRS_FRIENDLY_PICTURE_FOR", ewrsGetPlayerDisplayName(ewrs.activePlayers[i].player))
-        ewrs.outText(ewrs.activePlayers[i],friendlyTable,false,greeting)
-      end
-    end
-  end)
-  if not status then
-    env.error(string.format("EWRS friendlyPicture Error: %s", result))
   end
 end
 
@@ -1346,7 +1326,7 @@ function ewrs.closeRadarRegistry()
   ewrs.radarRegistry = nil
 end
 
-local function ewrsAddRadar(registry, unit, name, side, exists)
+local function ewrsAddRadar(registry, unit, name, side, exists, isAircraft, playerName)
   local previous = registry.byName[name]
   if previous then
     registry.rows[previous.side][name] = nil
@@ -1354,7 +1334,10 @@ local function ewrsAddRadar(registry, unit, name, side, exists)
   end
   if side ~= 1 and side ~= 2 then return end
   if exists == nil then exists = unit:isExist() end
-  if exists and (unit:hasAttribute("SAM SR") or unit:hasAttribute("EWR") or unit:hasAttribute("AWACS")) then
+  if exists
+    and (unit:hasAttribute("SAM SR") or unit:hasAttribute("EWR") or unit:hasAttribute("AWACS")
+      or (isAircraft and not playerName and unit:hasSensors(Unit.SensorType.RADAR, Unit.RadarType.AS)))
+    and unit:isActive() then
     local row = {unit = unit, name = name, side = side, id = unit.id_}
     registry.byName[name] = row
     registry.rows[side][name] = row
@@ -1367,7 +1350,9 @@ local function ewrsNewRadarRegistry()
   registry.byName = {}
   registry.birth = function(self, event)
     if event.IniObjectCategory ~= Object.Category.UNIT then return end
-    ewrsAddRadar(self, event.IniDCSUnit, event.IniDCSUnitName, event.IniCoalition)
+    local category = event.IniCategory
+    ewrsAddRadar(self, event.IniDCSUnit, event.IniDCSUnitName, event.IniCoalition, nil,
+      category == Unit.Category.AIRPLANE or category == Unit.Category.HELICOPTER, event.IniPlayerName)
   end
   registry.remove = function(self, event)
     if event.IniObjectCategory ~= Object.Category.UNIT then return end
@@ -1384,9 +1369,13 @@ local function ewrsNewRadarRegistry()
   -- Include radars born before the first report; later births use the same dispatcher.
   for side = 1, 2 do
     for _, group in ipairs(coalition.getGroups(side)) do
+      local category = group:getCategory()
+      local isAircraft = category == Group.Category.AIRPLANE or category == Group.Category.HELICOPTER
       for _, unit in ipairs(group:getUnits()) do
         local exists = unit:isExist()
-        if exists then ewrsAddRadar(registry, unit, unit:getName(), side, exists) end
+        if exists then
+          ewrsAddRadar(registry, unit, unit:getName(), side, exists, isAircraft, isAircraft and unit:getPlayerName() or nil)
+        end
       end
     end
   end
@@ -1403,7 +1392,7 @@ end
     for name, row in pairs(registry.rows[tgtCoal]) do
         local u = row.unit
         if u:isExist() then
-          for _, d in ipairs(u:getController():getDetectedTargets(Controller.Detection.RADAR)) do
+          for _, d in ipairs(u:getController():getDetectedTargets(Controller.Detection.RADAR,Controller.Detection.DLINK)) do
             local obj = d.object
             if obj then
               local key=obj.id_ or obj
@@ -1453,6 +1442,7 @@ function ewrs.addGroupSettings(groupID,isHelo,showFriendlies)
   ewrs.groupSettings[groupID].maxThreats=ewrs.maxThreatDisplay
   ewrs.groupSettings[groupID].showFriendlies=showFriendlies and true or false
   ewrs.groupSettings[groupID].showTankers=ewrs.defaultShowTankers
+  ewrs.groupSettings[groupID].showBullseye=ewrs.defaultShowBullseye
   ewrs.groupSettings[groupID].maxFriendlies=ewrs.maxFriendlyDisplay
   ewrs.groupSettings[groupID].reportStyle=ewrs.defaultReportStyle
 end
@@ -1529,6 +1519,18 @@ function ewrs.setGroupShowTankers(args)
   local T = L10N:ForGroup(groupID)
   local onOff=ewrsStatusLabel(args[2], false, T)
   trigger.action.outTextForGroup(groupID,T:Format("EWRS_TANKER_CONTACTS_TURNED", onOff),ewrs.messageDisplayTime)
+  ewrs.persistGroupSettings(groupID)
+  ewrs.refreshGroupF10Menu(groupID)
+end
+
+function ewrs.setGroupShowBullseye(args)
+  local groupID=args[1]
+  local settings=ewrs.getGroupSettingsTable(groupID)
+  settings.showBullseye=args[2]
+  ewrs_flagSettingsDirty(settings)
+  local T = L10N:ForGroup(groupID)
+  local onOff=ewrsStatusLabel(args[2], false, T)
+  trigger.action.outTextForGroup(groupID,T:Format("EWRS_BULLSEYE_TURNED", onOff),ewrs.messageDisplayTime)
   ewrs.persistGroupSettings(groupID)
   ewrs.refreshGroupF10Menu(groupID)
 end
@@ -1689,6 +1691,8 @@ function ewrs.buildF10Menu(targetGroupID)
           local reportStyleLabel = ewrsReportStyleLabel(style, T) .. ((ewrsReportStyleValue(groupSettings.reportStyle) == style) and T:Get("EWRS_CURRENT_SUFFIX") or "")
           missionCommands.addCommandForGroup(groupID, reportStyleLabel, reportStylePath, ewrs.setGroupReportStyle, {groupID, style})
         end
+        local showBullseyeLabel = T:Format("EWRS_SHOW_BULLSEYE_CURRENT", ewrsStatusLabel(groupSettings.showBullseye, true, T))
+        missionCommands.addCommandForGroup(groupID, showBullseyeLabel, groupSettingsPath, ewrs.setGroupShowBullseye, {groupID, not groupSettings.showBullseye})
 
         ewrs.builtF10Menus[stringGroupID] = rootPath
       end

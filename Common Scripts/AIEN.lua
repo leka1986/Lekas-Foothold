@@ -178,9 +178,9 @@ local function registerDelegatedAssault(aggressorId, aggressorUnitIds, delegated
     return true
 end
 
-local function unregisterDelegatedAssault(aggressorId, delegatedGroupId)
+local function unregisterDelegatedAssault(aggressorId, delegatedGroupId, returnFunction)
     local assault = delegatedAssaultsByAggressor[aggressorId]
-    if not assault then return end
+    if not assault or assault.returnFunctions[delegatedGroupId] ~= returnFunction then return end
 
     assault.returnFunctions[delegatedGroupId] = nil
     if not next(assault.returnFunctions) then
@@ -7640,21 +7640,17 @@ local function aie_random(firstNum, secondNum)
         lowNum = firstNum
         highNum = secondNum
     end
-    local total = 1
-    if math.abs(highNum - lowNum + 1) < 50 then -- if total values is less than 50
-        total = math.modf(50/math.abs(highNum - lowNum + 1)) -- make x copies required to be above 50
+    local width = highNum - lowNum + 1
+    local choiceCount = width
+    if width < 50 then
+        choiceCount = width * math.floor(50 / width)
     end
-    local choices = {}
-    for i = 1, total do -- iterate required number of times
-        for x = lowNum, highNum do -- iterate between the range
-            choices[#choices +1] = x -- add each entry to a table
-        end
-    end
-    local rtnVal = math.random(#choices) -- will now do a math.random of at least 50 choices
+    -- Keep the original draw count and index mapping for the seeded sequence.
+    local roll = math.random(choiceCount)
     for i = 1, 10 do
-        rtnVal = math.random(#choices) -- iterate a few times for giggles
+        roll = math.random(choiceCount)
     end
-    return choices[rtnVal]
+    return lowNum + (roll - 1) % width
 end
 
 local function round(num, idp)
@@ -7753,11 +7749,11 @@ local function getRandTerrainPointInCircleOriginal(var, radius, innerRadius, req
     if point and radius and innerRadius then
         for i = 1, 5 do
             local coordRun = getRandPointInCircle(point, radius, innerRadius)
-            local destlandtype = land.getSurfaceType({coordRun.x, coordRun.z})
+            local destlandtype = land.getSurfaceType(coordRun)
             if destlandtype == 1 or destlandtype == 4 then
                 if requestV3 == true then
                     local c2 = {x = coordRun.x, y = land.getHeight({x = coordRun.x, y = coordRun.y}), z = coordRun.y}
-                    return c2
+                    return c2, destlandtype
                 else
                     return coordRun
                 end
@@ -7809,19 +7805,17 @@ function rndInZone(z)
   return { x = x, y = y, z = z }
 end
 
-local function getRandTerrainPointInCircle(var, radius, innerRadius, requestV3)
+local function getRandTerrainPointInCircle(var, radius, innerRadius, requestV3, knownZone)
     local point = vec3Check(var)
     if not (point and radius and innerRadius) then
         return nil
     end
-    local mainZoneName = nil
-    local result = bc:getZoneOfPoint(point)
-    if result then
-        mainZoneName = result.zone
-    end
+    local result = knownZone
+    if result == nil then result = bc:getZoneOfPoint(point) end
+    local mainZoneName = result and result.zone
     local FORCE_FALLBACK = false
     if not FORCE_FALLBACK then
-        local cz    = mainZoneName and getCustomZoneCached(mainZoneName)
+        local cz = result and (result._cz or getCustomZoneCached(mainZoneName))
         if cz then
             local sub = cz:getRandomUnusedSpawnZone(false)
             if not sub then
@@ -7839,7 +7833,7 @@ local function getRandTerrainPointInCircle(var, radius, innerRadius, requestV3)
                             if requestV3 then
                                 return AienPoint(p)
                             else
-                                return { x = p.x, y = p.z }
+                                return { x = p.x, y = p.z }, sub
                             end
                         else
                             env.info(("[AIEN]   Rejected subzone: %s, bad surface (%s)")
@@ -8277,41 +8271,21 @@ local function pointBetween(p1, p2, d)
     }
 end
 
-local function getTerrainSlopeAtPoint(p1, radius)
+local function getTerrainSlopeAtPoint(p1, radius, centreHeight)
     radius = radius or 5  -- raggio in metri per campionare il terreno
 
-    -- Punti attorno a p1
-    local offsets = {
-        {x = radius, z = 0},    -- Est
-        {x = -radius, z = 0},   -- Ovest
-        {x = 0, z = radius},    -- Nord
-        {x = 0, z = -radius},   -- Sud
-    }
-
-    local maxSlope = 0
-
-    for _, offset in ipairs(offsets) do
-        local p2 = {
-            x = p1.x + offset.x,
-            y = 0,
-            z = p1.z + offset.z
-        }
-
-        local alt1 = land.getHeight({x = p1.x, y = 0, z = p1.z})
-        local alt2 = land.getHeight(p2)
-
-        local dz = alt2 - alt1
-        local dxz = math.sqrt(offset.x^2 + offset.z^2)
-
-        local slopeRad = math.atan(dz / dxz)
-        local slopeDeg = math.deg(math.abs(slopeRad))
-
-        if slopeDeg > maxSlope then
-            maxSlope = slopeDeg
-        end
-    end
-
-    return maxSlope  -- Ritorna l'inclinazione massima in gradi
+    -- DCS terrain coordinates use map x and z as the two components of a Vec2.
+    local sample = {x = p1.x, y = p1.z}
+    local centre = centreHeight or land.getHeight(sample)
+    sample.x = p1.x + radius
+    local rise = math.abs(land.getHeight(sample) - centre)
+    sample.x = p1.x - radius
+    rise = math.max(rise, math.abs(land.getHeight(sample) - centre))
+    sample.x, sample.y = p1.x, p1.z + radius
+    rise = math.max(rise, math.abs(land.getHeight(sample) - centre))
+    sample.y = p1.z - radius
+    rise = math.max(rise, math.abs(land.getHeight(sample) - centre))
+    return math.deg(math.atan(rise / radius))
 end
 
 
@@ -8369,29 +8343,10 @@ end
 
 local function getGroupSpeed(group)
     local g = groupTableCheck(group)
-    if g then
-        local units = g:getUnits()
-        if units and #units > 0 then
-            local s = 0
-            local ms = 1000
-            local u = 0
-            for u, uData in pairs(units) do
-                u = u + 1
-                local us = vecmag(uData:getVelocity())
-                if us and us >= 0 then
-                    s = s + us
-                    if us < ms then
-                        ms = us
-                    end
-                end
-            end
-            return s, ms
-        else
-            return nil
-        end
-    else
-        return nil
-    end
+    local lead = g and g:getUnit(1)
+    if not lead or not lead:isExist() then return nil end
+    local velocity = lead:getVelocity()
+    return velocity and vecmag(velocity)
 end
 
 local function toDegree(angle)
@@ -8872,9 +8827,7 @@ local function dynAdd(ng)
 		newGroup.units[unitIndex].unitName = nil
 	end
 
-	coalition.addGroup(country.id[newCountry], Unit.Category[newCat], newGroup) -- QUIIIII, problema con ID?
-
-	return newGroup
+    return coalition.addGroup(country.id[newCountry], Unit.Category[newCat], newGroup)
 
 end
 
@@ -9491,7 +9444,11 @@ local function groupHasTargets(group, report, tblUnits)
 	end	
 end
 
-local function getGroupClass(group, units)
+function AIEN._isSmokeCapable(unit)
+    return unit:hasAttribute("HeavyArmoredUnits") or unit:hasAttribute("IFV")
+end
+
+local function getGroupClass(group, units, collectSmokeUnits)
 
 	if group and group:isExist() == true then     
 		units = units or group:getUnits()
@@ -9500,8 +9457,13 @@ local function getGroupClass(group, units)
 
 		if units and coa then
             local clsCount = {}
+            local smokeUnits
 
 			for uId, unit in ipairs(units) do -- first unit define group class
+                if collectSmokeUnits and AIEN._isSmokeCapable(unit) then
+                    smokeUnits = smokeUnits or {}
+                    smokeUnits[#smokeUnits + 1] = unit
+                end
 				if unit:hasAttribute("Ground Units") then
 					if unit:hasAttribute("Tanks") then
 						if clsCount["MBT"] then
@@ -9683,7 +9645,7 @@ local function getGroupClass(group, units)
             if AIEN.config.AIEN_debugProcessDetail == true then
                 env.info((tostring(ModuleName) .. ", getGroupClass, group " .. tostring(group:getName()) .. " class: " .. tostring(cls)))
             end
-			return cls
+			return cls, smokeUnits
 
 		else
 			env.info((tostring(ModuleName) .. ", getGroupClass, missing units"))
@@ -9695,71 +9657,84 @@ local function getGroupClass(group, units)
 	end
 end
 
-local function getUnitClass(unit, knownCoalition) 
+local getUnitClass
+do
+    local function descriptorHasAttribute(attributes, name)
+        return attributes[name] == true
+    end
 
-	if unit and unit:isExist() == true then     
-		local coa = knownCoalition or unit:getCoalition()
-		local cls = "none"
+    function getUnitClass(unit, knownCoalition, knownLive, knownAttributes)
 
-		if coa then
-            if unit:hasAttribute("Air") then
-                cls = "ARBN"
-            elseif unit:hasAttribute("Ships") then
-                cls = "SHIP"
-            elseif unit:hasAttribute("Ground Units") then
-                if unit:hasAttribute("Tanks") then
-                    cls = "MBT"
-                elseif unit:hasAttribute("Indirect fire") and not unit:hasAttribute("SS_missile") then
-                    if unit:hasAttribute("MLRS") then
-                        cls = "MLRS"
-                    elseif unit:hasAttribute("Artillery") then
-                        cls = "ARTY"
-                    end						
-                elseif unit:hasAttribute("SS_missile") then
-                    cls = "MISSILE"
-                elseif unit:hasAttribute("MANPADS") then
-                    cls = "MANPADS"                         
-                elseif unit:hasAttribute("Air Defence vehicles") then
-                    cls = "SHORAD"
-                elseif unit:hasAttribute("AAA") then    
-                    cls = "AAA"                        
-                elseif unit:hasAttribute("SAM SR") then    
-                    cls = "SAM" 
-                elseif unit:hasAttribute("SAM TR") then    
-                    cls = "SAM"
-                elseif unit:hasAttribute("SAM LL") then    
-                    cls = "SAML"
-                elseif unit:hasAttribute("SAM CC") then    
-                    cls = "SAMC"
-                elseif unit:hasAttribute("ATGM") then
-                    cls = "ATGM"                       
-                elseif unit:hasAttribute("Armored vehicles") then
-                    if unit:hasAttribute("IFV") then
-                        cls = "IFV" 
-                    elseif unit:hasAttribute("APC") then
-                        cls = "APC" 
-                    end                    
-                elseif unit:hasAttribute("Armed vehicles") then
-                    cls = "RECCE"                    
-                elseif unit:hasAttribute("Unarmed vehicles") and unit:hasAttribute("Trucks") then
-                    cls = "LOGI"                    
-                elseif unit:hasAttribute("Infantry") then
-                    cls = "INF"
-                else
-                    cls = "UNKN"
-                end
+        if unit and (knownLive or unit:isExist() == true) then
+            local coa = knownCoalition or unit:getCoalition()
+            local cls = "none"
+            local attributeSource = unit
+            local hasAttribute = unit.hasAttribute
+            if knownAttributes and next(knownAttributes) then
+                attributeSource = knownAttributes
+                hasAttribute = descriptorHasAttribute
             end
-            
-			return cls
 
-		else
-			env.info((tostring(ModuleName) .. ", getUnitClass, missing coa"))
-			return false
-		end
-	else
-		env.info((tostring(ModuleName) .. ", getUnitClass, missing unit"))
-		return false
-	end
+            if coa then
+                if hasAttribute(attributeSource, "Air") then
+                    cls = "ARBN"
+                elseif hasAttribute(attributeSource, "Ships") then
+                    cls = "SHIP"
+                elseif hasAttribute(attributeSource, "Ground Units") then
+                    if hasAttribute(attributeSource, "Tanks") then
+                        cls = "MBT"
+                    elseif hasAttribute(attributeSource, "Indirect fire") and not hasAttribute(attributeSource, "SS_missile") then
+                        if hasAttribute(attributeSource, "MLRS") then
+                            cls = "MLRS"
+                        elseif hasAttribute(attributeSource, "Artillery") then
+                            cls = "ARTY"
+                        end
+                    elseif hasAttribute(attributeSource, "SS_missile") then
+                        cls = "MISSILE"
+                    elseif hasAttribute(attributeSource, "MANPADS") then
+                        cls = "MANPADS"
+                    elseif hasAttribute(attributeSource, "Air Defence vehicles") then
+                        cls = "SHORAD"
+                    elseif hasAttribute(attributeSource, "AAA") then
+                        cls = "AAA"
+                    elseif hasAttribute(attributeSource, "SAM SR") then
+                        cls = "SAM"
+                    elseif hasAttribute(attributeSource, "SAM TR") then
+                        cls = "SAM"
+                    elseif hasAttribute(attributeSource, "SAM LL") then
+                        cls = "SAML"
+                    elseif hasAttribute(attributeSource, "SAM CC") then
+                        cls = "SAMC"
+                    elseif hasAttribute(attributeSource, "ATGM") then
+                        cls = "ATGM"
+                    elseif hasAttribute(attributeSource, "Armored vehicles") then
+                        if hasAttribute(attributeSource, "IFV") then
+                            cls = "IFV"
+                        elseif hasAttribute(attributeSource, "APC") then
+                            cls = "APC"
+                        end
+                    elseif hasAttribute(attributeSource, "Armed vehicles") then
+                        cls = "RECCE"
+                    elseif hasAttribute(attributeSource, "Unarmed vehicles") and hasAttribute(attributeSource, "Trucks") then
+                        cls = "LOGI"
+                    elseif hasAttribute(attributeSource, "Infantry") then
+                        cls = "INF"
+                    else
+                        cls = "UNKN"
+                    end
+                end
+
+                return cls
+
+            else
+                env.info((tostring(ModuleName) .. ", getUnitClass, missing coa"))
+                return false
+            end
+        else
+            env.info((tostring(ModuleName) .. ", getUnitClass, missing unit"))
+            return false
+        end
+    end
 end
 
 local missionVehicleGroupsById = nil
@@ -9797,7 +9772,15 @@ local function getGroupSkillNum(g) -- important: this try to create an "average 
     if not missionVehicleGroupsById then
         missionVehicleGroupsById, missionGroupsWithRoutes = buildMissionVehicleGroupIndexes(env.mission)
     end
-    local group = missionVehicleGroupsById[id]
+    local missionGroup = missionVehicleGroupsById[id]
+    local group = missionGroup
+    if not group then
+        -- MOOSE registers the configured template under the runtime name before the birth event.
+        local registeredGroup = _DATABASE.Templates.Groups[g:getName()]
+        if registeredGroup and (not registeredGroup.groupId or registeredGroup.groupId == id) then
+            group = registeredGroup.Template
+        end
+    end
     if group then
         --env.info((tostring(ModuleName) .. ", getGroupSkillNum: skLevel " .. tostring(g:getName()).. " group found" ))
         local skLevel = 0
@@ -9822,7 +9805,7 @@ local function getGroupSkillNum(g) -- important: this try to create an "average 
                 env.info((tostring(ModuleName) .. ", getGroupSkillNum: skLevel " .. tostring(k)))
             end
             return k
-        else
+        elseif missionGroup then
             return 3
         end
     end
@@ -9900,28 +9883,6 @@ local function getLeadPos(group, units)
 	end
 end
 
-local function getTroops(group)
-        if group and group:isExist() then
-                local units, count = getGroupUnitsData(group)
-                if units and count > 0 then
-                        local troopsTbl = {}
-                        for _, uData in pairs(units) do
-                                local mount = mountedDb[tostring(uData:getID())]
-                                if mount and uData then
-                                        troopsTbl[uData:getID()] = {u = uData, t = mount}
-				end
-			end
-			
-			if troopsTbl and next(troopsTbl) ~= nil then
-                if AIEN.config.AIEN_debugProcessDetail == true then
-                    env.info(("AIEN.getTroops, returning troopstbl for: " .. tostring(group:getName()) ))
-                end	
-				return troopsTbl
-			end
-		end
-	end
-	return nil
-end
 
 local function getDangerClose(vec3, coa, range)
     if vec3 and type(vec3) == "table" and coa then
@@ -10163,7 +10124,7 @@ local function getSA(group, units, dbEntry) -- built a situational awareness che
             if sa.targets and next(sa.targets) ~= nil then
                 for tId,tData in pairs(sa.targets) do
                     local o = tData.object
-                    if not (o and o:isExist() == true and Object.getCategory(o) == Object.Category.UNIT) then
+                    if Object.getCategory(o) ~= Object.Category.UNIT then
                         sa.targets[tId] = nil
                     end
                 end
@@ -10249,22 +10210,27 @@ local function getSA(group, units, dbEntry) -- built a situational awareness che
                 if sa.targets and next(sa.targets) ~= nil then
                     for _, tgtData in pairs(sa.targets) do
                         local tgt   = tgtData.object
-                        if tgt and tgt:isExist() then
-                            --pcall(function()
-                                local posTbl = tgt:getPosition()
-                                local pos    = posTbl and posTbl.p
-                                if pos then
-                                    local dd = getDist(sa.pos, pos)
-                                    local coa = tgt:getCoalition()
-                                    if (not sa.det or dd <= sa.det) then
-                                        local v = tgt:getVelocity()
-                                        local speed = (v and v.x and v.y and v.z) and vecmag(v) or 0
-                                        local t_id = tgt:getID()
-                                        local desc = tgt:getDesc()
-                                        intelDb[t_id] = {obj = tgt,pos = pos,coa = coa,life = tgt:getLife(),record = _now,speed = speed,type = (tgt.type and tgt:getTypeName() or "unknown"),ucat = tgt:getCategory(),scat = nil,attr = (desc and desc.attributes or nil),cls = getUnitClass(tgt, coa),identifier = sa.cls}
-                                    end
+                        local posTbl = tgt:getPosition()
+                        local pos    = posTbl and posTbl.p
+                        if pos then
+                            local dd = getDist(sa.pos, pos)
+                            local coa = tgt:getCoalition()
+                            if (not sa.det or dd <= sa.det) then
+                                local v = tgt:getVelocity()
+                                local speed = (v and v.x and v.y and v.z) and vecmag(v) or 0
+                                local t_id = tgt:getID()
+                                local desc = tgt:getDesc()
+                                local attributes = desc and desc.attributes or nil
+                                local previous = intelDb[t_id]
+                                local report = {obj = tgt,pos = pos,coa = coa,life = tgt:getLife(),record = _now,speed = speed,type = (tgt.type and tgt:getTypeName() or "unknown"),ucat = tgt:getCategory(),scat = nil,attr = attributes,cls = getUnitClass(tgt, coa, true, attributes),identifier = sa.cls}
+                                if previous and previous.obj == tgt then
+                                    report.targeted = previous.targeted
+                                    report.targeted_by = previous.targeted_by
+                                    report.artyGroupId = previous.artyGroupId
+                                    report.artyTaskTime = previous.artyTaskTime
                                 end
-                            --end)
+                                intelDb[t_id] = report
+                            end
                         end
                     end
                 end
@@ -10336,7 +10302,8 @@ local function groupAllowDisperse(group)
             gController:setOption(AI.Option.Ground.id.DISPERSE_ON_ATTACK, AIEN.config.disperseActionTime) -- Ground or GROUND?
             if AIEN.config.AIEN_debugProcessDetail == true then
                 env.info(("AIEN.groupAllowDisperse will allow dispersal"))
-            end		
+            end
+            return true
         else
             env.info(("AIEN.groupAllowDisperse, missing controller for: " .. tostring(group:getName())))
         end	
@@ -10361,28 +10328,39 @@ local function groupPreventDisperse(group)
     end
 end
 
-local function groupSuppress(group) -- quite important: provide random "suppression" effect by enabling the ROE "hold fire" for a limited amount of time that will depend from group skill
-    if AIEN.isBlueSamReactionProtected(group) then return end
-    if group and group:isExist() == true then
-        local c = group:getController()
-        if c then
-			local s = getGroupSkillNum(group)
-			local st = getReactionTime(s)*2
-			
-            c:setOption(AI.Option.Ground.id.ROE, 4)
-            if AIEN.config.AIEN_debugProcessDetail == true then
-                env.info(("AIEN.groupSuppress group has been suppressed " .. tostring(group:getName()) ))
-            end	
-            local back = function()
-                c:setOption(AI.Option.Ground.id.ROE, 2)
-            end
-            if back then
-                timer.scheduleFunction(back, {}, timer.getTime() + st)
+local groupSuppress
+do
+    local suppressionReleaseTimers = {}
+
+    function groupSuppress(group, groupId, groupData) -- quite important: provide random "suppression" effect by enabling the ROE "hold fire" for a limited amount of time that will depend from group skill
+        if AIEN.isBlueSamReactionProtected(group) then return end
+        if group and group:isExist() == true then
+            local c = group:getController()
+            if c then
+                local s = groupData and groupData.skill or getGroupSkillNum(group)
+                local st = getReactionTime(s)*2
+
+                c:setOption(AI.Option.Ground.id.ROE, 4)
+                if AIEN.config.AIEN_debugProcessDetail == true then
+                    env.info(("AIEN.groupSuppress group has been suppressed " .. tostring(group:getName()) ))
+                end
+                local previousTimer = suppressionReleaseTimers[groupId]
+                if previousTimer then
+                    timer.removeFunction(previousTimer)
+                end
+                local releaseTimer
+                releaseTimer = timer.scheduleFunction(function()
+                    if suppressionReleaseTimers[groupId] ~= releaseTimer then return end
+                    suppressionReleaseTimers[groupId] = nil
+                    if group:isExist() and (not groupData or groundgroupsDb[groupId] == groupData) then
+                        c:setOption(AI.Option.Ground.id.ROE, 2)
+                    end
+                end, nil, timer.getTime() + st)
+                suppressionReleaseTimers[groupId] = releaseTimer
             end
         end
     end
-end 
-
+end
 
 -- AIEN_ARTILLERY_TASK_CLEANUP_BEGIN
 local function popArtilleryTask(group)
@@ -10643,16 +10621,16 @@ end
 
 --## ROUTE AND PATHFINDING
 
-local function checkValidTerrainSurface(vec3)
+local function checkValidTerrainSurface(vec3, knownSurface)
     if vec3 then
         if type(vec3) == 'table' then -- assuming name
             if vec3.x and vec3.y and vec3.z then
-                local l = land.getSurfaceType({x = vec3.x, y = vec3.z})
+                local l = knownSurface or land.getSurfaceType({x = vec3.x, y = vec3.z})
                 if l then
                     if l == 1 or l == 4 or l == 5 then
                         
                         -- check slope
-                        local slope = getTerrainSlopeAtPoint(vec3, 20)     
+                        local slope = getTerrainSlopeAtPoint(vec3, 20, knownSurface and vec3.y)
                         if slope and slope < AIEN.config.maxSlope then
                             return true, l
                         else
@@ -10681,62 +10659,10 @@ local function checkValidTerrainSurface(vec3)
     end
 end
 
-local function getMEroute(group) -- basically a copy of getGroupRoute
-    -- refactor to search by groupId and allow groupId and groupName as inputs
-	local gpId = nil
-    if group and group:isExist() == true then
-        gpId = group:getID()
-	end
-	
-	if gpId then
-		for coa_name, coa_data in pairs(env.mission.coalition) do
-			if (coa_name == 'red' or coa_name == 'blue') and type(coa_data) == 'table' then
-				if coa_data.country then --there is a country table
-					for _, cntry_data in pairs(coa_data.country) do
-						for obj_type_name, obj_type_data in pairs(cntry_data) do
-							if obj_type_name == "helicopter" or obj_type_name == "ship" or obj_type_name == "plane" or obj_type_name == "vehicle" then	-- only these types have points
-								if ((type(obj_type_data) == 'table') and obj_type_data.group and (type(obj_type_data.group) == 'table') and (#obj_type_data.group > 0)) then	--there's a group!
-									for _, group_data in pairs(obj_type_data.group) do
-										if group_data and group_data.groupId == gpId	then -- this is the group we are looking for
-											if group_data.route and group_data.route.points and #group_data.route.points > 0 then
-												local points = {}
-
-												for point_num, point in pairs(group_data.route.points) do
-													local routeData = {}
-													routeData.name = point.name
-													if not point.point then
-														routeData.x = point.x
-														routeData.y = point.y
-													else
-														routeData.point = point.point	--it's possible that the ME could move to the point = Vec2 notation.
-													end
-													routeData.form = point.action
-													routeData.speed = point.speed
-													routeData.alt = point.alt
-													routeData.alt_type = point.alt_type
-													routeData.airdromeId = point.airdromeId
-													routeData.helipadId = point.helipadId
-													routeData.type = point.type
-													routeData.action = point.action
-													routeData.task = point.task
-													points[point_num] = routeData
-												end
-
-												return points
-											end
-											return
-										end	--if group_data and group_data.name and group_data.name == 'groupname'
-									end --for group_num, group_data in pairs(obj_type_data.group) do
-								end --if ((type(obj_type_data) == 'table') and obj_type_data.group and (type(obj_type_data.group) == 'table') and (#obj_type_data.group > 0)) then
-							end --if obj_type_name == "helicopter" or obj_type_name == "ship" or obj_type_name == "plane" or obj_type_name == "vehicle" or obj_type_name == "static" then
-						end --for obj_type_name, obj_type_data in pairs(cntry_data) do
-					end --for cntry_id, cntry_data in pairs(coa_data.country) do
-				end --if coa_data.country then --there is a country table
-			end --if coa_name == 'red' or coa_name == 'blue' and type(coa_data) == 'table' then
-		end --for coa_name, coa_data in pairs(mission.coalition) do
-	else
-		return nil
-	end
+local function getMEroute(group)
+    -- Reaction callers only read the final waypoint. Share the indexed route.
+    local entry = missionVehicleGroupsById[group:getID()]
+    return entry and entry.route and entry.route.points
 end
 
 local function groupRoadOnly(group)
@@ -10765,7 +10691,7 @@ local function goRoute(group, path)
             id = 'Mission',
             params = {
                 route = {
-                    points = deepCopy(path),
+                    points = path,
                 },
             },
         }
@@ -10779,18 +10705,21 @@ local function goRoute(group, path)
     end
 end
 
-local function moveToPoint(group, Vec3destination, destRadius, destInnerRadius, reqUseRoad, formation, haltContact, issuedByClient, clientCoa, groupSpeed,useZone,callTag) -- move the group to a point or, if the point is missing, to a random position at about 2 km
+local function moveToPoint(group, Vec3destination, destRadius, destInnerRadius, reqUseRoad, formation, haltContact, issuedByClient, clientCoa, groupSpeed,useZone,callTag,withdrawZone,knownZone,knownSurface) -- move the group to a point or, if the point is missing, to a random position at about 2 km
     if AIEN.isBlueSamReactionProtected(group) then return false end
     
     if Vec3destination then
         --env.info((tostring(ModuleName) .. ", moveToPoint Vec3destination x = " .. tostring(Vec3destination.x)))
         --env.info((tostring(ModuleName) .. ", moveToPoint Vec3destination y = " .. tostring(Vec3destination.y)))
         --env.info((tostring(ModuleName) .. ", moveToPoint Vec3destination z = " .. tostring(Vec3destination.z)))
-        local vt, vv = checkValidTerrainSurface(Vec3destination) 
+        local vt, vv = checkValidTerrainSurface(Vec3destination, knownSurface)
         if vt == false then
+            if withdrawZone then return false end
             local newX, newZ = land.getClosestPointOnRoads('roads', Vec3destination.x, Vec3destination.z)
             local newY = land.getHeight({x = newX, y = newZ})
             Vec3destination = {x = newX, y = newY, z = newZ}
+            knownZone = nil
+            knownSurface = nil
             env.info((tostring(ModuleName) .. ", moveToPoint Vec3destination corrected for land, was type " .. tostring(vv)))
         else
             env.info((tostring(ModuleName) .. ", moveToPoint Vec3destination is identified as land, type " .. tostring(vv)))
@@ -10800,10 +10729,16 @@ local function moveToPoint(group, Vec3destination, destRadius, destInnerRadius, 
     if group and group:isExist() == true then
 
         local unit1 = group:getUnit(1)
-        if unit1 then
-            local curPoint = unit1:getPosition().p
+        local curPoint = unit1 and Unit.isExist(unit1) and unit1:getPosition().p or getLeadPos(group)
+        if curPoint then
             local point = Vec3destination --required
-            local dist = getDist(point,curPoint)
+            local main, routes = knownZone
+            if bc.subZoneRoads and not issuedByClient and (withdrawZone or useZone == true) then
+                main = withdrawZone or main or bc:getZoneOfPoint(point) or false
+                if main then routes = bc.subZoneRoads[main.zone] end
+            end
+            local dist
+            if routes == nil or AIEN.config.AIEN_debugProcessDetail then dist = getDist(point,curPoint) end
 
             if AIEN.config.AIEN_debugProcessDetail then
                 env.info((tostring(ModuleName) .. ", moveToPoint callTag=" .. tostring(callTag) .. ", group=" .. tostring(group:getName()) .. ", issuedByClient=" .. tostring(issuedByClient) .. ", useZone=" .. tostring(useZone) .. ", reqUseRoad=" .. tostring(reqUseRoad) .. ", formation=" .. tostring(formation) .. ", destRadius=" .. tostring(destRadius) .. ", destInnerRadius=" .. tostring(destInnerRadius) .. ", groupSpeed=" .. tostring(groupSpeed) .. ", dist=" .. tostring(dist) .. ", dest=" .. tostring(point)))
@@ -10853,13 +10788,11 @@ local function moveToPoint(group, Vec3destination, destRadius, destInnerRadius, 
                     end
                     -- check if possible and the relative answer
                 end
-            else
+            elseif routes == nil then
                 if not reqUseRoad or reqUseRoad == false then
                     if env.mission.weather.clouds.iprecptns > 0 then
                         useRoads= true            
-                    elseif groupRoadOnly(group) == true then
-                        useRoads= true
-                    elseif dist > 2000 then
+                    elseif dist > 2000 or groupRoadOnly(group) == true then
                         useRoads = true
                     else
                         useRoads = false
@@ -10911,9 +10844,10 @@ local function moveToPoint(group, Vec3destination, destRadius, destInnerRadius, 
                 end                
 
                 local path = {}
-                local main     = bc:getZoneOfPoint(point)
-                local subz     = nil
-                if main then
+                local tripLong = routes == nil and radius > 1000 and not withdrawZone
+                if tripLong and not main then main = bc:getZoneOfPoint(point) or false end
+                local subz = nil
+                if tripLong and main then
                     for _, cand in ipairs(ZONE_VALID_SUBZONES[main.zone] or {}) do
                         local cz = getCustomZoneCached(cand)
                         if cz and cz:isInside(point) then
@@ -10922,14 +10856,26 @@ local function moveToPoint(group, Vec3destination, destRadius, destInnerRadius, 
                         end
                     end
                 end
-                local nearDestRoad  = subz and SUBZONE_NEAR_ROAD[subz]
-                or isRoadClose(point, math.min(1000, radius * 1.5))
-                local tripLong      = radius > 1000   -- straight-line estimate
-                useRoads            = nearDestRoad and tripLong
+                useRoads = tripLong and (subz and SUBZONE_NEAR_ROAD[subz]
+                    or isRoadClose(point, math.min(1000, radius * 1.5)))
                 if not rndCoord then
-                    if useZone == true then
+                    if withdrawZone then
+                        -- Stay close to the selected group instead of rolling a new subzone.
+                        for _ = 1, 5 do
+                            local candidate = getRandPointInCircle(point, radius, innerRadius)
+                            if withdrawZone._cz:isInside({x = candidate.x, z = candidate.y}) then
+                                local surface = land.getSurfaceType(candidate)
+                                if surface == 1 or surface == 4 then
+                                    rndCoord = candidate
+                                    break
+                                end
+                            end
+                        end
+                    elseif useZone == true or (useZone == "outside" and not bc:getZoneOfPoint(curPoint)) then
                         env.info('UseZone is true')
-                        rndCoord = getRandTerrainPointInCircle(point, radius, innerRadius)
+                        rndCoord, subz = getRandTerrainPointInCircle(point, radius, innerRadius, nil, main)
+                    elseif knownSurface and radius == 0 then
+                        rndCoord = getRandPointInCircle(point, radius, innerRadius)
                     else
                         rndCoord = getRandTerrainPointInCircleOriginal(point, radius, innerRadius)
                         --env.info('AIEN.moveToPoint,:getRandTerrainPointInCircle: using zone for random point')
@@ -10939,29 +10885,40 @@ local function moveToPoint(group, Vec3destination, destRadius, destInnerRadius, 
                 if rndCoord then
 
                     local offset = {}
-                    local posStart = getLeadPos(group)
+                    local posStart = curPoint
                     if posStart then
-                        if useRoads == true and not evaluateReactionRoadPath(posStart, rndCoord, nil, false) then
+                        local roadEntry, roadExit
+                        if routes and (withdrawZone or subz) and main._cz:isInside(posStart) then
+                            roadEntry, roadExit = bc:_localSubZoneRoad(main.zone, routes, posStart, rndCoord, subz)
+                        elseif useRoads == true and not evaluateReactionRoadPath(posStart, rndCoord, nil, false) then
                             useRoads = false
                             if not groupSpeed then speed = AIEN.config.outRoadSpeed end
                         end
                         offset.x = round(math.sin(heading - (math.pi/2)) * 50 + rndCoord.x, 3)
                         offset.z = round(math.cos(heading + (math.pi/2)) * 50 + rndCoord.y, 3)
-                        path[#path + 1] = buildWP(posStart, form, speed)
+                        local offRoadOverride
+                        if not groupSpeed and (callTag == "ac_withdraw" or callTag == "ac_coverBuildings" or callTag == "ac_coverADS") then
+                            offRoadOverride = 12 -- 43.2 km/h on the outbound off-road legs only
+                        end
+                        local offRoadSpeed = offRoadOverride or speed
+                        path[#path + 1] = buildWP(posStart, form, offRoadSpeed)
 
-
-                        if useRoads == true and ((point.x - posStart.x)^2 + (point.z - posStart.z)^2)^0.5 > radius * 1.3 then
-                            path[#path + 1] = buildWP({x = posStart.x + 11, z = posStart.z + 11}, 'off_road', AIEN.config.outRoadSpeed)
+                        if roadEntry then
+                            local roadSpeed = groupSpeed or AIEN.config.inRoadSpeed
+                            path[#path + 1] = buildWP(roadEntry, 'on_road', roadSpeed)
+                            path[#path + 1] = buildWP(roadExit, 'on_road', roadSpeed)
+                        elseif useRoads == true and dist > radius * 1.3 then
+                            path[#path + 1] = buildWP({x = posStart.x + 11, z = posStart.z + 11}, 'off_road', offRoadOverride or AIEN.config.outRoadSpeed)
                             path[#path + 1] = buildWP(posStart, 'on_road', speed)
                             path[#path + 1] = buildWP(offset, 'on_road', speed)
                         else
-                            path[#path + 1] = buildWP({x = posStart.x + 25, z = posStart.z + 25}, form, speed)
+                            path[#path + 1] = buildWP({x = posStart.x + 25, z = posStart.z + 25}, form, offRoadSpeed)
                         end
 
-                        path[#path + 1] = buildWP(offset, form, speed)
-                        path[#path + 1] = buildWP(rndCoord, form, speed)
+                        path[#path + 1] = buildWP(offset, form, offRoadSpeed)
+                        path[#path + 1] = buildWP(rndCoord, form, offRoadSpeed)
 
-                        goRoute(group, path)
+                        local issued = goRoute(group, path)
                         if issuedByClient == true and clientCoa then
                             trigger.action.outTextForCoalition(clientCoa, msg, 30)
                             if AIEN.config.AIEN_debugProcessDetail then
@@ -10969,7 +10926,7 @@ local function moveToPoint(group, Vec3destination, destRadius, destInnerRadius, 
                             end                        
                         end                     
 
-                        return
+                        return issued == true
                     end
                 else
                     env.info((tostring(ModuleName) .. ", moveToPoint failed, no valid coord available"))
@@ -10981,6 +10938,16 @@ local function moveToPoint(group, Vec3destination, destRadius, destInnerRadius, 
             env.info((tostring(ModuleName) .. ", moveToPoint failed, unit1 not available"))
         end
     end
+    return false
+end
+
+function AIEN.isGroupReacting(groupId)
+    if underAttack[groupId] then return true end
+    local data = groundgroupsDb[groupId]
+    if not data then return false end
+    if data.neighbourReactionPending then return true end
+    local started = data.neighbourReactionAt
+    return started ~= nil and timer.getTime() - started < AIEN.config.reactionRoamGroupCooldown
 end
 
 function AIEN.ReactToSmoke(zoneObj, groupName, chancePercent)
@@ -11039,12 +11006,12 @@ function AIEN.ReactToSmoke(zoneObj, groupName, chancePercent)
             return nil
         end
 
-        local destination = nil
+        local destination, destinationSurface
         for _ = 1, 10 do
-            local candidate = getRandTerrainPointInCircleOriginal(currentPos, 400, 150, true)
+            local candidate, surface = getRandTerrainPointInCircleOriginal(currentPos, 400, 150, true)
             local candidateZone = candidate and bc:getZoneOfPoint(candidate) or nil
             if candidateZone and candidateZone.zone == args.zoneName then
-                destination = candidate
+                destination, destinationSurface = candidate, surface
                 break
             end
         end
@@ -11053,7 +11020,9 @@ function AIEN.ReactToSmoke(zoneObj, groupName, chancePercent)
             return nil
         end
 
-        moveToPoint(currentGroup, destination, 0, 0, false, "Off Road", nil, nil, nil, nil, nil, "smoke_reaction")
+        if moveToPoint(currentGroup, destination, 0, 0, false, "Off Road", nil, nil, nil, AIEN.config.outRoadSpeed, nil, "smoke_reaction", nil, nil, destinationSurface) then
+            currentData.reactionReturn = nil
+        end
         if AIEN.config.AIEN_debugProcessDetail == true then
             env.info((tostring(ModuleName) .. ", smoke reaction moving group " .. tostring(args.groupName)))
         end
@@ -11070,7 +11039,7 @@ end
 
 --###### COUNTER BATTERY FIRE ######################################################################
 
-local function counterBattery(hitPos, tgtPos, coa) -- this function emulates counter battery fire
+local function counterBattery(hitPos, tgtPos, coa, helicopterHit) -- this function emulates counter battery fire
     -- this function is not about simulating the counter battery fire process, which involves projectiles radar detection,
     -- balistic calculations and then defining a shooter position. Instead, for performance purposes, the process is "hinted" using the following method, and start only if the shooter is an "indirect fire" attributes units
     -- this way:
@@ -11078,7 +11047,7 @@ local function counterBattery(hitPos, tgtPos, coa) -- this function emulates cou
     -- * second, same reason, we pre-check if a free arty is available in range for fire on shooter position.
     -- * if arty is ok, and given the hit position, we look for the presence of a suitable radar ("SAM SR", "SAM TR", "EWR" since DCS world doesn't have the right kind of unit) within 50km 
     -- * if it's there, since we don't want to do calc much, we simply apply some random math formula that depends on distance as a probabilty of trajectory calc IRL and, also, the accuracy
-    -- * if the random pass, the tgt is the passed for arty fire after a random timing that is counterBatteryPlanDelay+-35%.
+    -- * if the roll passes, schedule the fire mission in 60-120 seconds for helicopter hits or use counterBatteryPlanDelay +/-35%.
     if hitPos and tgtPos and coa then
         if type(hitPos) == "table" and type(tgtPos) == "table" then
             if hitPos.x and hitPos.z and tgtPos.x and tgtPos.z then
@@ -11139,7 +11108,12 @@ local function counterBattery(hitPos, tgtPos, coa) -- this function emulates cou
                                 pickedOg.taskTime = timer.getTime()
                                 pickedOg.firePoint = tgtPos
                                 local counterBatteryTaskTime = pickedOg.taskTime
-                                local t = aie_random(math.floor(AIEN.config.counterBatteryPlanDelay*0.65), math.floor(AIEN.config.counterBatteryPlanDelay*1.35))
+                                local t
+                                if helicopterHit then
+                                    t = aie_random(60, 120)
+                                else
+                                    t = aie_random(math.floor(AIEN.config.counterBatteryPlanDelay*0.65), math.floor(AIEN.config.counterBatteryPlanDelay*1.35))
+                                end
                                 
                                 if AIEN.config.message_feed == true then
 
@@ -11252,51 +11226,55 @@ local function createUnit(_x, _y, _angle, _n, _t)
     return _newUnit
 end
 
-local function findNearestEnemy(_side, _point, _searchDistance, _reposition)
-
-    local repoOffset
-    if not _reposition then
-        repoOffset = 3
-    else
-        repoOffset = AIEN.config.droppedReposition
-    end
-
-    local mindistance = _searchDistance
-    local enemyPos = nil
-    local volS = {
-    id = world.VolumeType.SPHERE,
-    params = {
-        point = _point,
-        radius = _searchDistance
-        }
-    }
-    
-    local ifFound = function(foundItem, val)
-        local itemPos = foundItem:getPosition().p
-        local itemCoa = foundItem:getCoalition()
-        if itemPos and itemCoa and itemCoa ~= _side and itemCoa ~= 0 then
-            local dist = getDist(itemPos, _point)
-            if dist < mindistance then
-                mindistance = dist
-                enemyPos = itemPos
+-- One cached geometry pass per unloading vehicle, independent rolls per squad.
+local function dismountDestination(zone, point, carrierId, carrierName)
+    local main = zone._cz
+    local friendlyPosition, friendlyDistance
+    local squadPrefix = "AIEN_dismounted_" .. carrierId .. "_"
+    for _, name in pairs(zone.built) do
+        if name ~= carrierName and name:find(squadPrefix, 1, true) ~= 1 then
+            local group = Group.getByName(name)
+            if group and group:isExist() then
+                local id = group:getID()
+                local entry = groundgroupsDb[id]
+                local pos = entry and entry.sa and entry.sa.pos
+                if id ~= carrierId and pos and entry.n == name and entry.coa == zone.side then
+                    local dx, dz = pos.x - point.x, pos.z - point.z
+                    local distance = dx * dx + dz * dz
+                    if (not friendlyDistance or distance < friendlyDistance) and main:isInside(pos) then
+                        friendlyPosition, friendlyDistance = pos, distance
+                    end
+                end
             end
         end
     end
-    world.searchObjects(Object.Category.UNIT, volS, ifFound)    
 
-    if enemyPos ~= nil then
-        local _x = enemyPos.x + aie_random(1, 20) - aie_random(1, 20)
-        local _z = enemyPos.z + aie_random(1, 20) - aie_random(1, 20)
-        local _y = enemyPos.y + aie_random(1, 20) - aie_random(1, 20)
-        return { x = _x, y =_y, z = _z}
-
-    else
-        local _x = _point.x + aie_random(1, repoOffset) - aie_random(1, repoOffset)
-        local _z = _point.z + aie_random(1, repoOffset) - aie_random(1, repoOffset)
-        local _y = _point.y + aie_random(1, repoOffset) - aie_random(1, repoOffset)
-        return { x = _x, y =_y, z = _z}
-    end    
-
+    local closest, bestDistance
+    local inside = false
+    for _, name in ipairs(CustomZone.getNumberedSubZones(zone.zone)) do
+        local sub = getCustomZoneCached(name)
+        if sub then
+            if sub:isInside(point) then
+                inside = true
+                if friendlyPosition then break end
+            elseif not friendlyPosition and name ~= main.warehouseSubZone and not (main.warehouseReservedSubZones and main.warehouseReservedSubZones[name])
+                and not INVALID_SPAWN_SUB_ZONES[name] and main:isInside(sub.point) then
+                local dx, dz = sub.point.x - point.x, sub.point.z - point.z
+                local distance = dx * dx + dz * dz
+                if not bestDistance or distance < bestDistance then
+                    -- The numbered list includes water. Check each potential destination only once.
+                    if sub._aienDismountLand == nil then
+                        local surface = land.getSurfaceType({x = sub.point.x, y = sub.point.z})
+                        sub._aienDismountLand = surface == 1 or surface == 4
+                    end
+                    if sub._aienDismountLand then
+                        closest, bestDistance = sub.point, distance
+                    end
+                end
+            end
+        end
+    end
+    return friendlyPosition or closest, inside
 end
 
 local function getEnemyStrInrange(_side, _point, _searchDistance)
@@ -11344,78 +11322,12 @@ local function getAliveGroup(_group)
 end
 
 local function orderInfantryToMoveToPoint(_group, _destination)
-
-    local _start = getLeadPos(_group)
-    local _path = {}
-
-    local routing = 'Off Road'
-    local volS = {
-        id = world.VolumeType.SPHERE,
-        params = {
-            point = _start,
-            radius = AIEN.config.infantrySearchDist,
-        }
+    local start = getLeadPos(_group)
+    if not start then return end
+    local _path = {
+        ground_buildWP(start, 'Off Road', AIEN.config.infantrySpeed),
+        ground_buildWP(_destination, 'Off Road', AIEN.config.infantrySpeed),
     }
-    local _count = 0
-
-    local _zc = bc:getZoneOfPoint(_start)
-    if _zc then
-        local _cz = getCustomZoneCached(_zc.zone)
-        if _cz then
-            local _allBld = _cz:getZoneBuildings()
-            if _allBld then
-                for _, _bp in ipairs(_allBld) do
-                    if getDist(_bp, _start) < AIEN.config.infantrySearchDist then
-                        _count = _count + 1
-                    end
-                end
-            end
-        end
-    end
-
-    if _count == 0 then
-        local _search = function(_obj)
-            pcall(function()
-                local _d = _obj:getDesc()
-                if _d then
-                    if _d.attributes and _d.attributes.Buildings then
-                        _count = _count + 1
-                    end
-                end
-            end)
-            return true
-        end
-        world.searchObjects(Object.Category.SCENERY, volS, _search)
-    end     
-    
-    if AIEN.config.AIEN_debugProcessDetail == true then
-        env.info(("AIEN.orderInfantryToMoveToPoint buildings _count = " .. tostring(_count)))
-    end	
-
-    if _count > 5 then
-        routing = 'on_road'
-        if AIEN.config.AIEN_debugProcessDetail == true then
-            env.info(("AIEN.orderInfantryToMoveToPoint buildings identified, moving on road"))
-        end	
-    end
-
-    local _dTbl
-    if _destination then
-        local _x = _destination.x + aie_random(1, 5) - aie_random(1, 5)
-        local _z = _destination.z + aie_random(1, 5) - aie_random(1, 5)
-        local _y = _destination.y + aie_random(1, 5) - aie_random(1, 5)
-        _dTbl = { x = _x, y =_y, z = _z}        
-    end
-
-    if routing == 'on_road' and not evaluateReactionRoadPath(_start, _dTbl, nil, false) then
-        routing = 'Off Road'
-    end
-
-    table.insert(_path, ground_buildWP(_start, routing, AIEN.config.infantrySpeed))
-    table.insert(_path, ground_buildWP(_dTbl, routing, AIEN.config.infantrySpeed))
-    if routing == 'on_road' then
-        table.insert(_path, ground_buildWP(_dTbl, 'Off Road', 5))
-    end
 
     local _mission = {
         id = 'Mission',
@@ -11456,25 +11368,43 @@ local function defineTroopsNumber(unit)
     return 0
 end
 
-local function deployTroops(unit, exactPos)
-	if not unit then return end
-    local _point = unit:getPoint()
-    local _onboard = mountedDb[unit:getID()]
-    local _coa = unit:getCoalition()
-    local zoneCom = BattleCommander:getZoneOfUnit(unit:getName())
-        if not zoneCom or zoneCom.side ~= 1 or _coa ~= coalition.side.RED then
-        return
+local function dismountParent(group)
+    if not group or not group:isExist() then return end
+    local groupId = group:getID()
+    local parent = groundgroupsDb[groupId]
+    if not parent or parent.excluded or parent.delegationOnly or parent.coa ~= coalition.side.RED
+        or (parent.dismountedTeams or 0) >= 2 then return end
+    return parent, groupId
+end
+
+local function deployTroops(unit, unitId, onboard, groupId, parent, manual)
+    local count = parent.dismountedTeams or 0
+    if not onboard or not unit:isExist() then
+        return false
     end
+    local _point = unit:getPoint()
+    local zoneCom = bc:getZoneOfPoint(_point)
+    if not zoneCom or zoneCom.side ~= coalition.side.RED then return false end
+
+    if manual ~= true then
+        local hitTime = underAttack[groupId]
+        local allowed = parent.dismountAllowed
+        if not hitTime or parent.dismountRollAt ~= hitTime then
+            allowed = aie_random(1, 100) <= 50
+            if hitTime then
+                parent.dismountRollAt = hitTime
+                parent.dismountAllowed = allowed
+            end
+        end
+        if not allowed then return false end
+    end
+
+    local countryId = unit:getCountry()
     local function deploy(team, num)
         if team then
             local isMortar = false
-            local Name = unit:getName()
-            local _groupName
-            if Name:lower():find("red sam") then
-                 _groupName = "_dismounted_" .. tostring(num)
-                else
-                _groupName = Name .. "_dismounted_" .. tostring(num)
-            end
+            local _groupName = "AIEN_dismounted_" .. groupId .. "_" .. stupidIndex
+            stupidIndex = stupidIndex + 1
             local _group = {
                 ["visible"] = false,
                 ["hidden"] = false,
@@ -11499,42 +11429,42 @@ local function deployTroops(unit, exactPos)
 
 
             _group.category = Group.Category.GROUND;
-            _group.country = unit:getCountry();
+            _group.country = countryId
 
-            local _spawnedGroup = Group.getByName(dynAdd(_group).name)
-
-            if _spawnedGroup then
-                if zoneCom and zoneCom.side == 1 then
-                    table.insert(zoneCom.built, _spawnedGroup:getName())
-                end
-                if exactPos then
-                    if isMortar == false then
-                        orderInfantryToMoveToPoint(_spawnedGroup, exactPos)
-                    end
-                else
-                    local _enemyPos = findNearestEnemy(_coa, _point, AIEN.config.infantrySearchDist)
-
-                    if _enemyPos and isMortar == false then
-                        orderInfantryToMoveToPoint(_spawnedGroup, _enemyPos)
-                    end
-
-                    mountedDb[unit:getID()] = nil
-                    if AIEN.config.AIEN_debugProcessDetail == true then
-                        env.info(("AIEN.deployTroops units deployed for unit " .. tostring(unit:getName())))
-                    end	
-                end
-                return _spawnedGroup
+            local spawned = dynAdd(_group)
+            if spawned and spawned:isExist() then
+                table.insert(zoneCom.built, _groupName)
+                return spawned, isMortar
             end
         end
     end
 
-    if _onboard then
-        for _g, _team in ipairs(_onboard) do
-            deploy(_team, _g)
+    local deployed = false
+    local index = 1
+    local destination, inside
+    while onboard[index] and count < 2 do
+        local team = onboard[index]
+        local spawned, stationary = deploy(team, count + 1)
+        if spawned then
+            table.remove(onboard, index)
+            infcarrierDb[unitId] = infcarrierDb[unitId] + #team
+            count = count + 1
+            parent.dismountedTeams = count
+            deployed = true
+            if not stationary then
+                if inside == nil then
+                    destination, inside = dismountDestination(zoneCom, _point, groupId, parent.n)
+                end
+                if destination and (not inside or math.random(1, 2) == 1) then
+                    orderInfantryToMoveToPoint(spawned, destination)
+                end
+            end
+        else
+            index = index + 1
         end
-
-        infcarrierDb[unit:getID()] = defineTroopsNumber(unit)
     end
+    if #onboard == 0 then mountedDb[unitId] = nil end
+    return deployed
 end
 
 local function extractTroops(unit)
@@ -11681,144 +11611,29 @@ local function groupCarryInfantry(group) -- needed?
     end
 end
 
-local function mountTeam(unit)
-
-	local uName = unit:getName()
-	local volS = {
-		id = world.VolumeType.SPHERE,
-		params = {
-			point = unit:getPoint(),
-			radius = AIEN.config.infantrySearchDist
-		}
-	}
-
-	local commandIssued = {}
-	local groupMoving = 0
-	local ifFound = function(foundItem, val)
-		if contains(foundItem:getName(), uName) then
-			if AIEN.config.AIEN_debugProcessDetail then
-				env.info((tostring(ModuleName) .. ", groupMountTeam, " .. tostring(foundItem:getName()) .. " recognized for " .. tostring(uName)))
-			end	
-			local foundg = foundItem:getGroup()
-                        if not commandIssued[foundg:getID()] then
-                                if foundg and foundg:isExist() == true then
-                                        local foundUnits, foundCount = getGroupUnitsData(foundg)
-                                        if foundUnits and foundCount > 0 then
-                                                orderInfantryToMoveToPoint(foundg, unit:getPoint())
-                                                commandIssued[foundg:getID()] = true
-                                                groupMoving = groupMoving + 1
-                                        end
-                                end
-                        end
-		end
-	end
-	world.searchObjects(Object.Category.UNIT, volS, ifFound)
-
-	if AIEN.config.AIEN_debugProcessDetail then
-		env.info((tostring(ModuleName) .. ", groupMountTeam, " .. tostring(groupMoving) .. " groups have been ordered to move nearby " .. tostring(uName)))
-	end	
-
-	if groupMoving > 0 then
-		timer.scheduleFunction(extractTroops, unit, timer.getTime() + 600)
-	end
-
-
-end
-
-local function groupMountTeam(group)
-    -- this differs substantially from "Extract": basically it's calling the deployed teams to go back to its original vehicle
-    -- the original vehicle is defined in a very "stupid" way: by searching unit name in the others groups nearby, which should be there
-    -- in the dismounted group name. It's a very "hardcoded" convetion, I know, but still less complicated than many other solutions
-    -- and does not require to track troops in another separated db (which already are too many to me)
-    -- timing of 7 mins (420 s) seems reasonable to me for the regrouping of the dismounted troops, given the 2 km range.
-
-    if group and group:isExist() == true then
-        local units, count = getGroupUnitsData(group)
-        if units and count > 0 then
-            for _, uData in pairs(units) do
-                        mountTeam(uData)
-            end
-        end
-    end
-end
-
-local function groupDeployTroop(group, nocomeback, exactPos)
-    if group and group:isExist() == true then
-        local units, count = getGroupUnitsData(group)
-        if units and count > 0 then
-            for _, uData in pairs(units) do
-
-            local id = uData:getID()
-            if id then
-                if mountedDb[uData:getID()] then
-                    deployTroops(uData, exactPos)
-
-                    if not nocomeback then
-                        timer.scheduleFunction(groupMountTeam, group, timer.getTime() + AIEN.config.remountTime)
-                    end
-
-                    return true
-                end
-            end
+local function groupDeployTroop(group, manual)
+    local parent, groupId = dismountParent(group)
+    if not parent then return end
+    local units = group:getUnits()
+    if units and #units > 0 then
+        for _, unit in ipairs(units) do
+            local id = unit:getID()
+            local onboard = mountedDb[id]
+            if onboard then
+                return deployTroops(unit, id, onboard, groupId, parent, manual)
             end
         end
     end
     return nil
-end
-
-local function groupCheckForManpad(group)
-	if group and group:isExist() then
-		local unitsWithTroops = getTroops(group)
-		if unitsWithTroops and next(unitsWithTroops) ~= nil then
-            if AIEN.config.AIEN_debugProcessDetail == true then
-                env.info(("AIEN.groupCheckForManpad, unitsWithTroops available" ))
-            end	
-			local manpadTeams = {}
-			for uId, uData in pairs(unitsWithTroops) do 
-				for _, teams in pairs(uData.t) do
-					for _, soldier in pairs(teams) do
-						if contains(soldier, "manpad") then
-                            if AIEN.config.AIEN_debugProcessDetail == true then
-                                env.info(("AIEN.groupCheckForManpad, has manpads" ))
-                            end	
-							manpadTeams[uId] = uData.u
-						end
-					end
-				end
-			end
-
-            return manpadTeams
-			
-		end
-	end
-    return nil
-end
-
-local function groupDeployManpad(group) -- this won't trigger the deploy of any kind of troops, but only for the manpad team (if there)
-	if group and group:isExist() then
-		local manpadTeams = groupCheckForManpad(group)
-        if AIEN.config.AIEN_debugProcessDetail == true then
-            env.info(("AIEN.groupDeployManpad, manpadTeams: " .. tostring(manpadTeams) ))
-        end	
-		if manpadTeams and next(manpadTeams) ~= nil then 
-            if AIEN.config.AIEN_debugProcessDetail == true then
-                env.info(("AIEN.groupDeployManpad, confirmed deployable manpads team" ))
-            end	
-			for _, manpads in pairs(manpadTeams) do
-				deployTroops(manpads)
-                timer.scheduleFunction(groupMountTeam, group, timer.getTime() + AIEN.config.remountTime)			
-			end
-		end
-	end
 end
 
 -- ## externally access command, by script
 
-function AIEN_groupDeploy(gName, noremount) -- this one is global, to provide any user to make a group manually dismount via script or trigger action (do script) if remountVar is true, the dismounted group will go back to its vehicle after about 10 mins.
+function AIEN_groupDeploy(gName, noremount) -- Legacy argument retained. Foothold squads stay dismounted.
     if gName and type(gName) == "string" then
         local g = Group.getByName(gName)
         if g then
-            groupDeployTroop(g, noremount)
+            groupDeployTroop(g, true)
         end
     end
 end
@@ -11889,10 +11704,10 @@ local function ac_accelerate(group, ownPos, tgtPos, resume, sa, skill) -- self-e
     end
 
     if group then
-        local s, ms = getGroupSpeed(group)
-        if not s or s <= 0 then
+        local speed = getGroupSpeed(group)
+        if not speed or speed < 1 then
             if AIEN.config.AIEN_debugProcessDetail then
-                env.info((tostring(ModuleName) .. ", ac_accelerate failed to get speed, returning false assuming stationary"))
+                env.info((tostring(ModuleName) .. ", ac_accelerate skipped, lead vehicle stationary or unavailable"))
             end
             return false
         end
@@ -11911,7 +11726,7 @@ local function ac_accelerate(group, ownPos, tgtPos, resume, sa, skill) -- self-e
     return false
 end
 
-local function ac_disperse(group, ownPos, tgtPos, resume, sa, skill) -- basically simply allow for dispersion
+local function ac_disperse(group, ownPos, tgtPos, resume, sa, skill, neighbourCurrent) -- basically simply allow for dispersion
     if AIEN.isBlueSamReactionProtected(group) then return false end
     -- group is the group subject of the action
     -- pos is, when needed, the reference position for the actions, or own position
@@ -11922,14 +11737,33 @@ local function ac_disperse(group, ownPos, tgtPos, resume, sa, skill) -- basicall
     end    
     
     if group then
-        groupAllowDisperse(group)
-        return true
+        local dispersed = groupAllowDisperse(group)
+        return not neighbourCurrent or dispersed == true
     else
         return false
     end
 end
 
-local function ac_panic(group, ownPos, tgtPos, resume, sa, skill, neighbourCurrent) -- this will make the group to run away randomly.. that mean sometimes even toward the enemy.
+function AIEN._prepareMovementSmoke(owner)
+    local candidates = owner and owner.smokeUnits
+    if not candidates or math.random(100) > 50 then return end
+
+    return function()
+        for _, unit in ipairs(candidates) do
+            if unit:isExist() and unit:getLife() > 0 then
+                local position = unit:getPosition()
+                for offset = -12, 12, 24 do
+                    local x = position.p.x + position.x.x * offset
+                    local z = position.p.z + position.x.z * offset
+                    trigger.action.smoke({x = x, y = land.getHeight({x = x, y = z}), z = z}, 2)
+                end
+                return
+            end
+        end
+    end
+end
+
+local function ac_panic(group, ownPos, tgtPos, resume, sa, skill, neighbourCurrent, _, owner, neighbourSchedule) -- this will make the group to run away randomly.. that mean sometimes even toward the enemy.
     if AIEN.isBlueSamReactionProtected(group) then return false end
     -- group is the group subject of the action
     -- pos is, when needed, the reference position for the actions, or own position
@@ -11943,57 +11777,12 @@ local function ac_panic(group, ownPos, tgtPos, resume, sa, skill, neighbourCurre
 
     if group and group:isExist() and ownPos then
 
+        local deployed
         if AIEN.config.dismount == true then
-            groupDeployTroop(group, false)
+            deployed = groupDeployTroop(group, false)
         end
 
-        local funcDoAction = function()
-            if neighbourCurrent and not neighbourCurrent() then return end
-            if group:isExist() then
-                local np = nil
-                local maxTries = 100
-                while not np do
-                    if AIEN.config.AIEN_debugProcessDetail then
-                        env.info((tostring(ModuleName) .. ", ac_panic creating point..."))
-                    end
-                    maxTries = maxTries - 1
-                    if maxTries < 0 then
-                        break
-                    end
-                    env.info('Panic function is calling')
-                      np = getRandTerrainPointInCircle(ownPos, 2000, 500, true)
-                end
-                if np and not np.z then
-                    np = { x = np.x, y = land.getHeight({x = np.x, y = np.y}), z = np.y }
-                end
-                if np then
-                    local directD   = ((ownPos.x - np.x)^2 + (ownPos.z - np.z)^2)^0.5
-                    local hopMax    = math.min(1000, directD * 0.8)
-                    local tripLong  = directD > 700
-
-                    local subz      = nil
-                    local main      = bc:getZoneOfPoint(ownPos)
-                    if main then
-                        for _, cand in ipairs(ZONE_VALID_SUBZONES[main.zone] or {}) do
-                            local cz = getCustomZoneCached(cand)
-                            if cz and cz:isInside(ownPos) then subz = cand break end
-                        end
-                    end
-
-                    local nearStart = subz and SUBZONE_NEAR_ROAD[subz] or isRoadClose(ownPos, hopMax * 1.5)
-                    local nearDest  = isRoadClose(np, hopMax * 1.5)
-                    local useRd     = (nearStart or nearDest) and tripLong
-                    if useRd then
-                        useRd = evaluateReactionRoadPath(ownPos, np, main, true)
-                    end
-                    local form      = useRd and "On Road" or "Off Road"
-
-                    env.info('Panic function is calling moveToPoint')
-                    moveToPoint(group, np, 50, 5, nil, form, nil, nil, nil, nil, nil, "ac_panic")
-                end
-            end 
-        end
-
+        local smoke = AIEN._prepareMovementSmoke(owner)
         local funcSetParameters = function()
             if neighbourCurrent and not neighbourCurrent() then return end
             if group:isExist() then
@@ -12004,9 +11793,53 @@ local function ac_panic(group, ownPos, tgtPos, resume, sa, skill, neighbourCurre
             end
         end
 
+        local funcDoAction = function()
+            if neighbourCurrent and not neighbourCurrent() then return end
+            if group:isExist() then
+                local main = bc:getZoneOfPoint(ownPos)
+                local np
+                if main then
+                    np = getRandTerrainPointInCircle(ownPos, 2000, 500, true, main)
+                else
+                    np = getRandTerrainPointInCircleOriginal(ownPos, 2000, 500, true)
+                end
+                if np and not np.z then
+                    np = { x = np.x, y = land.getHeight({x = np.x, y = np.y}), z = np.y }
+                end
+                if np then
+                    local directD   = ((ownPos.x - np.x)^2 + (ownPos.z - np.z)^2)^0.5
+                    local useRd = false
+                    if main and directD > 700 then
+                        local subz
+                        for _, cand in ipairs(ZONE_VALID_SUBZONES[main.zone] or {}) do
+                            local cz = getCustomZoneCached(cand)
+                            if cz and cz:isInside(ownPos) then subz = cand break end
+                        end
+
+                        local roadRadius = math.min(1000, directD * 0.8) * 1.5
+                        if (subz and SUBZONE_NEAR_ROAD[subz]) or isRoadClose(ownPos, roadRadius) or isRoadClose(np, roadRadius) then
+                            useRd = evaluateReactionRoadPath(ownPos, np, main, true)
+                        end
+                    end
+                    local form      = useRd and "On Road" or "Off Road"
+
+                    env.info('Panic function is calling moveToPoint')
+                    if moveToPoint(group, np, 50, 5, nil, form, nil, nil, nil, nil, nil, "ac_panic") then
+                        if smoke then smoke() end
+                        timer.scheduleFunction(funcSetParameters, nil, timer.getTime() + 5)
+                        if neighbourSchedule then return true end
+                    end
+                end
+            end 
+        end
+
         local delay = getReactionTime(skill)
-        timer.scheduleFunction(funcDoAction, nil, timer.getTime() + delay)    
-        timer.scheduleFunction(funcSetParameters, nil, timer.getTime() + delay + 5)  
+        local when = timer.getTime() + delay
+        if neighbourSchedule then
+            neighbourSchedule(funcDoAction, nil, when, deployed == true)
+        else
+            timer.scheduleFunction(funcDoAction, nil, when)
+        end
 
         if AIEN.config.AIEN_debugProcessDetail == true then
             env.info((tostring(ModuleName) .. ", ac_panic group planned reaction"))
@@ -12017,7 +11850,7 @@ local function ac_panic(group, ownPos, tgtPos, resume, sa, skill, neighbourCurre
     return false
 end
 
-local function ac_dropSmoke(group, ownPos, tgtPos, resume, sa, skill, neighbourCurrent) -- basically spawn smokes around the vehicle and move it for 20-30 meters, trying to hide from enemies
+local function ac_dropSmoke(group, ownPos, tgtPos, resume, sa, skill, neighbourCurrent, _, owner, knownUnits, neighbourSchedule) -- basically spawn smokes around the vehicle and move it for 20-30 meters, trying to hide from enemies
     -- group is the group subject of the action
     -- pos is, when needed, the reference position for the actions, or own position
     -- resume is a boolean. If true, after some time the group will resume it's previous condition, else no.
@@ -12028,27 +11861,27 @@ local function ac_dropSmoke(group, ownPos, tgtPos, resume, sa, skill, neighbourC
     
     if group and group:isExist() and ownPos and sa then
 
-        local units = group:getUnits()
-        if units then
-            -- check at least 50% units can use smoke
-            local numTot = 0
-            local numSmk = 0
-            for _, iData in pairs(units) do
-                numTot = numTot + 1
-                if iData:hasAttribute("HeavyArmoredUnits") or iData:hasAttribute("IFV") then
-                    numSmk = numSmk +1
-                end
-            end
-            if numTot > 0 then
-                if numSmk/numTot < 0.5 then
-                    if AIEN.config.AIEN_debugProcessDetail == true then
-                        env.info((tostring(ModuleName) .. ", ac_dropSmoke dropped cause less than 50% units can do that"))
-                    end
-                    return false
+        local smokeUnits = owner and owner.smokeUnits
+        if not smokeUnits then return false end
+
+        local numTot = knownUnits and #knownUnits or group:getSize()
+        local numSmk = 0
+        if #smokeUnits * 2 >= numTot then
+            for _, unit in ipairs(smokeUnits) do
+                if unit:isExist() and unit:getLife() > 0 then
+                    numSmk = numSmk + 1
+                    if numSmk * 2 >= numTot then break end
                 end
             end
         end
+        if numSmk == 0 or numSmk * 2 < numTot then
+            if AIEN.config.AIEN_debugProcessDetail then
+                env.info((tostring(ModuleName) .. ", ac_dropSmoke dropped cause less than 50% units can do that"))
+            end
+            return false
+        end
 
+        local schedule = neighbourSchedule or timer.scheduleFunction
         local funcDoAction = function()
             if neighbourCurrent and not neighbourCurrent() then return end
             if group:isExist() then
@@ -12059,58 +11892,41 @@ local function ac_dropSmoke(group, ownPos, tgtPos, resume, sa, skill, neighbourC
                     AIEN.config.smoke_source_num = 4
                 end
                 
-                local units = group:getUnits()
                 local smoked = false
-                if units then
-
-                    -- plan smoke
-                    for _, uData in pairs(units) do
-
-                        if uData:hasAttribute("HeavyArmoredUnits") or uData:hasAttribute("IFV") then
-
-                            local uPos = uData:getPoint()
-
-                            local points = genSmokePoints(uPos, aie_random(15, 30), AIEN.config.smoke_source_num)
-                    
-                            if points and #points > 0 then
-                                
-                                if AIEN.config.AIEN_debugProcessDetail == true then
-                                    env.info((tostring(ModuleName) .. ", ac_dropSmoke points " .. tostring(#points)))
+                for _, unit in ipairs(smokeUnits) do
+                    if unit:isExist() and unit:getLife() > 0 then
+                        local points = genSmokePoints(unit:getPoint(), aie_random(15, 30), AIEN.config.smoke_source_num)
+                        if points and #points > 0 then
+                            if AIEN.config.AIEN_debugProcessDetail then
+                                env.info((tostring(ModuleName) .. ", ac_dropSmoke points " .. tostring(#points)))
+                            end
+                            for _, pPos in pairs(points) do
+                                local f = function()
+                                    if neighbourCurrent and not neighbourCurrent() then return end
+                                    trigger.action.smoke(pPos, 2)
+                                    if neighbourSchedule then return true end
                                 end
-
-                                --phase 1 generate smoke
-                                for _, pPos in pairs(points) do
-                                    local f = function()
-                                        if neighbourCurrent and not neighbourCurrent() then return end
-                                        trigger.action.smoke(pPos, 2)
-                                    end
-                                    timer.scheduleFunction(f, nil, timer.getTime() + aie_random(1, 5)) 
-                                end
-                    
-                                --phase 2 move in a random point very near (20-30 mt)
-                                smoked = true
-                    
-                            else
-                                if AIEN.config.AIEN_debugProcessDetail then
-                                    env.info((tostring(ModuleName) .. ", ac_dropSmoke unable to define smoke points"))
-                                end  
-                                --return false
-                            end   
+                                schedule(f, nil, timer.getTime() + aie_random(1, 5))
+                            end
+                            smoked = true
+                        elseif AIEN.config.AIEN_debugProcessDetail then
+                            env.info((tostring(ModuleName) .. ", ac_dropSmoke unable to define smoke points"))
                         end
                     end
                 end
-                
+
                 if smoked == true then
-                    moveToPoint(group, ownPos, 5, 14, nil, nil, nil, nil, nil, nil, nil, "ac_dropSmoke") -- 5,14
+                    local moved = moveToPoint(group, ownPos, 5, 14, nil, nil, nil, nil, nil, nil, nil, "ac_dropSmoke") -- 5,14
                     if AIEN.config.AIEN_debugProcessDetail == true then
                         env.info((tostring(ModuleName) .. ", ac_dropSmoke group planned reaction"))
                     end
+                    if neighbourSchedule then return moved == true or "waitingForSmoke" end
                 end
             end
         end
 
         local delay = getReactionTime(skill)
-        timer.scheduleFunction(funcDoAction, nil, timer.getTime() + delay)    
+        schedule(funcDoAction, nil, timer.getTime() + delay)
         return true  
         
     else
@@ -12121,7 +11937,7 @@ local function ac_dropSmoke(group, ownPos, tgtPos, resume, sa, skill, neighbourC
     end
 end
 
-local function ac_withdraw(group, ownPos, tgtPos, resume, sa, skill, neighbourCurrent, knownZone) -- this will make the group to run away to the nearest allied ground group
+local function ac_withdraw(group, ownPos, tgtPos, resume, sa, skill, neighbourCurrent, knownZone, owner, neighbourSchedule) -- this will make the group to run away to the nearest allied ground group
     if map == "Kola" then return false end    
     -- group is the group subject of the action
     -- pos is, when needed, the reference position for the actions, or own position
@@ -12133,27 +11949,30 @@ local function ac_withdraw(group, ownPos, tgtPos, resume, sa, skill, neighbourCu
     
     if group and ownPos then
         
-        local zoneCom = knownZone or BattleCommander:getZoneOfUnit(group:getName())
-        local bestPos = nil
+        local zoneCom = knownZone
+        if zoneCom == nil then zoneCom = bc:getZoneOfPoint(ownPos) end
+        local bestGroup, bestPosition
         local bestName= nil
         local maxDist = AIEN.config.withrawDist
         local startZone = zoneCom and zoneCom.zone
         if zoneCom then
-            for _, gName in ipairs(zoneCom.built or {}) do
+            local side, name = group:getCoalition(), group:getName()
+            for _, gName in pairs(zoneCom.built or {}) do
                 local gObj = Group.getByName(gName)
                 if gObj and gObj:isExist() then
                     local og = groundgroupsDb[gObj:getID()]
                     if og and og.sa and og.sa.pos
-                       and og.coa == group:getCoalition()
-                       and og.n ~= group:getName() then
+                       and og.coa == side and og.n == gName and gName ~= name
+                       and zoneCom._cz:isInside(og.sa.pos) then
 
                         local d = getDist(og.sa.pos, ownPos)
                         if AIEN.config.AIEN_debugProcessDetail then
                             env.info(ModuleName .. ", ac_withdraw d " .. tostring(d))
                         end
 
-                        if d and d < maxDist and d > 2000 then
-                            bestPos  = og.sa.pos
+                        if d and d < maxDist and d > 1000 then
+                            bestGroup = gObj
+                            bestPosition = og.sa.pos
                             bestName = og.n
                             maxDist  = d
                         end
@@ -12163,53 +11982,71 @@ local function ac_withdraw(group, ownPos, tgtPos, resume, sa, skill, neighbourCu
         end
 
 
-        if bestPos then 
+        if bestGroup then
             if AIEN.config.AIEN_debugProcessDetail then
             env.info(ModuleName .. ", ac_withdraw best group " .. tostring(bestName) .. " at " .. tostring(maxDist))
             end
+            local groupId = group:getID()
+            local savedPosition = {x = bestPosition.x, y = bestPosition.y, z = bestPosition.z}
+            local withdrew = false
+            local funcresumeRoute
+            local smoke = AIEN._prepareMovementSmoke(owner)
             local funcDoAction = function()
                 if neighbourCurrent and not neighbourCurrent() then return end
                 if group:isExist() then
-                    moveToPoint(group, bestPos, AIEN.config.repositionDistance*1.5, AIEN.config.repositionDistance*0.5, nil, nil, nil, nil, nil, nil, true, "ac_withdraw")
+                    local pos = getLeadPos(bestGroup)
+                    if not pos and groundgroupsDb[groupId] == owner and not owner.tasked
+                        and (not funcresumeRoute or owner.reactionReturn == funcresumeRoute)
+                        and zoneCom.active and not zoneCom.suspended and zoneCom.side == owner.coa then
+                        pos = savedPosition
+                    end
+                    if pos and zoneCom._cz:isInside(pos) then
+                        withdrew = moveToPoint(group, pos, 150, 40, nil, nil, nil, nil, nil, nil, nil, "ac_withdraw", zoneCom)
+                        if withdrew and smoke then smoke() end
+                        if neighbourSchedule then return withdrew end
+                    end
                 end
             end
             if AIEN.config.AIEN_debugProcessDetail == true then
                 env.info((tostring(ModuleName) .. ", ac_withdraw group planned reaction"))
             end
             local delay = getReactionTime(skill)
-            timer.scheduleFunction(funcDoAction, nil, timer.getTime() + delay)      
+            local schedule = neighbourSchedule or timer.scheduleFunction
+            schedule(funcDoAction, nil, timer.getTime() + delay)
 
             if resume then
                 -- check if there's a route to be followed once action end
                 if group:isExist() then
-                    local destination = nil
-                    local points = getMEroute(group)
+                    local missionGroup = missionVehicleGroupsById[groupId]
+                    local points = missionGroup and missionGroup.route and missionGroup.route.points
+                    local destination = ownPos
                     if points and #points > 1 then
-                        local last = #points
-                        local data = points[last] 
-                        if data and type(data) == "table" then
-                            destination = { x = data.x, y = land.getHeight({x = data.x, y = data.y}), z = data.y}
-                        end
+                        local last = points[#points]
+                        local data = last.point or last
+                        destination = { x = data.x, y = land.getHeight({x = data.x, y = data.y}), z = data.y }
                     end
-                    if not destination then
-                        destination = ownPos
-                    end            
-                    local funcresumeRoute = function()
-                        if neighbourCurrent and not neighbourCurrent() then return end
+                    funcresumeRoute = function()
+                        -- The hit cooldown may expire before this return is due.
+                        if owner.reactionReturn ~= funcresumeRoute then return end
+                        owner.reactionReturn = nil
+                        if not withdrew then return end
+                        if neighbourCurrent then
+                            if not neighbourCurrent() then return end
+                        elseif groundgroupsDb[groupId] ~= owner or owner.tasked or owner.neighbourReactionAt then
+                            return
+                        end
                         if group:isExist() then
                             env.info('ac_withdraw is calling moveToPoint')
                             local dZone = bc:getZoneOfPoint(destination)
-                            if startZone and dZone and startZone == dZone.zone then
-                                moveToPoint(group, destination, 200, 10, nil, nil, nil, nil, nil, nil, true, "ac_withdraw_resume")
-                            else
-                                moveToPoint(group, destination, 200, 10, nil, nil, nil, nil, nil, nil, nil, "ac_withdraw_resume")
-                            end
+                            local useZone = startZone and dZone and startZone == dZone.zone
+                            moveToPoint(group, destination, 200, 10, nil, nil, nil, nil, nil, nil, useZone, "ac_withdraw_resume", nil, dZone)
                         end
                     end
                     if AIEN.config.AIEN_debugProcessDetail == true then
                         env.info((tostring(ModuleName) .. ", ac_withdraw group planning coming back"))
                     end
-                    timer.scheduleFunction(funcresumeRoute, nil, timer.getTime() + aie_random(600, 900))     
+                    owner.reactionReturn = funcresumeRoute
+                    timer.scheduleFunction(funcresumeRoute, nil, timer.getTime() + aie_random(600, 900))
                 end
             end
 
@@ -12229,7 +12066,7 @@ local function ac_withdraw(group, ownPos, tgtPos, resume, sa, skill, neighbourCu
 end
 
 
-local function ac_attack(group, ownPos, tgtPos, resume, sa, skill, returnToZone, zoneLockName, aggressorGroup, attackerCategory, neighbourCurrent) -- this will make the group to run toward the shooting enemy and open fire
+local function ac_attack(group, ownPos, tgtPos, resume, sa, skill, returnToZone, zoneLockName, aggressorGroup, attackerCategory, neighbourCurrent, owner, neighbourSchedule) -- this will make the group to run toward the shooting enemy and open fire
     -- group is the group subject of the action
     -- pos is, when needed, the reference position for the actions, or own position
     -- resume is a boolean. If true, after some time the group will resume it's previous condition, else no.
@@ -12274,11 +12111,11 @@ local function ac_attack(group, ownPos, tgtPos, resume, sa, skill, returnToZone,
         local delegatedAggressorId = nil
         local delegatedGroupId = nil
         local returnIssued = false
-        local funcresumeRoute = nil
+        local funcresumeRoute, returnDelegatedGroup
         if aggressorGroup then
             delegatedAggressorId = aggressorGroup:getID()
             delegatedGroupId = group:getID()
-            local function returnDelegatedGroup()
+            returnDelegatedGroup = function()
                 if funcresumeRoute then
                     funcresumeRoute()
                 end
@@ -12292,21 +12129,25 @@ local function ac_attack(group, ownPos, tgtPos, resume, sa, skill, returnToZone,
             if neighbourCurrent and not neighbourCurrent() then return end
             if not returnIssued and group:isExist() then
                 local speed = 10
+                local deployed
                 if AIEN.config.dismount == true and attackerCategory ~= 1 then
-                    local deployed = groupDeployTroop(group, false, tgtPos)
+                    deployed = groupDeployTroop(group, false, tgtPos)
                     if deployed == true then
                         speed = 4
                     end
                 end
                 env.info('ac_attack is calling moveToPoint')
-                moveToPoint(group, tgtPos, 300, 500, false, "cone", nil, nil, nil, speed, nil, "ac_attack")
+                local issued = moveToPoint(group, tgtPos, 300, 500, false, "cone", nil, nil, nil, speed, nil, "ac_attack")
+                if issued == false and funcresumeRoute then funcresumeRoute(true) end
+                if neighbourSchedule then return issued == true or deployed == true end
             end
         end
         if AIEN.config.AIEN_debugProcessDetail == true then
             env.info((tostring(ModuleName) .. ", ac_attack group planned reaction"))
         end
         local delay = getReactionTime(skill)
-        timer.scheduleFunction(funcDoAction, nil, timer.getTime() + delay)      
+        local schedule = neighbourSchedule or timer.scheduleFunction
+        schedule(funcDoAction, nil, timer.getTime() + delay)
         groupGoShoot(group)
 
         if resume then
@@ -12317,7 +12158,7 @@ local function ac_attack(group, ownPos, tgtPos, resume, sa, skill, returnToZone,
                 local points = getMEroute(group)
                 if points and #points > 1 then
                     local last = #points
-                    local data = points[last] 
+                    local data = points[last].point or points[last]
                     if data and type(data) == "table" then
                         destination = { x = data.x, y = land.getHeight({x = data.x, y = data.y}), z = data.y}
                     end
@@ -12326,32 +12167,42 @@ local function ac_attack(group, ownPos, tgtPos, resume, sa, skill, returnToZone,
             if not destination then
                 destination = ownPos
             end            
-            funcresumeRoute = function()
-                if neighbourCurrent and not neighbourCurrent() then return end
+            local started = timer.getTime()
+            funcresumeRoute = function(cancelled)
                 if returnIssued then return end
                 returnIssued = true
                 if delegatedAggressorId then
-                    unregisterDelegatedAssault(delegatedAggressorId, delegatedGroupId)
+                    unregisterDelegatedAssault(delegatedAggressorId, delegatedGroupId, returnDelegatedGroup)
                 end
-                if group:isExist() then
+                if zoneLockName and delegationZoneLocks[zoneLockName] == started then
+                    delegationZoneLocks[zoneLockName] = nil
+                end
+                if owner then
+                    if owner.reactionReturn ~= funcresumeRoute then return end
+                    owner.reactionReturn = nil
+                    if owner.neighbourReactionAt and owner.neighbourReactionAt > started then return end
+                    if owner.tasked and (not returnToZone or owner.taskTime ~= started) then return end
+                end
+                if cancelled or (neighbourCurrent and not neighbourCurrent()) then return end
+                if group:isExist() and (not owner or groundgroupsDb[group:getID()] == owner) then
                     local useZone = nil
                     if returnToZone == true then
                         useZone = true
                     end
                     moveToPoint(group, destination, 200, 10, false, nil, nil, nil, nil, nil, useZone, "ac_attack_resume")
-                    if zoneLockName then
-                        delegationZoneLocks[zoneLockName] = nil
-                    end
                 end
             end
             if AIEN.config.AIEN_debugProcessDetail == true then
                 env.info((tostring(ModuleName) .. ", ac_attack group planning coming back"))
             end
-            local started = timer.getTime()
+            if owner then owner.reactionReturn = funcresumeRoute end
             local function waitThenReturn()
-                if neighbourCurrent and not neighbourCurrent() then return end
                 if returnIssued then return end
-                if not group:isExist() then return end
+                if (owner and owner.reactionReturn ~= funcresumeRoute) or not group:isExist()
+                    or (neighbourCurrent and not neighbourCurrent()) then
+                    funcresumeRoute(true)
+                    return
+                end
                 local p = getLeadPos(group)
                 if p and getDist(p, tgtPos) < 300 then
                     timer.scheduleFunction(funcresumeRoute, nil, timer.getTime() + 120)
@@ -12376,14 +12227,15 @@ local function ac_attack(group, ownPos, tgtPos, resume, sa, skill, returnToZone,
     end
 end
 
-local function ac_coverBuildings(group, ownPos, tgtPos, resume, sa, skill)
+local function ac_coverBuildings(group, ownPos, tgtPos, resume, sa, skill, owner, knownZone)
     if map == "Kola" then return false end    
     if AIEN.config.AIEN_debugProcessDetail then
         env.info((tostring(ModuleName) .. ", ac_coverBuildings launched"))
     end    
 
     if group and ownPos and sa then
-        local z1 = bc:getZoneOfPoint(ownPos)
+        local z1 = knownZone
+        if z1 == nil then z1 = bc:getZoneOfPoint(ownPos) end
         if not z1 then
             if AIEN.config.AIEN_debugProcessDetail then
                 env.info(ModuleName .. ", ac_coverBuildings: ownPos not in BC zone - abort")
@@ -12459,9 +12311,10 @@ local function ac_coverBuildings(group, ownPos, tgtPos, resume, sa, skill)
             local dest = findNearestPoint(ownPos, p1, p2, p3, p4)
 
             if dest then
+                local moved
                 local funcDoAction = function()
                     if group:isExist() then
-                        moveToPoint(group, dest, AIEN.config.repositionDistance, AIEN.config.repositionDistance*0.2,nil,nil,nil,nil,nil,nil,true, "ac_coverBuildings")
+                        moved = moveToPoint(group, dest, AIEN.config.repositionDistance, AIEN.config.repositionDistance*0.2,nil,nil,nil,nil,nil,nil,true, "ac_coverBuildings")
                     end
                 end
                 if AIEN.config.AIEN_debugProcessDetail then
@@ -12475,7 +12328,7 @@ local function ac_coverBuildings(group, ownPos, tgtPos, resume, sa, skill)
                     local points = getMEroute(group)
                     if points and #points > 1 then
                         local last = #points
-                        local data = points[last] 
+                        local data = points[last].point or points[last]
                         if data and type(data) == "table" then
                             destination = { x = data.x, y = land.getHeight({x = data.x, y = data.y}), z = data.y}
                         end
@@ -12484,12 +12337,16 @@ local function ac_coverBuildings(group, ownPos, tgtPos, resume, sa, skill)
                         destination = ownPos
                     end
                     if cZone:isInside(destination) then
-                        local funcresumeRoute = function()
-                            if group:isExist() then
+                        local function funcresumeRoute()
+                            if owner.reactionReturn ~= funcresumeRoute then return end
+                            owner.reactionReturn = nil
+                            if not moved or owner.tasked or owner.neighbourReactionAt then return end
+                            if group:isExist() and groundgroupsDb[group:getID()] == owner then
                                 env.info('ac_coverBuildings is calling moveToPoint ac_coverBuildings')
                                 moveToPoint(group, destination, 200, 10,nil, nil, nil, nil, nil, nil, false, "ac_coverBuildings_resume")
                             end
                         end
+                        owner.reactionReturn = funcresumeRoute
                         timer.scheduleFunction(funcresumeRoute, nil, timer.getTime() + aie_random(420, 900))
                     end
                 end                    
@@ -12502,7 +12359,7 @@ local function ac_coverBuildings(group, ownPos, tgtPos, resume, sa, skill)
     return false
 end
 
-local function ac_groundSupport(group, ownPos, tgtPos, resume, sa, skill) -- this will make another ground group to come in support
+local function ac_groundSupport(group, ownPos, tgtPos, resume, sa, skill, _, knownZone) -- this will make another ground group to come in support
     if map == "Kola" then return false end    
     -- group is the group subject of the action
     -- pos is, when needed, the reference position for the actions, or own position
@@ -12517,53 +12374,64 @@ local function ac_groundSupport(group, ownPos, tgtPos, resume, sa, skill) -- thi
         local bestTd  = 1000 
         local AllyGroup = nil
         local bestName = nil
-        local z1 = bc:getZoneOfPoint(ownPos)
-        if not z1 then return false end
+        local z1 = knownZone
+        if z1 == nil then z1 = bc:getZoneOfPoint(ownPos) end
+        if not z1 or not z1.active or z1.suspended then return false end
         local builtList = z1.built                                   -- NEW
-        if not builtList or #builtList == 0 then                     -- NEW
+        if not builtList or not next(builtList) then                     -- NEW
             if AIEN.config.AIEN_debugProcessDetail then
                 env.info(ModuleName .. ", ac_groundSupport: zone built list empty - letting other reactions decide")
             end
             return false
         end   
-        for _, gName in ipairs(builtList) do
-            local gObj = Group.getByName(gName)
-            if gObj and gObj:isExist()
-               and gObj:getCoalition() == group:getCoalition()
-               and not AIEN.isBlueSamReactionProtected(gObj)
-               and gObj:getName() ~= group:getName() then
+        local bestId, bestData, bestSlot
+        local side, ownName, zoneSide = group:getCoalition(), group:getName(), z1.side
+        local now = timer.getTime()
+        local cooldownCutoff = now - AIEN.config.reactionRoamGroupCooldown
+        local function available(data, id)
+            return not data.excluded and not data.delegationOnly and not data.tasked and not underAttack[id]
+                and (not data.neighbourReactionAt or data.neighbourReactionAt <= cooldownCutoff)
+        end
+        for slot, gName in pairs(builtList) do
+            local gObj = gName ~= ownName and Group.getByName(gName)
+            if gObj and gObj:isExist() and gObj:getCoalition() == side
+               and not AIEN.isBlueSamReactionProtected(gObj) then
 
-                local gData  = groundgroupsDb[gObj:getID()]
-                if gData and gData.sa and gData.sa.pos then
+                local id = gObj:getID()
+                local gData = groundgroupsDb[id]
+                if gData and gData.n == gName and gData.sa and gData.sa.pos and not gData.neighbourReactionPending
+                    and available(gData, id) and gData.class ~= "INF" and gData.class ~= "MANPADS"
+                    and not isDismountedGroupName(gName) then
                     local cls   = gData.class
                     local score = supportGroundClasses[cls] or 0     -- weighting table
                     if score > bestVal then
                         bestVal  = score
                         bestTd   = gData.threat or bestTd
                         AllyGroup = gObj
-                        bestName  = gObj:getName()
+                        bestName = gName
+                        bestId, bestData, bestSlot = id, gData, slot
                     end
                 end
             end
         end
 
         if AllyGroup and bestTd then 
+            bestData.neighbourReactionPending = true
             local funcDoAction = function()
-                if AllyGroup:isExist() then
-                    env.info('ac_groundSupport is calling moveToPoint')
-                    local aZone = bc:getZoneOfPoint(getLeadPos(AllyGroup))
-                    if aZone then
-                        moveToPoint(AllyGroup, ownPos, 150, 40, nil, nil, nil, nil, nil, nil, nil, "ac_groundSupport")
-                    else
-                        moveToPoint(AllyGroup, ownPos, 150, 40, nil, nil, nil, nil, nil, nil, true, "ac_groundSupport")
-                    end
+                bestData.neighbourReactionPending = nil
+                if not z1.active or z1.suspended or z1.side ~= zoneSide or z1.built[bestSlot] ~= bestName then return end
+                if groundgroupsDb[bestId] ~= bestData or not available(bestData, bestId) then return end
+                if not AllyGroup:isExist() or AllyGroup:getName() ~= bestName or AllyGroup:getCoalition() ~= side then return end
+                env.info('ac_groundSupport is calling moveToPoint')
+                if moveToPoint(AllyGroup, ownPos, 150, 40, nil, nil, nil, nil, nil, nil, "outside", "ac_groundSupport", nil, z1) then
+                    bestData.reactionReturn = nil
                 end
             end
             if AIEN.config.AIEN_debugProcessDetail == true then
                 env.info(ModuleName .. ", ac_groundSupport: calling support from " .. tostring(bestName)) -- NEW
             end
             local delay = getReactionTime(skill)
-            timer.scheduleFunction(funcDoAction, nil, timer.getTime() + delay)      
+            timer.scheduleFunction(funcDoAction, nil, now + delay)
  
             return true
         else
@@ -12580,7 +12448,7 @@ local function ac_groundSupport(group, ownPos, tgtPos, resume, sa, skill) -- thi
     end
 end
 
-local function ac_coverADS(group, ownPos, tgtPos, resume, sa, skill, neighbourCurrent, knownZone) -- this will make the group to run into the effective range of an allied air defence group
+local function ac_coverADS(group, ownPos, tgtPos, resume, sa, skill, neighbourCurrent, knownZone, neighbourSchedule) -- this will make the group to run into the effective range of an allied air defence group
     if map == "Kola" then return false end    
     -- group is the group subject of the action
     -- pos is, when needed, the reference position for the actions, or own position
@@ -12595,7 +12463,8 @@ local function ac_coverADS(group, ownPos, tgtPos, resume, sa, skill, neighbourCu
         local bestVal = 0
         local bestTd  = 3000 
         local bestName = nil                                         -- NEW ➊
-        local z1 = knownZone or bc:getZoneOfPoint(ownPos)
+        local z1 = knownZone
+        if z1 == nil then z1 = bc:getZoneOfPoint(ownPos) end
         if not z1 then
             if AIEN.config.AIEN_debugProcessDetail then
                 env.info(ModuleName .. ", ac_coverADS: ownPos not in a BC zone - aborting")
@@ -12604,14 +12473,14 @@ local function ac_coverADS(group, ownPos, tgtPos, resume, sa, skill, neighbourCu
         end
 
         local builtList = z1.built                                   -- NEW 
-        if not builtList or #builtList == 0 then                     -- NEW 
+        if not builtList or not next(builtList) then                     -- NEW
             if AIEN.config.AIEN_debugProcessDetail then
                 env.info(ModuleName .. ", ac_coverADS: zone built list empty - letting other reactions decide")
             end
             return false
         end                                                          -- END NEW
 
-        for _, gName in ipairs(builtList) do                         -- CHG ➍
+        for _, gName in pairs(builtList) do                         -- CHG ➍
             local gObj = Group.getByName(gName)
             if gObj and gObj:isExist() and gObj:getCoalition() == group:getCoalition() and gObj:getName() ~= group:getName() then
                 local gData = groundgroupsDb[gObj:getID()]
@@ -12637,25 +12506,24 @@ local function ac_coverADS(group, ownPos, tgtPos, resume, sa, skill, neighbourCu
                 if group:isExist() then
                     env.info('ac_coverADS is calling moveToPoint')
                     local destZone = bc:getZoneOfPoint(bestPos)
-                    if destZone and z1 and destZone.zone == z1.zone then
-                        moveToPoint(group, bestPos, 100,30, nil, nil, nil, nil, nil, nil, nil, "ac_coverADS")
-                    else
-                        moveToPoint(group, bestPos, 100,30, nil, nil, nil, nil, nil, nil, true, "ac_coverADS")
-                    end
+                    local useZone = not (destZone and z1 and destZone.zone == z1.zone) or nil
+                    local moved = moveToPoint(group, bestPos, 100,30, nil, nil, nil, nil, nil, nil, useZone, "ac_coverADS")
+                    if neighbourSchedule then return moved end
                 end
             end
             if AIEN.config.AIEN_debugProcessDetail == true then
                 env.info((tostring(ModuleName) .. ", ac_coverADS: moving to cover " .. tostring(bestName)))  -- NEW ➏
             end
             local delay = getReactionTime(skill)
-            timer.scheduleFunction(funcDoAction, nil, timer.getTime() + delay)      
+            local schedule = neighbourSchedule or timer.scheduleFunction
+            schedule(funcDoAction, nil, timer.getTime() + delay)
 
             if resume then
                 local destination = nil
                 local points = getMEroute(group)
                 if points and #points > 1 then
                     local last = #points
-                    local data = points[last] 
+                    local data = points[last].point or points[last]
                     if data and type(data) == "table" then
                         destination = { x = data.x, y = land.getHeight({x = data.x, y = data.y}), z = data.y}
                     end
@@ -13554,7 +13422,7 @@ end
 -- AIEN_ENEMY_POSITION_RESPONSE_POLICY_END
 
 -- the functions that handles the reactions, using priorities
-local function executeReactions(gr, ownPos, tgtPos, actTbl, saTbl, skill, eventCat, eventCls, airSupportAttackerType, airSupportPlayerName, neighbourCurrent, knownZone)
+local function executeReactions(gr, ownPos, tgtPos, actTbl, saTbl, skill, eventCat, eventCls, airSupportAttackerType, airSupportPlayerName, neighbourCurrent, knownZone, owner, knownUnits, neighbourSchedule)
     if gr and gr:isExist() and ownPos and tgtPos and actTbl and skill then
         if actTbl and #actTbl>0 then
             for _, aData in ipairs(actTbl) do
@@ -13562,8 +13430,16 @@ local function executeReactions(gr, ownPos, tgtPos, actTbl, saTbl, skill, eventC
                 if f then
                     local success
                     if f == ac_attack then
-                        success = f(gr, ownPos, tgtPos, aData.resume, saTbl, skill, nil, nil, nil, eventCat, neighbourCurrent)
-                    elseif neighbourCurrent then
+                        success = f(gr, ownPos, tgtPos, aData.resume, saTbl, skill, nil, nil, nil, eventCat, neighbourCurrent, owner, neighbourSchedule)
+                    elseif f == ac_coverBuildings then
+                        success = f(gr, ownPos, tgtPos, aData.resume, saTbl, skill, owner, knownZone)
+                    elseif f == ac_panic or f == ac_withdraw then
+                        success = f(gr, ownPos, tgtPos, aData.resume, saTbl, skill, neighbourCurrent, knownZone, owner, neighbourSchedule)
+                    elseif f == ac_dropSmoke then
+                        success = f(gr, ownPos, tgtPos, aData.resume, saTbl, skill, neighbourCurrent, knownZone, owner, knownUnits, neighbourSchedule)
+                    elseif f == ac_coverADS then
+                        success = f(gr, ownPos, tgtPos, aData.resume, saTbl, skill, neighbourCurrent, knownZone, neighbourSchedule)
+                    elseif neighbourCurrent or f == ac_groundSupport then
                         success = f(gr, ownPos, tgtPos, aData.resume, saTbl, skill, neighbourCurrent, knownZone)
                     else
                         success = f(gr, ownPos, tgtPos, aData.resume, saTbl, skill)
@@ -13576,7 +13452,8 @@ local function executeReactions(gr, ownPos, tgtPos, actTbl, saTbl, skill, eventC
                         if aData.resume == true and not AIEN.isBlueSamReactionProtected(gr) then trigger.action.groupContinueMoving(gr) end
                         local reactionZone = nil
                         if AIEN.config.message_feed == true or airSupportAttackerType then
-                            reactionZone = bc:getZoneOfPoint(ownPos)
+                            reactionZone = knownZone
+                            if reactionZone == nil then reactionZone = bc:getZoneOfPoint(ownPos) end
                         end
                         if airSupportAttackerType and reactionZone and reactionZone.zone
                             and gr:getCoalition() == coalition.side.RED
@@ -13690,14 +13567,14 @@ function AIEN_testReactions(groupName, actionName)
         --local gr = Group.getByName(groupName)
 
         -- get group info
-        local gr 			= nil
+        local gr, owner
         local saTbl 		= nil
         local ownPos 		= nil
         local skill 		= nil
 		local coa 			= nil
         for _, gData in pairs(groundgroupsDb) do
             if groupName == gData.n then
-				gr 		= gData.group
+				gr, owner = gData.group, gData
 				saTbl 	= gData.sa
 				ownPos	= gData.sa.pos
 				skill	= gData.skill
@@ -13748,7 +13625,16 @@ function AIEN_testReactions(groupName, actionName)
 			world.searchObjects(Object.Category.UNIT, _volume, _search)		
 			
 			-- tgtPos might be unnecessary, therefore I don't check it.
-			local success = actionFunc(gr, ownPos, tgtPos, actionResume, saTbl, skill)
+			local success
+			if actionFunc == ac_attack then
+				success = actionFunc(gr, ownPos, tgtPos, actionResume, saTbl, skill, nil, nil, nil, nil, nil, owner)
+			elseif actionFunc == ac_coverBuildings then
+				success = actionFunc(gr, ownPos, tgtPos, actionResume, saTbl, skill, owner)
+			elseif actionFunc == ac_panic or actionFunc == ac_withdraw or actionFunc == ac_dropSmoke then
+				success = actionFunc(gr, ownPos, tgtPos, actionResume, saTbl, skill, nil, nil, owner)
+			else
+				success = actionFunc(gr, ownPos, tgtPos, actionResume, saTbl, skill)
+			end
 			if AIEN.config.AIEN_debugProcessDetail == true then
                 env.info(("AIEN.AIEN_testReactions, result " .. tostring(success)))
             end
@@ -13816,8 +13702,45 @@ end
 
 ]]--
 
+-- Capacity also records an empty vehicle, so a repeated birth cannot refill it.
+local function loadCarrierTeams(unit, side)
+    if side == coalition.side.BLUE and GlobalSettings.pvpEnabled ~= true then return end
+    local capacity
+    if unit:hasAttribute("Trucks") then
+        capacity = dismountCarriers.Trucks
+    elseif unit:hasAttribute("IFV") then
+        capacity = dismountCarriers.IFV
+    else
+        return
+    end
+
+    local id = unit:getID()
+    if infcarrierDb[id] ~= nil then return end
+    local templates = side == 1 and dismountTeamsEast or dismountTeamsWest
+    local free = capacity
+    local teams
+    for _ = 1, math.floor(capacity / 4) do
+        if free < 4 then break end
+        local roll = aie_random(1, 100)
+        local team, limit = nil, 0
+        for _, entry in pairs(templates) do
+            if roll > entry.p and entry.p > limit then
+                team, limit = entry.c, entry.p
+            end
+        end
+        if team then
+            teams = teams or {}
+            teams[#teams + 1] = team
+            free = free - #team
+        end
+    end
+    mountedDb[id] = teams
+    infcarrierDb[id] = free
+end
+
 local function populate_Db() -- this one is launched once at mission start and collect everything relevant that is already there.
 
+    AIEN._groundPhaseKeys = nil
 	-- only ground groups
 	groundgroupsDb = {}
 	missionVehicleGroupsById, missionGroupsWithRoutes = buildMissionVehicleGroupIndexes(env.mission)
@@ -13826,7 +13749,7 @@ local function populate_Db() -- this one is launched once at mission start and c
 		for _, gp in pairs(coalition.getGroups(i,2)) do -- ground only
 			if gp:isExist() and IsGroupActive(gp:getName()) then
                 local units, count = getGroupUnitsData(gp)
-                local c = getGroupClass(gp, units)
+                local c, smokeUnits = getGroupClass(gp, units, true)
                 local gpcoa = gp:getCoalition()
                 local groupName = gp:getName()
                 -- classes reminder from getGroupClass:
@@ -13886,64 +13809,17 @@ local function populate_Db() -- this one is launched once at mission start and c
                     end
                     local mobileAaaAttackAllowed = isMobileAaaAttackGroupName(groupName)
                     --local r = getMEroute(gp)
-                    groundgroupsDb[gp:getID()] = {group = gp, class = c, n = groupName, coa = gpcoa, detection = det, threat = thr, threatmin = thrmin, tasked = false, skill = s, hasMeRoute = hasRoute, artyWpnGuidance = foundGuidance, excluded = excluded, delegationOnly = delegationOnly, mobileAaaAttackAllowed = mobileAaaAttackAllowed}  --, route = r
+                    groundgroupsDb[gp:getID()] = {group = gp, class = c, n = groupName, coa = gpcoa, detection = det, threat = thr, threatmin = thrmin, tasked = false, skill = s, hasMeRoute = hasRoute, artyWpnGuidance = foundGuidance, excluded = excluded, delegationOnly = delegationOnly, mobileAaaAttackAllowed = mobileAaaAttackAllowed,
+                        smokeUnits = smokeUnits, smokeRosterIncomplete = count < gp:getInitialSize() or nil}  --, route = r
                     --env.info((tostring(ModuleName) .. ", populate_Db: adding to groundgroupsDb " .. tostring(gp:getName() .. ", class " .. tostring(c) )))
                 else
                     env.info((tostring(ModuleName) .. ", populate_Db: skipping group due to unable to identify class " .. tostring(gp:getName() )))
                 end
 
                 -- dismount dbs
-                if AIEN.config.dismount == true then
-                    if units and count > 0 then
-                        for _, un in pairs(units) do
-                            if un:hasAttribute("IFV") or un:hasAttribute("Trucks") then
-                                -- define dismount capacity
-                                local people = defineTroopsNumber(un)
-                                infcarrierDb[un:getID()] = people
-
-                                -- define pre-loaded groups!
-                                local function loadTeam(unit)
-                                    local refTbl = dismountTeamsWest
-                                    if gpcoa == 1 then
-                                        refTbl = dismountTeamsEast
-                                    end
-
-
-                                    local r = aie_random(1,100)
-                                    --env.info((tostring(ModuleName) .. ", populate_Db: random for " .. tostring(unit:getName()) .. ": " .. tostring(r) ))
-                                    local c = nil
-                                    local i = nil
-                                    local lim = 0
-                                    for _, tData in pairs(refTbl) do
-                                        if r > tData.p and tData.p > lim then
-                                            c = tData.c
-                                            i = tData.id
-                                            lim = tData.p
-                                            --env.info((tostring(ModuleName) .. ", populate_Db: found " .. tostring(i) ))
-                                        end
-                                    end
-
-                                    if c then
-                                        local curMount = mountedDb[unit:getID()] or {}
-                                        --env.info((tostring(ModuleName) .. ", populate_Db: adding " .. tostring(i) .. " to " .. tostring(unit:getName()) ))
-                                        curMount[#curMount+1] = c
-                                        mountedDb[unit:getID()] = curMount
-                                        
-                                        local freePlace = infcarrierDb[un:getID()]
-                                        freePlace = freePlace - #c
-                                        infcarrierDb[un:getID()] = freePlace
-                                    end
-                                end
-
-                                local loadings = math.floor(people/4)
-                                for i = 1, loadings do
-                                    if infcarrierDb[un:getID()] >=4 then
-                                        loadTeam(un)
-                                    end
-                                end
-
-                            end
-                        end
+                if AIEN.config.dismount == true and units and count > 0 then
+                    for _, un in pairs(units) do
+                        loadCarrierTeams(un, gpcoa)
                     end
                 end
             
@@ -14037,6 +13913,10 @@ local function scheduleNextPhaseCycle(override)
 end
 
 local function createIterator(t)
+    local ground = t == groundgroupsDb
+    local cached = AIEN._groundPhaseKeys
+    if ground and cached then return cached end
+
     local keys = {}
     for key in pairs(t) do
         keys[#keys + 1] = key
@@ -14046,6 +13926,7 @@ local function createIterator(t)
     for i, key in ipairs(keys) do
         keys._index[key] = i
     end
+    if ground then AIEN._groundPhaseKeys = keys end
     return keys
 end
 
@@ -14142,6 +14023,9 @@ local function update_GROUND()
                         env.info((tostring(ModuleName) .. ", update_GROUND, group name " .. tostring(gData.n) .. " missing. Removing it"))
                     end
                     groundgroupsDb[phase_index] = nil
+                    -- Keep this phase's snapshot and rebuild it at the next boundary.
+                    AIEN._groundPhaseKeys = nil
+                    underAttack[phase_index] = nil
                 end
                 phase_index = getNextKey(phase_keys, phase_index)
                 scheduleNextPhaseCycle()
@@ -14933,6 +14817,13 @@ local function update_INITIATIVE()
                                                                     env.info((tostring(ModuleName) .. ", update_INITIATIVE: group " .. tostring(gData.n) .. "  found suitable destination for movement"))
                                                                 end         
                                                                 
+                                                                local issued = moveToPoint(gData.group, vec3, 300, 100, false, "cone", true, false, false, nil, nil, "update_INITIATIVE_engage")
+                                                                if issued == false then
+                                                                    phase_index = getNextKey(phase_keys, phase_index)
+                                                                    scheduleNextPhaseCycle()
+                                                                    return
+                                                                end
+
                                                                 -- message feedback
                                                                 if AIEN.config.message_feed == true then
 
@@ -14955,20 +14846,26 @@ local function update_INITIATIVE()
                                                                     end
                                                                 end
 
+                                                                local groupId, started = phase_index, timer.getTime()
                                                                 gData.tasked = true
-                                                                gData.taskTime = timer.getTime()
-                                                                moveToPoint(gData.group, vec3, 300, 100, false, "cone", true, false, false, nil, nil, "update_INITIATIVE_engage")
+                                                                gData.taskTime = started
                                                                 movingGroups = movingGroups + 1
                                                             
                                                                 local originPos = { x = gData.sa.pos.x, y = gData.sa.pos.y, z = gData.sa.pos.z }
                                                                 local function funcReturnToPost()
-                                                                    if gData.group and gData.group:isExist() == true then
+                                                                    if groundgroupsDb[groupId] ~= gData then return end
+                                                                    local current = gData.reactionReturn == funcReturnToPost
+                                                                    if current then gData.reactionReturn = nil end
+                                                                    if gData.tasked and gData.taskTime ~= started then return end
+                                                                    gData.tasked = false
+                                                                    gData.taskTime = nil
+                                                                    if current and not underAttack[groupId] and not gData.excluded and not gData.delegationOnly
+                                                                        and gData.group:isExist() then
                                                                         moveToPoint(gData.group, originPos, 200, 10, false, nil, nil, false, false, nil, nil, "update_INITIATIVE_return")
-                                                                        gData.tasked = false
-                                                                        gData.taskTime = nil
                                                                     end
                                                                 end
-                                                                timer.scheduleFunction(funcReturnToPost, nil, timer.getTime() + 480)
+                                                                gData.reactionReturn = funcReturnToPost
+                                                                timer.scheduleFunction(funcReturnToPost, nil, started + 480)
                                                             else
                                                                 if AIEN.config.AIEN_debugProcessDetail then
                                                                     env.info((tostring(ModuleName) .. ", update_INITIATIVE: group " .. tostring(gData.n) .. " is weaker than the nearest enemy, skip initiative"))
@@ -15224,10 +15121,10 @@ local function maybeReactionRoamZone(zone, hitName, side, origin, shooter, attac
     end
     -- Distant hits can still share a nearest group while their reaction areas overlap.
     locks[origin] = true
-    data.neighbourReactionPending = true
+    data.neighbourReactionPending = origin
     timer.scheduleFunction(function()
-        -- Release only this hit's reservations. Only an accepted action starts the cooldowns.
         locks[origin] = nil
+        if data.neighbourReactionPending ~= origin then return end
         data.neighbourReactionPending = nil
         if AIEN.config.reactions ~= true or AIEN.config.redAI == false then return end
         if not zone.active or zone.suspended or zone.side ~= side or zone.built[slot] ~= data.n then return end
@@ -15246,19 +15143,40 @@ local function maybeReactionRoamZone(zone, hitName, side, origin, shooter, attac
         local close = shooter and attackerPos and reactionProximity(data, pos, attackerPos) or 0
         local actions = rankReactions(data, data.n, data.sa.cls or data.class, lead:hasAttribute("Armored vehicles"), detected, close, 0, true)
 
-        -- A later direct hit must take precedence, even after its own cooldown expires.
-        local started = timer.getTime()
+        locks[origin] = true
+        data.neighbourReactionPending = origin
+        local started
         local function neighbourCurrent()
-            return groundgroupsDb[id] == data and data.neighbourReactionAt == started and not data.tasked and not underAttack[id]
+            local ownsReaction = started and data.neighbourReactionAt == started or data.neighbourReactionPending == origin
+            return ownsReaction and groundgroupsDb[id] == data and not data.tasked and not underAttack[id]
                 and not data.excluded and not data.delegationOnly and group:isExist()
                 and zone.active and not zone.suspended and zone.side == side and zone.built[slot] == data.n
                 and AIEN.config.reactions == true and AIEN.config.redAI ~= false
                 and lead:isExist() and reactionNeighbourAllowed(lead, data.n)
         end
-        if executeReactions(group, pos, attackerPos, actions, data.sa, data.skill, category, nil, nil, nil, neighbourCurrent, zone) then
-            data.neighbourReactionAt = started
-            locks[origin] = started
+        local function complete(reacted)
+            if locks[origin] ~= true then return end
+            if reacted and data.neighbourReactionPending == origin and groundgroupsDb[id] == data and not underAttack[id] then
+                started = timer.getTime()
+                data.neighbourReactionAt = started
+                locks[origin] = started
+            else
+                locks[origin] = nil
+            end
+            if data.neighbourReactionPending == origin then data.neighbourReactionPending = nil end
         end
+
+        local scheduled = false
+        local function schedule(action, _, when, alreadyReacted)
+            scheduled = true
+            if alreadyReacted then complete(true) end
+            timer.scheduleFunction(function()
+                local outcome = action()
+                if outcome ~= "waitingForSmoke" then complete(outcome == true) end
+            end, nil, when)
+        end
+        local chosen = executeReactions(group, pos, attackerPos, actions, data.sa, data.skill, category, nil, nil, nil, neighbourCurrent, zone, data, nil, schedule)
+        if not scheduled then complete(chosen ~= nil and chosen ~= false) end
     end, nil, hitTime + AIEN.config.reactionRoamStepDelay)
 end
 
@@ -15300,9 +15218,6 @@ end
             if unitCat == 1 and (shooterKnown or allowUnknownShooter) then
     
                 local vehicle       = unit:hasAttribute("Vehicles")
-                local infantry      = unit:hasAttribute("Infantry")
-                local armoured      = unit:hasAttribute("Armored vehicles")
-                local position      = unit:getPoint()
     
                 local ground_unit   = nil
                 local delegationOnly = nil
@@ -15311,13 +15226,15 @@ end
                 end
     
                 if ground_unit then
-                    local group     = ugrp
-                
-                    if group and group:isExist() and groupAllowedForAI(group) == true then -- filtering both for existance and for exclusion tag being not there
-                        
+                    local group = ugrp
+                    local groupCoalition = group:getCoalition()
+                    if shooterKnown and shooter:getCoalition() == groupCoalition then return end
+
+                    local groupName = group:getName()
+                    local units = group:getUnits()
+                    if groupAllowedForAI(group, units, units and #units or 0, groupName) then
+
                         local groupId = group:getID()
-                        local groupName = group:getName()
-                        local groupCoalition = group:getCoalition()
                         local AI_consent = true
                         local db_group = groundgroupsDb[groupId]
                         local allowMobileAaaReaction = db_group and db_group.mobileAaaAttackAllowed == true
@@ -15352,20 +15269,8 @@ end
                         
                         if AI_consent == true then
 
-                            if shooterKnown and shooter:getCoalition() == groupCoalition then
---[[                                 if AIEN.config.message_feed == true then
-                                    local z = bc:getZoneOfPoint(position)
-                                    if z and z.zone then
-                                        local vars = {"text", "C2, " .. tostring(z.zone) .. " reports friendly fire!", 30, nil, nil, nil, group:getCoalition()}
-                                        multyTypeMessage(vars)
-                                    else
-                                        local vars = {"text", "C2, " .. tostring(group:getName()) .. " reports friendly fire!", 30, nil, nil, nil, group:getCoalition()}
-                                        multyTypeMessage(vars)
-                                    end
-                                end ]]
-                                return
-                            end
-
+                            local armoured = unit:hasAttribute("Armored vehicles")
+                            local position = unit:getPoint()
                             local blueSamProtected = AIEN.isBlueSamReactionProtected(group)
                             local firstHit = not underAttack[groupId]
                             if blueSamProtected then
@@ -15397,19 +15302,15 @@ end
                                     if AIEN.config.AIEN_debugProcessDetail == true then
                                         env.info(("AIEN.event_hit, S_EVENT_HIT, group is suppressed: " .. tostring(groupName) ))
                                     end		
-                                    groupSuppress(group)
+                                    groupSuppress(group, groupId, db_group)
                                 end
                             end
     
                             -- dismount part
-                            if not blueSamProtected and shooterKnown and AIEN.config.dismount == true and not delegationOnly then
-                                if not underAttack[groupId] then
-                                    if shooter:hasAttribute("Air") then
-                                        timer.scheduleFunction(groupDeployManpad, group, timer.getTime() + aie_random(8, 15))
-                                        if AIEN.config.AIEN_debugProcessDetail == true then
-                                            env.info(("AIEN.event_hit, S_EVENT_HIT, shooter is airborne, manpad dismount happens"))
-                                        end	 
-                                    elseif shooter:hasAttribute("Ground Units") then
+                            if not blueSamProtected and shooterKnown and AIEN.config.dismount == true and not delegationOnly
+                                and (groupCoalition ~= coalition.side.BLUE or GlobalSettings.pvpEnabled == true) then
+                                if firstHit and (not db_group or (db_group.dismountedTeams or 0) < 2) then
+                                    if shooter:hasAttribute("Ground Units") then
                                         local d = AIEN.config.infantrySearchDist
                                         local dist = getDist(shooter:getPoint(), position)
                                         if dist < d then
@@ -15426,10 +15327,6 @@ end
                             local choosenAct = nil
                             if firstHit then -- if a group has already been identified as "attacked", it won't repeat all the whole process every time or it could became a freaking mess in case of multiple hits
 
-                                -- Only stop the group on the first hit of the underAttack window.
-                                -- If we stop again on subsequent hits, reactions are skipped and the group can freeze.
-                                if not blueSamProtected and (not delegationOnly or allowMobileAaaReaction) then trigger.action.groupStopMoving(group) end
-                                
                                 if AIEN.config.AIEN_debugProcessDetail == true then
                                     env.info(("AIEN.event_hit, S_EVENT_HIT, group " .. tostring(groupName) ))
                                 end					
@@ -15437,6 +15334,8 @@ end
                                 -- retrieve SA & Controller
                                 local con = group:getController()
                                 if con and db_group and db_group.sa then
+                                    -- Only stop a group when this first hit can run its reaction.
+                                    if not blueSamProtected and (not delegationOnly or allowMobileAaaReaction) then trigger.action.groupStopMoving(group) end
     
                                     -- define if the attacker is known and and with what details
                                     local s_detected, s_visible, s_lastTime, s_type, s_distance, s_lastPos, s_lastVel, s_cat, w_cat, o_cat, s_indirect, s_close, s_fireMis, a_pos, o_cls, s_cls, o_pos
@@ -15564,6 +15463,8 @@ end
                                     local hitTime = timer.getTime()
                                     underAttack[groupId] = hitTime
                                     db_group.neighbourReactionAt = nil
+                                    if type(db_group.neighbourReactionPending) == "table" then db_group.neighbourReactionPending = nil end
+                                    if db_group.reactionReturn then db_group.reactionReturn = nil end
 
                                     local function rankReactions(db_group, groupName, o_cls, armoured, s_detected, s_close, s_fireMis, isNeighbour)
                                         local av_ac = {}
@@ -15571,6 +15472,7 @@ end
                                             av_ac[i] = action
                                         end
                                         if isNeighbour then
+                                            av_ac[1] = nil -- The lead was just checked and is below 1 m/s.
                                             -- Only the witness reacts. Avoid urban searches and requests for other groups.
                                             av_ac[7] = nil
                                             av_ac[8] = nil
@@ -15680,6 +15582,7 @@ end
                                         return bc_ac
                                     end
 
+                                    local reactionRoamZone = bc:getZoneOfPoint(o_pos) or false
                                     if not blueSamProtected and (not delegationOnly or allowMobileAaaReaction) then
                                         local bc_ac = rankReactions(db_group, groupName, o_cls, armoured, s_detected, s_close, s_fireMis, false)
                                         local airSupportAttackerType = nil
@@ -15690,7 +15593,7 @@ end
                                         end
                                         choosenAct = executeReactions(
                                             group, o_pos, a_pos, bc_ac, db_group.sa, db_group.skill, s_cat, s_cls,
-                                            airSupportAttackerType, airSupportPlayerName
+                                            airSupportAttackerType, airSupportPlayerName, nil, reactionRoamZone, db_group, units
                                         )
                                     end
 
@@ -15699,7 +15602,7 @@ end
                                         if AIEN.config.firemissions == true then
                                             if shooterKnown and shooter:getPoint() and position then
                                                 if s_cat ~= 0 then
-                                                    counterBatteryDone = counterBattery(position, shooter:getPoint(), groupCoalition) == true
+                                                    counterBatteryDone = counterBattery(position, shooter:getPoint(), groupCoalition, s_cat == 1) == true
                                                 elseif AIEN.config.AIEN_debugProcessDetail == true then
                                                     env.info(("AIEN.event_hit, skipping counterBattery for airplane shooter"))
                                                 end
@@ -15709,7 +15612,6 @@ end
 
                                     local delegationTasked = false
                                     local directorResponseTasked = false
-                                    local reactionRoamZone = bc:getZoneOfPoint(o_pos)
 
                                     if enemyPositionResponseEnabled() and groupCoalition == coalition.side.RED and shooterKnown and a_pos and s_detected
                                         and enemyPositionResponseZoneEligible(reactionRoamZone)
@@ -15793,7 +15695,7 @@ end
                                                 if bestGroup1 then
                                                     local gid1 = bestGroup1:getID()
                                                     local gData1 = groundgroupsDb[gid1]
-                                                    local attack1 = ac_attack(bestGroup1, gData1.sa.pos, a_pos, true, gData1.sa, gData1.skill or 1, true, z1.zone, nil, s_cat)
+                                                    local attack1 = ac_attack(bestGroup1, gData1.sa.pos, a_pos, true, gData1.sa, gData1.skill or 1, true, z1.zone, nil, s_cat, nil, gData1)
 
                                                     if attack1 == true then
                                                         delegationTasked = true
@@ -15816,7 +15718,7 @@ end
                                                             local group2 = picked.group
                                                             local gData2 = picked.data
                                                             local gid2 = group2:getID()
-                                                            local attack2 = ac_attack(group2, gData2.sa.pos, a_pos, true, gData2.sa, gData2.skill or 1, true, z1.zone, nil, s_cat)
+                                                            local attack2 = ac_attack(group2, gData2.sa.pos, a_pos, true, gData2.sa, gData2.skill or 1, true, z1.zone, nil, s_cat, nil, gData2)
 
                                                             if attack2 == true then
                                                                 gData2.tasked = true
@@ -15917,10 +15819,10 @@ end
                                                     local attack1 = false
                                                     if blueDelegation then
                                                         if aggressorGroup then
-                                                            attack1 = ac_attack(bestGroup1, gData1.sa.pos, a_pos, true, gData1.sa, gData1.skill or 1, true, z1.zone, aggressorGroup)
+                                                            attack1 = ac_attack(bestGroup1, gData1.sa.pos, a_pos, true, gData1.sa, gData1.skill or 1, true, z1.zone, aggressorGroup, nil, nil, gData1)
                                                         end
                                                     else
-                                                        attack1 = ac_attack(bestGroup1, gData1.sa.pos, a_pos, true, gData1.sa, gData1.skill or 1, true, z1.zone)
+                                                        attack1 = ac_attack(bestGroup1, gData1.sa.pos, a_pos, true, gData1.sa, gData1.skill or 1, true, z1.zone, nil, nil, nil, gData1)
                                                     end
                                                     if attack1 == true then
                                                         delegationTasked = true
@@ -15948,10 +15850,10 @@ end
                                                         local attack2 = false
                                                         if blueDelegation then
                                                             if aggressorGroup then
-                                                                attack2 = ac_attack(bestGroup2, gData2.sa.pos, a_pos, true, gData2.sa, gData2.skill or 1, true, z1.zone, aggressorGroup)
+                                                                attack2 = ac_attack(bestGroup2, gData2.sa.pos, a_pos, true, gData2.sa, gData2.skill or 1, true, z1.zone, aggressorGroup, nil, nil, gData2)
                                                             end
                                                         else
-                                                            attack2 = ac_attack(bestGroup2, gData2.sa.pos, a_pos, true, gData2.sa, gData2.skill or 1, true, z1.zone)
+                                                            attack2 = ac_attack(bestGroup2, gData2.sa.pos, a_pos, true, gData2.sa, gData2.skill or 1, true, z1.zone, nil, nil, nil, gData2)
                                                         end
                                                         if attack2 == true then
                                                             delegationTasked = true
@@ -16052,9 +15954,14 @@ local function event_birth(initiator)
         end    
         if not initiator:hasAttribute("Infantry") then
             if gp then
-                if not groundgroupsDb[gp:getID()] then -- since event is launched for each unit, this prevent re-adding the same group multiple times
+                if AIEN.config.dismount == true then
+                    loadCarrierTeams(initiator, coalition)
+                end
+                local groupId = gp:getID()
+                local registered = groundgroupsDb[groupId]
+                if not registered then -- since event is launched for each unit, this prevent re-adding the same group multiple times
                     local units, count = getGroupUnitsData(gp)
-                    local c = getGroupClass(gp, units)
+                    local c, smokeUnits = getGroupClass(gp, units, true)
                     local det, thr, thrmin = getRanges(gp, units)
                     local s = getGroupSkillNum(gp)
                     groupPreventDisperse(gp)
@@ -16086,12 +15993,22 @@ local function event_birth(initiator)
                         end
                     end
                     local mobileAaaAttackAllowed = isMobileAaaAttackGroupName(gpName)
-                    groundgroupsDb[gp:getID()] = {group = gp, class = c, n = gpName, coa = coalition, detection = det, threat = thr, threatmin = thrmin, tasked = false, skill = s, sa = {}, artyWpnGuidance = foundGuidance, excluded = excluded, delegationOnly = delegationOnly, mobileAaaAttackAllowed = mobileAaaAttackAllowed}
+                    groundgroupsDb[groupId] = {group = gp, class = c, n = gpName, coa = coalition, detection = det, threat = thr, threatmin = thrmin, tasked = false, skill = s, hasMeRoute = missionGroupsWithRoutes[gpName] == true, sa = {}, artyWpnGuidance = foundGuidance, excluded = excluded, delegationOnly = delegationOnly, mobileAaaAttackAllowed = mobileAaaAttackAllowed,
+                        smokeUnits = smokeUnits, smokeRosterIncomplete = count < gp:getInitialSize() or nil}
+                    AIEN._groundPhaseKeys = nil
                     if c == "ARTY" or c == "MLRS" then
                         if coalition == 2 then
                             AIEN.primeBlueArtySA()
                         end
-                    end                      
+                    end
+                elseif registered.smokeRosterIncomplete and registered.group == gp and AIEN._isSmokeCapable(initiator) then
+                    -- The first unit birth may have arrived before the full roster was visible.
+                    local smokeUnits = registered.smokeUnits or {}
+                    for _, unit in ipairs(smokeUnits) do
+                        if unit == initiator then return end
+                    end
+                    smokeUnits[#smokeUnits + 1] = initiator
+                    registered.smokeUnits = smokeUnits
                 end
             end
         end

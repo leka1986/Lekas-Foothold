@@ -17,6 +17,7 @@ FootholdConfigTrackedTableNames = {
     "TankerRadioSettings",
     "StartupFunds",
     "RedTemplateEnabled",
+    "BlueTemplateEnabled",
     "RedCapPlaneEnabled",
     "BlueCapPlaneEnabled",
     "RedCasPlaneEnabled",
@@ -79,6 +80,7 @@ FootholdConfigTrackedScalarNames = {
     "MaxBlueGroundGroupsPerZone",
     "DisableZonePatrol",
     "AdminCommands",
+    "DisableZeus",
     "PvPSeparateAircraftLists",
     "ewrs_enabled",
     "PlayerZoneSuppliesConsumeStock",
@@ -495,18 +497,41 @@ DisableZonePatrol = false
 RedTemplateEnabled = {
     ["SA-2"] = true, -- eras=Modern|Coldwar|Vietnam; SA-2 [All]
     ["SA-3"] = true, -- eras=Modern|Coldwar|Vietnam; SA-3 [All]
+    -- @gui disabledWhen="PvP:true" disabledValue="false"
     ["SA-5"] = true, -- eras=Modern|Coldwar; SA-5 [Modern/CW]
     ["SA-6"] = true, -- eras=Modern|Coldwar; SA-6 [Modern/CW]
     ["SA-8"] = true, -- eras=Modern|Coldwar; SA-8 [Modern/CW]
     ["SA-9"] = true, -- eras=Modern|Coldwar; SA-9 [Modern/CW]
     ["SA-13"] = true, -- eras=Modern|Coldwar; SA-13 [Modern/CW]
+    -- @gui disabledWhen="PvP:true" disabledValue="false"
     ["SA-15"] = true, -- eras=Modern|Coldwar; SA-15 [Modern/CW]
+    -- @gui disabledWhen="PvP:true" disabledValue="false"
     ["SA-19"] = true, -- eras=Modern|Coldwar; SA-19 [Modern/CW]
+    -- @gui disabledWhen="PvP:true" disabledValue="false"
     ["SA-10"] = true, -- eras=Modern|Coldwar; SA-10 [Modern/CW]
+    -- @gui disabledWhen="PvP:true" disabledValue="false"
     ["SA-11"] = true, -- eras=Modern|Coldwar; SA-11 [Modern/CW]
+    -- @gui disabledWhen="PvP:true" disabledValue="false"
     ["Tor M2"] = true, -- eras=Modern; Tor M2 [Modern]
+    -- @gui disabledWhen="PvP:true" disabledValue="false"
     ["Pantsir S1"] = true, -- eras=Modern; Pantsir S1 [Modern]
+    ["HQ-7"] = true, -- eras=Modern; HQ-7B [Modern]
 	["MANPAD"] = true, -- eras=Modern|Coldwar; MANPAD [Modern/CW]
+}
+
+-- Choose which BLUE SAM templates are allowed when the mission replaces or randomizes SAM groups.
+-- Untick a SAM type to prevent that template from being used.
+-- @gui label="BLUE SAM templates" editor="checkboxTable" rowLabel="comment" confirmSetRowsByEra="Select BLUE SAM templates based on Era?" installPolicy="replaceTable"
+BlueTemplateEnabled = {
+    ["HAWK"] = true, -- eras=Modern|Coldwar|Vietnam; HAWK [All]
+    ["NASAMS"] = true, -- eras=Modern; NASAMS [Modern]
+    -- @gui disabledWhen="PvP:true" disabledValue="false"
+    ["IRIS-T SLM"] = true, -- eras=Modern; IRIS-T SLM [Modern]
+    ["Avenger"] = true, -- eras=Modern|Coldwar|Vietnam; Avenger [All]
+    ["Roland"] = true, -- eras=Modern|Coldwar|Vietnam; Roland [All]
+    ["Gepard"] = true, -- eras=Modern|Coldwar|Vietnam; Gepard [All]
+    ["Vulcan"] = true, -- eras=Modern|Coldwar|Vietnam; Vulcan [All]
+    ["C-RAM"] = true, -- eras=Modern; C-RAM [Modern]
 }
 
 -- Turn this on to disable the system that coordinates when air-defense radars switch on.
@@ -554,6 +579,8 @@ BlueAiGroundSkill       = "Excellent" -- AI skill used for spawned BLUE zone gro
 -- Rows with a checkmark are available for AI spawning.
 -- @gui label="RED CAP Templates" editor="checkboxTable" rowLabel="comment" confirmSetRowsByEra="Select aircraft templates based on Era?" installPolicy="replaceTable"
 RedCapPlaneEnabled = {
+    -- @gui requiredValues="JF-17"
+    ["RED_JF17_CAP_SD10x4_PL5Ex2"] = true, -- eras=Modern; JF-17 Fox 3 CAP [Modern]
     -- @gui requiredValues="MiG-29S"
     -- @gui choiceDefaultWhen="Era:Modern"
     ["RED_MIG29S_CAP_R77x3_R27ET_R73x2"] = true, -- eras=Modern; MiG-29S Fox 3 CAP [Modern]
@@ -1710,6 +1737,10 @@ AvailableShopItems = {
     ["intel"] = true, -- Satellite Intel
     ["zinf"] = true, -- Blue zone upgrade: Infantry
     ["zsam"] = true, -- eras=Modern; Blue zone upgrade: NASAMS
+    -- @gui visibleWhen="PvP:true"
+    ["zirist"] = true, -- eras=Modern; Blue zone upgrade: IRIS-T SLM
+    -- @gui visibleWhen="PvP:false"
+    ["ziristpve"] = true, -- eras=Modern; Blue zone upgrade: IRIS-T SLM
     ["zhawk"] = true, -- Blue zone upgrade: Hawk
     ["zavenger"] = true, -- Blue zone upgrade: Avenger
     ["zroland"] = true, -- Blue zone upgrade: Roland
@@ -1859,6 +1890,10 @@ ShopPrices = {
 	zvulcan       = 500, -- Blue zone upgrade: Vulcan
 	zcram         = 1500, -- Blue zone upgrade: C-RAM
 	zsam          = 2000, -- Blue zone upgrade: NASAMS
+	-- @gui visibleWhen="PvP:true"
+	zirist        = 3000, -- Blue zone upgrade: IRIS-T SLM
+	-- @gui visibleWhen="PvP:false"
+	ziristpve     = 2500, -- Blue zone upgrade: IRIS-T SLM
 	zlogc         = 5000, -- Blue Logistic Center [WH]
 	zwhrepair     = 2000, -- Repair Logistic Center (30 min)
 	-- @gui visibleWhen="PvP:false"
@@ -1912,6 +1947,10 @@ ShopRankRequirements = {
 	zvulcan       = 3, -- Blue zone upgrade: Vulcan
 	zcram         = 6, -- Blue zone upgrade: C-RAM
 	zsam          = 6,  -- Blue zone upgrade: NASAMS
+	-- @gui visibleWhen="PvP:true"
+	zirist        = 4,  -- Blue zone upgrade: IRIS-T SLM
+	-- @gui visibleWhen="PvP:false"
+	ziristpve     = 4,  -- Blue zone upgrade: IRIS-T SLM
 	zlogc          = 1,  -- Blue Logistic Center [WH]
 	-- @gui visibleWhen="PvP:false"
 	zsup3          = 2,  -- Add 3 supplies to zone
@@ -2382,6 +2421,7 @@ ewrs_defaultReference = "self" -- Default BRA reference. "self" means the player
 -- Valid values: "imperial" | "metric"
 ewrs_defaultMeasurements = "imperial" -- Default EWRS units. Players can change this via the F10 EWRS menu.
 ewrs_defaultShowTankers = false -- Show tanker contacts by default in picture reports.
+ewrs_defaultShowBullseye = false -- Show bullseye positions by default in picture reports: BE on hostile contacts and your own Bulls in the header. Players can change this via the F10 EWRS menu.
 ewrs_enableRedTeam = true -- Enables EWRS for red coalition players.
 ewrs_enableBlueTeam = true -- Enables EWRS for blue coalition players.
 ewrs_disableMessageWhenNoThreats = true -- Hides automated "no threats detected" messages. Has no effect when on-demand mode is enabled.
@@ -3549,6 +3589,10 @@ Testing = false
 -- @gui label="Enable admin commands"
 AdminCommands = false
 
+-- Disables Zeus marker commands, including -destroy variants and -explode. Player -smoke still works.
+-- @gui label="Disable Zeus"
+DisableZeus = true
+
 -- Enter a command word for each action. Leave a field blank to disable that action.
 -- Examples show the complete format; only the entered word is saved.
 -- @gui label="Command words" layout="fields" visibleWhen="AdminCommands:true"
@@ -3602,6 +3646,7 @@ end
 
 -- Older configs may omit the Huey. Allow it in Cold War and Vietnam unless the host turned it off.
 BlueSupplyHeloEnabled["BLUE_UH1H_SUPPLY_UNARMED"] = (Era == "Coldwar" or Era == "Gulfwar" or Era == "Vietnam") and BlueSupplyHeloEnabled["BLUE_UH1H_SUPPLY_UNARMED"] ~= false
+if Era ~= "Modern" then RedCapPlaneEnabled["RED_JF17_CAP_SD10x4_PL5Ex2"] = false end
 
 if env.mission.theatre ~= 'Caucasus' and env.mission.theatre ~= 'Syria' and env.mission.theatre ~= 'PersianGulf' then PvP = false end
 FootholdConfigLoadedOk = true

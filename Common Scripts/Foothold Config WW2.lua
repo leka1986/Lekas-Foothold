@@ -872,6 +872,7 @@ ewrs_defaultReference = "self" -- Default BRA reference. "self" means the player
 -- Valid values: "imperial" | "metric"
 ewrs_defaultMeasurements = "imperial" -- Default EWRS units. Players can change this via the F10 EWRS menu.
 ewrs_defaultShowTankers = false -- Show tanker contacts by default in picture reports.
+ewrs_defaultShowBullseye = false -- Show bullseye positions by default in picture reports: BE on hostile contacts and your own Bulls in the header. Players can change this via the F10 EWRS menu.
 ewrs_enableRedTeam = true -- Enables EWRS for red coalition players.
 ewrs_enableBlueTeam = true -- Enables EWRS for blue coalition players.
 ewrs_disableMessageWhenNoThreats = true -- Hides automated "no threats detected" messages. Has no effect when on-demand mode is enabled.

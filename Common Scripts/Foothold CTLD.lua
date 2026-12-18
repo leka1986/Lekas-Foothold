@@ -3270,9 +3270,12 @@ local function UpdateC130AttachDetachState(Entry, Key, CoordinatesVec3, UnitObje
 end
 
 local function ClearZoneSupplyLandingState(Entry, StaticObject)
-  local RemovalKey = getZoneSupplyStaticKey(StaticObject)
+  local RemovalKey = Entry._noZoneRemovalScheduled or getZoneSupplyStaticKey(StaticObject)
   if RemovalKey then
-    zoneSupplyPendingRemoval[RemovalKey] = nil
+    local removal = zoneSupplyPendingRemoval[RemovalKey]
+    if removal and (not removal.entry or removal.entry == Entry) then
+      zoneSupplyPendingRemoval[RemovalKey] = nil
+    end
   end
   Entry.landedAt = nil
   Entry._noZoneRemovalScheduled = nil
@@ -3315,6 +3318,7 @@ end
 local function isTrackedZoneSupplyOnboard(Entry)
   if not Entry or (Entry.deliveryType ~= "zone" and Entry.deliveryType ~= "warehouse") then return false end
   if Entry._wasUnloaded or Entry.detached then return false end
+  if Entry._zoneSupplyCarrierWatch and Entry._zoneSupplyCarrierWatch.missingAt then return false end
 
   local CargoItem = Entry.cargo
   if CargoItem then
@@ -3571,6 +3575,7 @@ local function BuildTrackedZoneSupplyEntry(CargoItem, StaticObject, PickupZoneNa
     _zoneSupplySourceConsumed = CargoItem._zoneSupplySourceConsumed == true,
     _zoneSupplySourceZone = CargoItem._zoneSupplySourceZone,
     _zoneSupplySourceExpedited = CargoItem._zoneSupplySourceExpedited == true,
+    _initialCrateLife = StaticObject and StaticObject.Life0,
     createdAt = timer.getTime(),
     wasAirborne = false,
     _wasUnloaded = false,
@@ -4412,6 +4417,69 @@ local function zoneSupplyDestroyStaticByName(staticName)
   end
   return false
 end
+Foothold_ctld.SupplyCargo = {}
+
+Foothold_ctld.SupplyCargo.DestroyStaticByName = zoneSupplyDestroyStaticByName
+
+function Foothold_ctld.SupplyCargo.FindSupplyZone(point)
+  local zone = bc:getZoneOfPoint(point)
+  if zone and zone.zone then return zone end
+  if supplyZones then
+    for _, name in ipairs(supplyZones) do
+      local wrapper = getSupplyZoneWrapper(name)
+      if wrapper and wrapper:IsVec3InZone(point) then return { zone = name } end
+    end
+  end
+end
+
+function Foothold_ctld.SupplyCargo.MovedSince(anchor, point)
+  local dx, dy, dz = point.x - anchor.x, point.y - anchor.y, point.z - anchor.z
+  return dx * dx + dy * dy + dz * dz > 0.25
+end
+
+function Foothold_ctld.SupplyCargo.DestroyMissingStatic(static)
+  local native = static and static.GetDCSObject and static:GetDCSObject()
+  if native and not native:isExist() then native:destroy() end
+end
+
+function Foothold_ctld.SupplyCargo.WatchCarrier(entry, static, carrier)
+  local native = carrier and static and static:GetDCSObject()
+  entry._zoneSupplyCarrierWatch = native and native.id_ and native:isExist() and {
+    carrier = carrier, static = static, staticId = native.id_,
+    life0 = static.GetLife0 and static:GetLife0() or static.Life0 or entry._initialCrateLife or native:getLife(),
+  } or nil
+end
+
+function Foothold_ctld.SupplyCargo.LostCarrier(entry)
+  local watch = entry._zoneSupplyCarrierWatch
+  if not watch then return end
+  if entry.detached or entry._wasUnloaded then
+    entry._zoneSupplyCarrierWatch = nil
+    return
+  end
+  if not entry.attached or watch.carrier:isExist() then
+    watch.missingAt = nil
+    return
+  end
+  local native = watch.static:GetDCSObject()
+  return watch, native and native.id_ == watch.staticId and native or nil
+end
+
+function Foothold_ctld.SupplyCargo.LostCarrierAction(watch, native, nativeExists, now)
+  if not watch.missingAt then
+    -- Let the native unload or a new pickup reach the tracker before disposing of the crate.
+    watch.missingAt = now
+    return
+  end
+  if now <= watch.missingAt then return end
+  if not native then return "forget" end
+  if not nativeExists or now - watch.missingAt >= ZONE_SUPPLY_NOZONE_TTL then return "destroy" end
+  local life = native:getLife()
+  if type(life) == "number" and type(watch.life0) == "number" and watch.life0 > 0 and life < watch.life0 then
+    return "destroy"
+  end
+end
+
 local processZoneSupplyDeliveries
 local zoneSupplyApplyOne
 local zoneSupplyProcessReadyQueue
@@ -4428,6 +4496,7 @@ local function zoneSupplyC130OneShotConfirm(arg, time)
   local cargo = entry.cargo
   local staticObj = (cargo and cargo.GetPositionable and cargo:GetPositionable()) or entry.static
   if not (staticObj and staticObj:IsAlive()) then
+    Foothold_ctld.SupplyCargo.DestroyMissingStatic(staticObj)
     removeTrackedZoneSupply(key)
     return
   end
@@ -4663,25 +4732,48 @@ end
 local function zoneSupplyTryCleanup()
   zoneSupplyCleanupScheduled = false
 
-  if zoneSupplyProcessRunning then
-    timer.scheduleFunction(zoneSupplyTryCleanup, {}, timer.getTime() + 5)
-    zoneSupplyCleanupScheduled = true
-    return
-  end
-
-  if zoneSupplyHasReadyCrates() then
-    timer.scheduleFunction(zoneSupplyTryCleanup, {}, timer.getTime() + 5)
-    zoneSupplyCleanupScheduled = true
-    return
-  end
-
   local now = timer.getTime()
-  local nextDue, nativeCarriers
+  local nextDue, nativeCarriers, returnCarriersBySide, legacyBusy
   for rkey, r in pairs(zoneSupplyPendingRemoval) do
     if r and r.due and r.due <= now then
-      if r.returnStock then
+      if not r.entry and legacyBusy == nil then
+        legacyBusy = zoneSupplyProcessRunning or zoneSupplyHasReadyCrates()
+      end
+      -- A parked crate waits for its own queued delivery. Other deliveries cannot block its expiry.
+      local defer = r.entry and zoneSupplyCrates[r.trackingKey] == r.entry and r.entry._ready
+      if defer or (not r.entry and legacyBusy) then
+        nextDue = math.min(nextDue or now + 5, now + 5)
+      elseif r.returnStock then
         zoneSupplyPendingRemoval[rkey] = nil
-        nativeCarriers = r.returnStock(nativeCarriers)
+        returnCarriersBySide = returnCarriersBySide or {}
+        returnCarriersBySide[r.returnSide] = r.returnStock(returnCarriersBySide[r.returnSide])
+      elseif r.entry then
+        if zoneSupplyCrates[r.trackingKey] ~= r.entry then
+          zoneSupplyPendingRemoval[rkey] = nil
+        else
+          local native = r.static:GetDCSObject()
+          local sameCrate = native and native.id_ == r.nativeId
+          local point = sameCrate and native:isExist() and native:getPoint()
+          if point then
+            nativeCarriers = nativeCarriers or Foothold_ctld.SupplyCargo.GroundCrewCarriers(Foothold_ctld.coalition)
+          end
+          if point and (nativeCarriers[native:getID()] or Foothold_ctld.SupplyCargo.MovedSince(r.point, point)) then
+            r.point, r.due, r.checkedNewZone = point, now + ZONE_SUPPLY_NOZONE_TTL, nil
+            r.entry.landedAt = now
+          elseif point and not r.checkedNewZone and Foothold_ctld.SupplyCargo.FindSupplyZone(point) then
+            -- The normal delivery pass owns settlement when a FARP appears under a parked crate.
+            r.checkedNewZone, r.due = true, now + 5
+            r.entry._noZoneNextCheckAt = nil
+          else
+            if r.entry.deliveryType == "warehouse" then
+              local cargo = r.entry.cargo
+              cargo._warehouseSettlementStatus = cargo._warehouseSettlementStatus or "discarded"
+            end
+            if sameCrate then native:destroy() end
+            zoneSupplyPendingRemoval[rkey] = nil
+            if zoneSupplyCrates[r.trackingKey] == r.entry then removeTrackedZoneSupply(r.trackingKey) end
+          end
+        end
       else
         local staticObj = r.static
         if not (r.name and zoneSupplyDestroyStaticByName(r.name)) then
@@ -4691,10 +4783,9 @@ local function zoneSupplyTryCleanup()
         end
         zoneSupplyPendingRemoval[rkey] = nil
       end
-    elseif r and r.due then
-      if not nextDue or r.due < nextDue then
-        nextDue = r.due
-      end
+    end
+    if r and r.due and r.due > now and zoneSupplyPendingRemoval[rkey] == r and (not nextDue or r.due < nextDue) then
+      nextDue = r.due
     end
   end
 
@@ -4712,7 +4803,7 @@ local function zoneSupplyScheduleCleanup()
   timer.scheduleFunction(zoneSupplyTryCleanup, {}, timer.getTime() + 1)
 end
 
-local function zoneSupplyEnqueueRemoval(staticObj, delaySeconds, returnStock)
+local function zoneSupplyEnqueueRemoval(staticObj, delaySeconds, returnStock, entry, trackingKey, point, native)
   if not staticObj then return end
 
   local delay = tonumber(delaySeconds)
@@ -4739,13 +4830,101 @@ local function zoneSupplyEnqueueRemoval(staticObj, delaySeconds, returnStock)
     name = sname,
     due = timer.getTime() + (delay or ZONE_SUPPLY_DESTROY_DELAY),
     returnStock = returnStock,
+    entry = entry,
+    trackingKey = trackingKey,
+    nativeId = native and native.id_,
+    point = point,
   }
   zoneSupplyScheduleCleanup()
+  return rkey
 end
 
 
 
-local function zoneSupplyDestroyNow(key, entry, zoneName, reason)
+do
+local function finishC130AirdropReplacement(state, now)
+  local entry, cargo = state.entry, state.cargo
+  if state.entries[state.key] ~= entry or entry.cargo ~= cargo then return end
+
+  local replacement
+  if not state.original:isExist() and not StaticObject.getByName(state.name) then
+    replacement = state.spawner:SpawnFromCoordinate(state.coordinate, state.heading, state.name)
+  end
+  if not replacement or not replacement:IsAlive() then
+    if now < state.retryUntil then return now + 0.2 end
+    entry._airdropReplacementPending = nil
+    if state.owner == Foothold_ctld and state.original:isExist() and cargo._warehouseManaged then
+      Foothold_ctld:_indexManagedWarehouseCargo(cargo)
+    end
+    env.warning(string.format("[CTLD] Could not replace landed C-130 cargo %s", state.name))
+    return
+  end
+
+  local previousGroup = entry.groupId
+  cargo.Positionable, entry.static = replacement, replacement
+  entry._lastVec3 = replacement:GetVec3()
+  -- Keep the original delivery credit if a new FARP accepts this drop before anyone recovers it.
+  entry.groupId, entry.groupName, entry.unitName = nil, nil, nil
+  entry._unitObj, entry._unitDim, entry._zoneSupplyCarrierId, entry._zoneSupplyCarrierWatch = nil, nil, nil, nil
+  entry._isC130, entry.attached, entry.detached = false, false, true
+  entry.wasLoaded = nil
+  entry._deleteName, entry._deleteKey = nil, nil
+  cargo._zoneSupplyGroupName = nil
+  entry._airdropGroundPickup = true
+  entry._airdropReplacementPending = nil
+
+  if state.onReplaced then state.onReplaced(state.missionId, replacement) end
+  if state.owner == Foothold_ctld and cargo._warehouseManaged then
+    cargo._airdropRemovedDynamic, cargo._warehouseDynamic = cargo._warehouseDynamic, nil
+    Foothold_ctld:_indexManagedWarehouseCargo(cargo)
+  end
+  if previousGroup then state.owner:RefreshZoneSupplyOnboardForGroup(previousGroup) end
+end
+
+local function updateBlueAirdropRemoval(missionId, replacement)
+  local removal = zoneSupplyPendingRemoval[missionId]
+  if removal then
+    removal.static = replacement
+    local replacementNative = replacement:GetDCSObject()
+    removal.nativeId = replacementNative.id_
+    local replacementId = replacementNative:getID()
+    if replacementId ~= missionId then
+      zoneSupplyPendingRemoval[missionId] = nil
+      zoneSupplyPendingRemoval[replacementId] = removal
+      if removal.entry then removal.entry._noZoneRemovalScheduled = replacementId end
+    end
+  end
+end
+
+function Foothold_ctld.SupplyCargo.ReplaceAirdrop(owner, entries, key, entry, cargo, native, missionId, point, ground, now, onReplaced)
+  local name = native:getName()
+  local registered = _DATABASE.Templates.Statics[name]
+  local template = registered and registered.UnitTemplate
+  if not (template and template.type == native:getTypeName()) then return end
+
+  local forward = native:getPosition().x
+  local spawner = SPAWNSTATIC:NewFromStatic(name, native:getCountry())
+  spawner.TemplateStaticUnit.unitId = missionId
+  spawner:InitCargoMass(cargo:GetMass()):InitCargo(true)
+  local state = {
+    owner = owner, entries = entries, onReplaced = onReplaced,
+    key = key, entry = entry, cargo = cargo, original = native, name = name, missionId = missionId,
+    spawner = spawner, coordinate = COORDINATE:New(point.x, ground, point.z),
+    heading = math.deg(math.atan2(forward.z, forward.x)), retryUntil = now + 1,
+  }
+  entry._airdropReplacementPending = true
+  if owner == Foothold_ctld and cargo._warehouseManaged then Foothold_ctld:_forgetManagedWarehouseCargo(cargo) end
+  native:destroy()
+  timer.scheduleFunction(finishC130AirdropReplacement, state, now + 0.2)
+  return true
+end
+
+function Foothold_ctld:_replaceSettledC130Airdrop(key, entry, cargo, native, missionId, point, ground, now)
+  return Foothold_ctld.SupplyCargo.ReplaceAirdrop(self, zoneSupplyCrates, key, entry, cargo, native, missionId, point, ground, now, updateBlueAirdropRemoval)
+end
+end
+
+local function zoneSupplyDestroyNow(key, entry, zoneName, reason, native)
   local current = entry or zoneSupplyCrates[key]
   if not current then return end
   c130SupplyLogOnce(current, key, "_fhLogDestroy", "DESTROY", string.format("zone=%s reason=%s", tostring(zoneName), tostring(reason)))
@@ -4758,7 +4937,10 @@ local function zoneSupplyDestroyNow(key, entry, zoneName, reason)
   end
 
   local destroyed = false
-  if deleteName and zoneSupplyDestroyStaticByName(deleteName) then
+  if native then
+    native:destroy()
+    destroyed = true
+  elseif deleteName and zoneSupplyDestroyStaticByName(deleteName) then
     destroyed = true
   elseif staticObj and staticObj.IsAlive and staticObj:IsAlive() then
     staticObj:Destroy(false)
@@ -5505,7 +5687,8 @@ end
 
 local function getGroundCrewSupplyCarriers(side, carriers)
   carriers = carriers or {}
-  for _, unit in ipairs(coalition.getPlayers(side)) do
+  local players = coalition.getPlayers(side)
+  for _, unit in ipairs(players) do
     if unit:getCategoryEx() == Unit.Category.HELICOPTER or unit:getTypeName() == "C-130J-30" then
       for _, object in ipairs(unit:getCargosOnBoard() or {}) do
         local id = StaticObject.getID(object)
@@ -5513,29 +5696,125 @@ local function getGroundCrewSupplyCarriers(side, carriers)
       end
     end
   end
-  return carriers
+  return carriers, players
+end
+Foothold_ctld.SupplyCargo.GroundCrewCarriers = getGroundCrewSupplyCarriers
+
+do
+local function findAirdropSlingCarrier(players, point, aircraftDimensions)
+  local carrier, dimensions
+  for _, unit in ipairs(players) do
+    local dim = aircraftDimensions[unit:getTypeName()]
+    if dim and dim.ropelength > 0 and unit:inAir() then
+      local position = unit:getPoint()
+      local dx, dy, dz = position.x - point.x, position.y - point.y, position.z - point.z
+      local horizontal = dx * dx + dz * dz
+      if dy > 2 and horizontal <= dim.width * dim.width and horizontal + dy * dy <= dim.ropelength * dim.ropelength then
+        if carrier then return end
+        carrier, dimensions = unit, dim
+      end
+    end
+  end
+  return carrier, dimensions
 end
 
-local function canReturnUntouchedStock(entry)
-  if not entry.pickupZone or entry.wasAirborne or entry._wasUnloaded or isTrackedZoneSupplyOnboard(entry) then return false end
+local function checkAirdropSlingPickup(state, now)
+  local entry, native, carrier = state.entry, state.native, state.carrier
+  if state.entries[state.key] ~= entry or entry._airdropSlingProbe ~= state then return end
+  if entry.unitName or not native:isExist() or not carrier:isExist() or not carrier:inAir() or now >= state.expires then
+    entry._airdropSlingProbe = nil
+    return
+  end
+
+  local point, helicopter = native:getPoint(), carrier:getPoint()
+  local bounds = state.dimensions
+  local dx, dy, dz = helicopter.x - point.x, helicopter.y - point.y, helicopter.z - point.z
+  local horizontal = dx * dx + dz * dz
+  local lateralLimit = math.max(dy, bounds.width)
+  if point.y - state.groundY > ZONE_SUPPLY_AGL_THRESHOLD and dy > 2
+    and horizontal <= lateralLimit * lateralLimit and horizontal + dy * dy <= bounds.ropelength * bounds.ropelength
+  then
+    state.matches = state.matches + 1
+    if state.matches >= 2 then
+      entry._airdropSlingProbe = nil
+      local nativeCarriers, players = getGroundCrewSupplyCarriers(state.owner.coalition)
+      if nativeCarriers[native:getID()] then return end
+      local current = findAirdropSlingCarrier(players, point, state.aircraftDimensions)
+      if current ~= carrier or carrier:getPlayerName() ~= state.player then return end
+      local unit = UNIT:Find(carrier)
+      state.owner:OnAfterCratesPickedUp(nil, nil, nil, unit:GetGroup(), unit, entry.cargo)
+      entry._lastVec3 = point
+      if state.onPickup then state.onPickup(entry, state.static) end
+      return
+    end
+  else
+    state.matches = 0
+    local parkedX, parkedZ = helicopter.x - state.parkedX, helicopter.z - state.parkedZ
+    if parkedX * parkedX + parkedZ * parkedZ > bounds.ropelength * bounds.ropelength then
+      entry._airdropSlingProbe = nil
+      return
+    end
+  end
+  return now + 0.2
+end
+
+function Foothold_ctld.SupplyCargo.WatchSlingPickup(owner, entries, key, entry, static, point, ground, players, aircraftDimensions, now, onPickup)
+  local carrier, dimensions = findAirdropSlingCarrier(players, point, aircraftDimensions)
+  if not carrier then return end
+  local native = static:GetDCSObject()
+  if not native or not native:isExist() then return end
+  local state = {
+    owner = owner, entries = entries, aircraftDimensions = aircraftDimensions, onPickup = onPickup,
+    key = key, entry = entry, static = static, native = native, carrier = carrier, dimensions = dimensions,
+    player = carrier:getPlayerName(), parkedX = point.x, parkedZ = point.z, groundY = ground,
+    matches = 0, expires = now + 30,
+  }
+  entry._airdropSlingProbe = state
+  timer.scheduleFunction(checkAirdropSlingPickup, state, now + 0.2)
+end
+
+local function clearBlueAirdropLandingState(entry, static)
+  if entry.landedAt then ClearZoneSupplyLandingState(entry, static) end
+end
+
+function Foothold_ctld:_watchAirdropSlingPickup(key, entry, static, point, ground, players, now)
+  Foothold_ctld.SupplyCargo.WatchSlingPickup(self, zoneSupplyCrates, key, entry, static, point, ground, players,
+    ZONE_SUPPLY_AIRCRAFT_DIMENSIONS, now, clearBlueAirdropLandingState)
+end
+end
+
+function Foothold_ctld.SupplyCargo.CanReturnUntouchedStock(entry, isOnboard)
+  if not entry.pickupZone or entry.wasAirborne or entry._wasUnloaded or isOnboard(entry) then return false end
   if entry.deliveryType == "zone" then
     return entry._zoneSupplySourceConsumed and entry._zoneSupplySourceZone == entry.pickupZone
   end
   return entry.deliveryType == "warehouse" and WarehouseLogistics and entry.warehouseMeta and not entry.cargo._warehouseSettlementStatus
 end
 
+function Foothold_ctld.SupplyCargo.QueueOriginReturn(static, side, returnStock)
+  local key = getZoneSupplyStaticKey(static)
+  if not key or zoneSupplyPendingRemoval[key] then return end
+  zoneSupplyEnqueueRemoval(static, ZONE_SUPPLY_NOZONE_TTL, returnStock)
+  zoneSupplyPendingRemoval[key].returnSide = side
+  return key
+end
+
+function Foothold_ctld.SupplyCargo.CancelOriginReturn(key)
+  zoneSupplyPendingRemoval[key] = nil
+end
+
 function Foothold_ctld:QueueAbandonedOriginStock(groupId)
   for key, entry in pairs(zoneSupplyCrates) do
-    if entry.groupId == groupId and not entry._uncollectedReturn and canReturnUntouchedStock(entry) then
+    if entry.groupId == groupId and not entry._uncollectedReturn and Foothold_ctld.SupplyCargo.CanReturnUntouchedStock(entry, isTrackedZoneSupplyOnboard) then
       local static = entry.static
       if static and static:IsAlive() then
         local staticId = static:GetID()
         local removalKey = getZoneSupplyStaticKey(static)
         if removalKey and not zoneSupplyPendingRemoval[removalKey] then
           entry._uncollectedReturn = true
-          zoneSupplyEnqueueRemoval(static, ZONE_SUPPLY_NOZONE_TTL, function(carriers)
+          Foothold_ctld.SupplyCargo.QueueOriginReturn(static, self.coalition, function(carriers)
             entry._uncollectedReturn = nil
-            if zoneSupplyCrates[key] ~= entry or not static:IsAlive() or not canReturnUntouchedStock(entry) then return carriers end
+            if zoneSupplyCrates[key] ~= entry or not static:IsAlive() or not Foothold_ctld.SupplyCargo.CanReturnUntouchedStock(entry, isTrackedZoneSupplyOnboard) then return carriers end
 
             -- A native pickup can happen after the tracker last checked the crate.
             carriers = carriers or getGroundCrewSupplyCarriers(self.coalition)
@@ -5546,7 +5825,9 @@ function Foothold_ctld:QueueAbandonedOriginStock(groupId)
             else
               local point = static:GetVec3()
               local zone = point and bc:getZoneOfPoint(point)
-              if zone and zone.zone == entry.pickupZone and point.y - land.getHeight({x=point.x,y=point.z}) <= ZONE_SUPPLY_AGL_THRESHOLD then
+              if zone and zone.zone == entry.pickupZone
+                and (not entry._lastVec3 or not Foothold_ctld.SupplyCargo.MovedSince(entry._lastVec3, point))
+                and point.y - land.getHeight({x=point.x,y=point.z}) <= ZONE_SUPPLY_AGL_THRESHOLD then
                 zoneSupplyApplyOne(key, true)
               end
             end
@@ -6750,9 +7031,11 @@ do
         slot = createSlot()
         slots[index] = slot
       end
+      local distanceNm = distance / 1852
+      local payout = distanceNm <= 100 and distanceNm * 10 or 1000 + (distanceNm - 100) * 5
       local offer = {slot=slot,source=source,target=target,routeFlag=routeFlag,
         story=availableStories[math.random(#availableStories)],
-        reward=math.max(300,math.min(1000,math.floor(distance/1852*10+0.5))),active=true}
+        reward=math.max(300,math.floor(payout+0.5)),active=true}
       slot.offer = offer
       offersByOrigin[source] = offer
       source:updateLabel(side)
@@ -6777,7 +7060,7 @@ processZoneSupplyDeliveries = function(c130Only)
   local readyCount = 0
   local processed = false
   local captureCarriers, captureSamples
-  local groundCrewCarriers,redGroundCrewCarriers
+  local groundCrewCarriers, redGroundCrewCarriers, blueSupplyPlayers
   local transferReceipts
   local nextEntry, entries = next, zoneSupplyCrates
   if c130Only ~= nil then
@@ -6790,7 +7073,34 @@ processZoneSupplyDeliveries = function(c130Only)
     entry._ready = false
     local cargo = entry.cargo
     local staticObj = (cargo and cargo.GetPositionable and cargo:GetPositionable()) or entry.static
-    if pvpEnabled and entry.deliveryType == "warehouse"
+    local lostCarrier, orphan, orphanAlive, newCarrier
+    if not entry._airdropReplacementPending then
+      lostCarrier, orphan = Foothold_ctld.SupplyCargo.LostCarrier(entry)
+      orphanAlive = orphan and orphan:isExist()
+      if orphanAlive then
+        if not groundCrewCarriers then
+          groundCrewCarriers, blueSupplyPlayers = getGroundCrewSupplyCarriers(coalition.side.BLUE)
+        end
+        newCarrier = groundCrewCarriers[orphan:getID()]
+        if newCarrier then lostCarrier = nil end
+      end
+    end
+
+    if entry._airdropReplacementPending then
+      -- The replacement callback keeps this delivery record while DCS removes the old static.
+    elseif lostCarrier then
+      local action = Foothold_ctld.SupplyCargo.LostCarrierAction(lostCarrier, orphan, orphanAlive, now)
+      if action then
+        if entry.deliveryType == "warehouse" then
+          cargo._warehouseSettlementStatus = cargo._warehouseSettlementStatus or "discarded"
+        end
+        if action == "destroy" then
+          zoneSupplyDestroyNow(key, entry, nil, nil, orphan)
+        else
+          removeTrackedZoneSupply(key)
+        end
+      end
+    elseif pvpEnabled and entry.deliveryType == "warehouse"
       and (not cargo or not cargo._warehouseDebitItems or cargo._warehouseSettlementStatus
         or cargo._warehouseSourceSide ~= Foothold_ctld.coalition)
     then
@@ -6815,6 +7125,7 @@ processZoneSupplyDeliveries = function(c130Only)
           zoneSupplyDebug(string.format("Drop tracking for %s cleared: static dead/missing", tostring(key)))
         end
         c130SupplyLogOnce(entry, key, "_fhLogClear", "CLEAR", "reason=static dead/missing")
+        Foothold_ctld.SupplyCargo.DestroyMissingStatic(staticObj)
         local lostCarrierId = entry.transferRun and entry.attached and not entry.detached and not entry._wasUnloaded and entry._zoneSupplyCarrierId
         removeTrackedZoneSupply(key, nil, lostCarrierId)
       end
@@ -6849,21 +7160,24 @@ processZoneSupplyDeliveries = function(c130Only)
             Foothold_ctld.ObserveAirbaseCaptureCrate(entry, key, staticObj, vec3, moved, carriers, captureSamples)
           else
           local groundCrewCarrier, trackedC130
-          if entry.deliveryType == "zone" or managedShipment or entry._uncollectedReturn then
+          if entry.deliveryType == "zone" or managedShipment or entry._uncollectedReturn or entry._airdropGroundPickup or newCarrier then
             -- The same physical crate can be loaded by another aircraft after a slot change.
             if entry.transferRun and entry.transferRun.order.side==coalition.side.RED then
               redGroundCrewCarriers = redGroundCrewCarriers or getGroundCrewSupplyCarriers(coalition.side.RED)
               groundCrewCarrier = redGroundCrewCarriers[staticObj:GetID()]
             else
-              groundCrewCarriers = groundCrewCarriers or getGroundCrewSupplyCarriers(coalition.side.BLUE)
-              groundCrewCarrier = groundCrewCarriers[staticObj:GetID()]
+              if not groundCrewCarriers then
+                groundCrewCarriers, blueSupplyPlayers = getGroundCrewSupplyCarriers(coalition.side.BLUE)
+              end
+              groundCrewCarrier = newCarrier or groundCrewCarriers[staticObj:GetID()]
             end
             if entry.transferRun and groundCrewCarrier and (groundCrewCarrier:getCoalition()~=entry.transferRun.order.side
               or not Foothold_ctld.upgradeTransfers.canCarryEntry(entry,groundCrewCarrier:getTypeName())) then groundCrewCarrier=nil end
             if specialRun and groundCrewCarrier and groundCrewCarrier:getTypeName() ~= "C-130J-30" then groundCrewCarrier=nil end
             if groundCrewCarrier then
               if entry._zoneSupplyCarrierId ~= groundCrewCarrier:getID() or entry.detached or entry._wasUnloaded
-                or entry.playerName ~= groundCrewCarrier:getPlayerName() then
+                or entry.playerName ~= groundCrewCarrier:getPlayerName()
+                or (entry._zoneSupplyCarrierWatch and entry._zoneSupplyCarrierWatch.carrier.id_ ~= groundCrewCarrier.id_) then
                 local unit = UNIT:Find(groundCrewCarrier)
                 local ctld=entry.transferRun and entry.transferRun.ctld or Foothold_ctld
                 ctld:OnAfterCratesPickedUp(nil, nil, nil, unit:GetGroup(), unit, cargo)
@@ -6875,6 +7189,11 @@ processZoneSupplyDeliveries = function(c130Only)
           end
           local ground = land.getHeight({ x = vec3.x, y = vec3.z })
           local agl = vec3.y - ground
+          if entry._airdropGroundPickup and not entry.unitName and not entry._airdropSlingProbe
+            and math.abs(agl) <= ZONE_SUPPLY_AGL_THRESHOLD
+          then
+            Foothold_ctld:_watchAirdropSlingPickup(key, entry, staticObj, vec3, ground, blueSupplyPlayers, now)
+          end
           if moved and ((entry.deliveryType ~= "zone" and not managedShipment) or not entry._isC130 or entry.wasAirborne) then
             if (not entry.wasAirborne or groundCrewCarrier) and not entry._gcLoadedMsg and not entry._isC130 then
               local staticName = staticObj and staticObj.GetName and staticObj:GetName() or (entry.cargoName or tostring(key))
@@ -7094,18 +7413,7 @@ processZoneSupplyDeliveries = function(c130Only)
               local zoneContainer = nil
 
               if not skipNoZoneLookup then
-                zoneContainer = bc and bc:getZoneOfPoint(vec3) or nil
-
-                if (not (zoneContainer and zoneContainer.zone)) and supplyZones and ZONE then
-                  for i = 1, #supplyZones do
-                    local zName = supplyZones[i]
-                    local mooseZone = getSupplyZoneWrapper(zName)
-                    if mooseZone and mooseZone:IsVec3InZone(vec3) then
-                      zoneContainer = { zone = zName }
-                      break
-                    end
-                  end
-                end
+                zoneContainer = Foothold_ctld.SupplyCargo.FindSupplyZone(vec3)
               end
 
               local zoneName = zoneContainer and zoneContainer.zone or nil
@@ -7248,8 +7556,23 @@ processZoneSupplyDeliveries = function(c130Only)
                   entry._noZoneNextCheckAt = now + ZONE_SUPPLY_NOZONE_RECHECK
                 end
                 if not entry._noZoneRemovalScheduled then
-                  zoneSupplyEnqueueRemoval(staticObj, ZONE_SUPPLY_NOZONE_TTL)
-                  entry._noZoneRemovalScheduled = true
+                  local native = staticObj:GetDCSObject()
+                  entry._noZoneRemovalScheduled = zoneSupplyEnqueueRemoval(staticObj, ZONE_SUPPLY_NOZONE_TTL, nil, entry, key, vec3, native)
+                  if not skipNoZoneLookup and entry._isC130 and entry.detached and entry._careerAirdropped
+                    and (entry.deliveryType == "zone" or entry.deliveryType == "warehouse")
+                    and math.abs(agl) <= ZONE_SUPPLY_AGL_THRESHOLD
+                    and entry._initialCrateLife and entry._initialCrateLife > 0
+                  then
+                    if native and native:isExist() and native:getLife() == entry._initialCrateLife then
+                      local missionId = native:getID()
+                      if not groundCrewCarriers then
+                        groundCrewCarriers, blueSupplyPlayers = getGroundCrewSupplyCarriers(coalition.side.BLUE)
+                      end
+                      if not groundCrewCarriers[missionId] then
+                        Foothold_ctld:_replaceSettledC130Airdrop(key, entry, cargo, native, missionId, vec3, ground, now)
+                      end
+                    end
+                  end
                 end
                 local age = now - entry.landedAt
                 if age <= ZONE_SUPPLY_NOZONE_TTL then
@@ -7262,9 +7585,8 @@ processZoneSupplyDeliveries = function(c130Only)
                   end
                 else
                   if CTLD_Logging_DEEP then
-                    zoneSupplyDebug(string.format("Crate %s landed but no zone for %.0fs; clearing", tostring(key), age))
+                    zoneSupplyDebug(string.format("Crate %s landed but no zone for %.0fs; awaiting removal", tostring(key), age))
                   end
-                  removeTrackedZoneSupply(key)
                 end
               end
             end
@@ -7300,6 +7622,7 @@ zoneSupplyApplyOne = function(key, returnUntouched)
   end
   local staticObj = (cargo and cargo.GetPositionable and cargo:GetPositionable()) or entry.static
   if not staticObj or not staticObj:IsAlive() then
+    Foothold_ctld.SupplyCargo.DestroyMissingStatic(staticObj)
     removeTrackedZoneSupply(key)
     return
   end
@@ -7345,9 +7668,7 @@ zoneSupplyApplyOne = function(key, returnUntouched)
     then
       if refundPlayerZoneSupplyStock(entry) then
         local sObj = (entry.cargo and entry.cargo.GetPositionable and entry.cargo:GetPositionable()) or entry.static
-        if sObj and sObj.IsAlive and sObj:IsAlive() then
-          zoneSupplyEnqueueRemoval(sObj, 0)
-        end
+        zoneSupplyEnqueueRemoval(sObj, 0)
         local grp = resolveZoneSupplyGroup(entry.groupName)
         local T = grp and getCtldGroupTranslator(grp) or getFootholdLocalization():ForLocale()
         sendZoneSupplyMessage(entry, T:Format("CTLD_SUPPLIES_RETURNED_TO_ZONE", ctldLocalizedCargoLabel(T, entry.cargoName or "Zone supplies"), zoneName))
@@ -7414,9 +7735,7 @@ zoneSupplyApplyOne = function(key, returnUntouched)
         end
       end
       local sObj = (entry.cargo and entry.cargo.GetPositionable and entry.cargo:GetPositionable()) or entry.static
-      if sObj and sObj.IsAlive and sObj:IsAlive() then
-        zoneSupplyEnqueueRemoval(sObj,0)
-      end
+      zoneSupplyEnqueueRemoval(sObj, 0)
       local grp = resolveZoneSupplyGroup(entry.groupName)
       local T = grp and getCtldGroupTranslator(grp) or getFootholdLocalization():ForLocale()
       sendZoneSupplyMessage(entry, T:Format("CTLD_SUPPLIES_RETURNED_TO_ZONE", ctldLocalizedCargoLabel(T, meta.label or "Supplies"), zoneName))
@@ -7483,9 +7802,7 @@ zoneSupplyApplyOne = function(key, returnUntouched)
     addBuiltFarpSupplyStock(farpSupplyRecord, 1)
     Foothold_ctld:_recordCareerSupply(entry, bc.CAREER_STAT.FarpSupplyUnits, false)
     local staticObj = (entry.cargo and entry.cargo.GetPositionable and entry.cargo:GetPositionable()) or entry.static
-    if staticObj and staticObj.IsAlive and staticObj:IsAlive() then
-      zoneSupplyEnqueueRemoval(staticObj, 0)
-    end
+    zoneSupplyEnqueueRemoval(staticObj, 0)
     c130SupplyLogOnce(entry, key, "_fhLogDeliver", "DELIVER", string.format("zone=%s verb=stocked", tostring(zoneName)))
     local pname = resolveZoneSupplyPlayer(entry)
     if pname then
@@ -7565,9 +7882,7 @@ zoneSupplyApplyOne = function(key, returnUntouched)
       return
     end
     local staticObj = (entry.cargo and entry.cargo.GetPositionable and entry.cargo:GetPositionable()) or entry.static
-    if staticObj and staticObj.IsAlive and staticObj:IsAlive() then
-      zoneSupplyEnqueueRemoval(staticObj,0)
-    end
+    zoneSupplyEnqueueRemoval(staticObj, 0)
     c130SupplyLogOnce(entry, key, "_fhLogDeliver", "DELIVER", string.format("zone=%s verb=warehouse", tostring(zoneName)))
     if not (entry.pickupZone and zoneName == entry.pickupZone) then
       Foothold_ctld:_recordCareerSupply(entry, nil, true)
@@ -8984,7 +9299,8 @@ function Foothold_ctld:_updateManagedWarehouseDynamicCargo(event, action)
   local cargo = index and index[event.IniDynamicCargoName]
   if not cargo or not cargo._warehouseDebitItems or cargo._warehouseSettlementStatus then return end
   local dynamic = event.IniDynamicCargo
-  if not dynamic or (cargo._warehouseDynamic and cargo._warehouseDynamic ~= dynamic) then return end
+  if not dynamic or dynamic == cargo._airdropRemovedDynamic
+    or (cargo._warehouseDynamic and cargo._warehouseDynamic ~= dynamic) then return end
   local key = getZoneSupplyCargoTrackingKey(cargo)
   local entry = zoneSupplyCrates[key]
   if action == "removed" then
@@ -9005,10 +9321,20 @@ function Foothold_ctld:_updateManagedWarehouseDynamicCargo(event, action)
     if not entry then return end
   end
   local unloaded = action == "unloaded"
+  if not unloaded and (entry._uncollectedReturn or entry.landedAt) then
+    ClearZoneSupplyLandingState(entry, entry.static)
+    entry._uncollectedReturn = nil
+  end
   cargo.Positionable, entry.static = dynamic, dynamic
   entry.wasAirborne, entry._wasUnloaded, entry.detached, entry.attached = true, unloaded, unloaded, not unloaded
   entry._ready, entry._zoneName, entry._lastVec3 = nil, nil, nil
   entry._deleteName, entry._deleteKey = nil, nil
+  if unloaded then
+    entry._zoneSupplyCarrierWatch = nil
+  else
+    local unit = CLIENT:FindByPlayerName(dynamic.Owner)
+    Foothold_ctld.SupplyCargo.WatchCarrier(entry, dynamic, unit and unit:GetDCSObject())
+  end
   refreshZoneSupplyOnboardForEntry(entry)
 end
 
@@ -9670,13 +9996,21 @@ function Foothold_ctld:OnAfterCratesPickedUp(From, Event, To, Group, Unit, Cargo
       end
       entry.groupId, entry.groupName, entry.unitName = groupId, groupName, unitName
       entry.playerName, entry.aircraftId = playerName, aircraftId
+      entry._airdropSlingProbe = nil
       entry._unitObj, entry._unitDim = carrierUnit, carrierDimensions
-      if entry._uncollectedReturn then
+      if entry._uncollectedReturn or entry.landedAt then
         ClearZoneSupplyLandingState(entry, entry.static)
         entry._uncollectedReturn = nil
       end
+      entry._ready, entry._zoneName = nil, nil
       entry._isC130 = carrierType == "C-130J-30"
-      if entry.deliveryType == "zone" or entry.transferRun or entry.specialDeliveryRun then entry._zoneSupplyCarrierId = carrierUnit and carrierUnit:getID() end
+      if entry.deliveryType == "zone" or entry.transferRun or entry.specialDeliveryRun or entry._airdropGroundPickup then
+        entry._zoneSupplyCarrierId = carrierUnit and carrierUnit:getID()
+      end
+      if (entry.deliveryType == "zone" or entry.deliveryType == "warehouse") and not entry.transferRun and not entry.specialDeliveryRun then
+        local staticObj = (cargoItem.GetPositionable and cargoItem:GetPositionable()) or entry.static
+        Foothold_ctld.SupplyCargo.WatchCarrier(entry, staticObj, carrierUnit)
+      end
       cargoItem._zoneSupplyGroupName, cargoItem._zoneSupplyPlayer = groupName, playerName
       entry.attached = true
       entry.detached = false
@@ -10652,7 +10986,7 @@ end
       local c=self.Spawned_Cargo[i]
       local s=c:GetPositionable()
       if not c._paidTransferPiece then
-        if s and s:IsAlive() then s:Destroy(false) end
+        if s then zoneSupplyEnqueueRemoval(s, 0) end
         table.remove(self.Spawned_Cargo,i)
       end
     end
