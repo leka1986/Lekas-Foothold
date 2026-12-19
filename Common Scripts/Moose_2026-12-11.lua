@@ -3579,6 +3579,9 @@ if type_name=="OH58D"then
 BASE:T(unit_name.." front door(s) are open")
 return true
 end
+if type_name=="MV-22B"then
+return unit:getDrawArgumentValue(86)>0.4
+end
 if type_name=="CH-47Fbl1"and(unit:getDrawArgumentValue(86)>0.5)then
 BASE:T(unit_name.." rear cargo door is open")
 return true
@@ -37129,6 +37132,7 @@ UNLOADED="UNLOADED",
 REMOVED="REMOVED",
 }
 DYNAMICCARGO.AircraftTypes={
+["MV-22B"]="MV-22B",
 ["CH-47Fbl1"]="CH-47Fbl1",
 ["Mi-8MTV2"]="Mi-8MTV2",
 ["Mi-8MT"]="Mi-8MT",
@@ -37139,6 +37143,12 @@ DYNAMICCARGO.AircraftTypes={
 ["C-130J-30"]="C-130J-30",
 }
 DYNAMICCARGO.AircraftDimensions={
+["MV-22B"]={
+["width"]=5,
+["height"]=7,
+["length"]=15,
+["ropelength"]=30,
+},
 ["CH-47Fbl1"]={
 ["width"]=4,
 ["height"]=6,
@@ -84678,7 +84688,7 @@ elseif not drop and not self:CanGetCrates(Group,Unit,Cargo,requestNumber,drop,pa
 return false
 end
 local IsHerc=self:IsFixedWing(Unit)
-local IsHook=self:IsHook(Unit)
+local useHookPlacement=self:IsHook(Unit)or(not drop and not pack and capabilities.type=="MV-22B")
 local IsHelo=Unit and Unit.IsHelicopter and Unit:IsHelicopter()or false
 local IsTruck=Unit:IsGround()
 local cargotype=Cargo
@@ -84703,7 +84713,7 @@ local cratedistance=0
 local rheading=0
 local angleOffNose=0
 local addon=0
-if IsHerc or IsHook or IsTruck then
+if IsHerc or useHookPlacement or IsTruck then
 addon=180
 end
 heading=(heading+addon)%360
@@ -84771,7 +84781,7 @@ end
 if not self.placeCratesAhead or drop==true then
 local step=(IsHerc or IsHelo)and(FW_STEP_BY_TYPE[basetype]or 2.6)or 1.5
 if(IsHerc or IsHelo)and not drop then
-local safeDistance=capabilities.length*(IsHook and 0.75 or 0.9)
+local safeDistance=capabilities.length*(useHookPlacement and 0.75 or 0.9)
 local maxDist=self.CrateDistance or 35
 if safeDistance>maxDist then safeDistance=maxDist end
 local angleIndex=(fwBatchIndex%#FW_BATCH_ANGLE_PATTERN)+1
@@ -93360,6 +93370,7 @@ CSAR.AircraftType["MH-60R"]=10
 CSAR.AircraftType["OH-6A"]=2
 CSAR.AircraftType["OH58D"]=2
 CSAR.AircraftType["CH-47Fbl1"]=31
+CSAR.AircraftType["MV-22B"]=22
 CSAR.AircraftType["AH-6J"]=2
 CSAR.AircraftType["MH-6J"]=2
 CSAR.AircraftType["AH-6L"]=2

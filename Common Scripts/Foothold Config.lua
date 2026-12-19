@@ -1411,6 +1411,7 @@ RadioMenuStopSupplies = false
 -- This option is the legacy option. this won't be used if WarehouseLogistics = true
 -- @gui installPolicy="mergeRows" editor="checkboxTable"
 AllowedToCarrySupplies = {
+    ["MV-22B"]        = true,
     ["Ka-50"]         = false,
     ["Ka-50_3"]       = true,
     ["Mi-24P"]        = true,
@@ -2266,6 +2267,7 @@ CTLDUnitCapabilities = {
     ["AH-64D_BLK_II"] = { false, false, 0, 0, 15, 400 },
     ["MH-60R"] = { true, true, 2, 20, 16, 3500 },
     ["CH-47Fbl1"] = { true, true, 5, 32, 20, 10800 },
+    ["MV-22B"] = { true, true, 4, 24, 20, 9000 },
     ["OH58D"] = { false, false, 0, 0, 14, 400 },
 }
 

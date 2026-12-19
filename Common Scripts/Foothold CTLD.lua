@@ -101,7 +101,7 @@ end
 CTLD_Logging = false
 CTLD_Logging_DEEP = false
 
-Foothold_ctld = CTLD:New(coalition.side.BLUE,{"CH.47","Ka.50.III","SA342L", "UH.1H", "Hercules", "Mi.8MT","Ми.8МТВ2","Ми.24П", "Bronco.OV", "UH.60L", "Mi.24P", "OH.58D", "KA.50", "AH.64D", "UH.60.DAP","C.130J.30","MH.60R"},"Lufttransportbrigade I")
+Foothold_ctld = CTLD:New(coalition.side.BLUE,{"CH.47","Ka.50.III","SA342L", "UH.1H", "Hercules", "Mi.8MT","Ми.8МТВ2","Ми.24П", "Bronco.OV", "UH.60L", "Mi.24P", "OH.58D", "KA.50", "AH.64D", "UH.60.DAP","C.130J.30","MH.60R","MV.22B","OSPREY"},"Lufttransportbrigade I")
 if GlobalSettings.pvpEnabled == true then
     local injectTroops = Foothold_ctld.InjectTroops
     function Foothold_ctld:InjectTroops(Zone, Cargo, ...)
@@ -181,6 +181,7 @@ Foothold_ctld:__Start(1)
 
 local CTLDPriceAliases = {
     ["FARP Huey"] = "FARP",
+    ["15 of everything MV-22B"] = "15 of everything CH-47",
 }
 
 function Foothold_ctld:_readCargoPolicy(name)
@@ -343,6 +344,7 @@ local function addStaticFromType(name, typeName, mass, subCategory, unitTypes, d
 
 addStaticFromType("Zone supplies C-130J", "iso_container_small", 4000, "Zone supplies", {"C-130J-30"}, "Zone supplies")
 addStaticFromType("Zone supplies CH-47", "cds_crate", 3500, "Zone supplies", {"CH-47Fbl1"}, "Zone supplies")
+addStaticFromType("Zone supplies MV-22B", "cds_crate", 2000, "Zone supplies", {"MV-22B"}, "Zone supplies")
 addStaticFromType("Zone supplies UH-1H", "ammo_cargo", 500, "Zone supplies", {"UH-1H"}, "Zone supplies")
 addStaticFromType("Zone supplies SA342L", "ammo_cargo", 350, "Zone supplies", {"SA342L"}, "Zone supplies")
 addStaticFromType("Zone supplies MI-8", "ammo_cargo", 2300, "Zone supplies", {"Mi-8MT"}, "Zone supplies")
@@ -350,6 +352,7 @@ addStaticFromType("Zone supplies Blackhawk", "ammo_cargo", 2000, "Zone supplies"
 addStaticFromType("Zone supplies Mi-24P", "ammo_cargo", 500, "Zone supplies", {"Mi-24P"}, "Zone supplies")
 
 addStaticFromType("15 of everything CH-47", "cds_crate", 3500, "Warehouse", {"CH-47Fbl1"}, "15 of everything")
+addStaticFromType("15 of everything MV-22B", "cds_crate", 2500, "Warehouse", {"MV-22B"}, "15 of everything")
 addStaticFromType("15 of everything MI-8", "cds_crate", 3500, "Warehouse", {"Mi-8MT"}, "15 of everything")
 addStaticFromType("15 of everything Blackhawk", "ammo_cargo", 2000, "Warehouse", {"UH-60L_DAP","UH-60L"}, "15 of everything")
 
@@ -366,14 +369,14 @@ addStaticFromType("50 A/G Rockets", "iso_container_small", 2000, "Warehouse", {"
 addStaticFromType("50 A/G Bombs", "iso_container_small", 2000, "Warehouse", {"C-130J-30"}, "50 A/G Bombs")
 addStaticFromType("50 Plane fuel-tanks and pylons", "iso_container_small", 2000, "Warehouse", {"C-130J-30"}, "50 Plane fuel-tanks and pylons")
 addStaticFromType("25 of everything", "iso_container_small", 4000, "Warehouse", {"C-130J-30"}, "25 of everything")
-addStaticFromType("25 A/A Missiles", "cds_crate", 1000, "Warehouse", {"C-130J-30"}, "25 A/A Missiles")
-addStaticFromType("25 A/G Missiles", "cds_crate", 1000, "Warehouse", {"C-130J-30"}, "25 A/G Missiles")
-addStaticFromType("25 A/G Rockets", "cds_crate", 1000, "Warehouse", {"C-130J-30"}, "25 A/G Rockets")
-addStaticFromType("25 A/G Bombs", "cds_crate", 1000, "Warehouse", {"C-130J-30"}, "25 A/G Bombs")
-addStaticFromType("25 Plane fuel-tanks and pylons", "cds_crate", 1000, "Warehouse", {"C-130J-30"}, "25 Plane fuel-tanks and pylons")
+addStaticFromType("25 A/A Missiles", "cds_crate", 1000, "Warehouse", {"C-130J-30","MV-22B"}, "25 A/A Missiles")
+addStaticFromType("25 A/G Missiles", "cds_crate", 1000, "Warehouse", {"C-130J-30","MV-22B"}, "25 A/G Missiles")
+addStaticFromType("25 A/G Rockets", "cds_crate", 1000, "Warehouse", {"C-130J-30","MV-22B"}, "25 A/G Rockets")
+addStaticFromType("25 A/G Bombs", "cds_crate", 1000, "Warehouse", {"C-130J-30","MV-22B"}, "25 A/G Bombs")
+addStaticFromType("25 Plane fuel-tanks and pylons", "cds_crate", 1000, "Warehouse", {"C-130J-30","MV-22B"}, "25 Plane fuel-tanks and pylons")
 
 if AllowMods and Era == "Modern" then
-addStaticFromType("25 Modded weapons", "cds_crate", 1000, "Warehouse", {"C-130J-30"}, "25 Modded weapons")
+addStaticFromType("25 Modded weapons", "cds_crate", 1000, "Warehouse", {"C-130J-30","MV-22B"}, "25 Modded weapons")
 addStaticFromType("50 Modded weapons", "iso_container_small", 2000, "Warehouse", {"C-130J-30"}, "50 Modded weapons")
 addStaticFromType("15 Modded weapons", "ammo_cargo", 500, "Warehouse", {"CH-47Fbl1","UH-1H","Mi-8MT","Mi-24P","UH-60L_DAP","UH-60L"}, "15 Modded weapons")
 end
@@ -405,6 +408,7 @@ local ZONE_SUPPLY_TYPES = {
   ["Zone supplies MI-8"] = true,
   ["Zone supplies Mi-24P"] = true,
   ["Zone supplies CH-47"] = true,
+  ["Zone supplies MV-22B"] = true,
   ["Zone supplies Blackhawk"] = true,
   ["Zone supplies SA342L"] = true,
 }
@@ -483,6 +487,7 @@ CTLDUnitCapabilities = CTLDUnitCapabilities or {
     ["OH58D"] = { false, false, 0, 0, 14, 400 },
 }
 
+CTLDUnitCapabilities["MV-22B"] = CTLDUnitCapabilities["MV-22B"] or { true, true, 4, 24, 20, 9000 }
 for unitType, v in pairs(CTLDUnitCapabilities) do
     Foothold_ctld:SetUnitCapabilities(unitType, v[1], v[2], v[3], v[4], v[5], v[6])
 end
@@ -1538,6 +1543,7 @@ local WAREHOUSE_SUPPLY_TYPES = {
   ["25 Modded weapons"]                   = { categories = { "MODS" }, amount = 25, reward = 15, label = "25 Modded weapons" },
   ["50 Modded weapons"]                   = { categories = { "MODS" }, amount = 50, reward = 30, label = "50 Modded weapons" },
 }
+WAREHOUSE_SUPPLY_TYPES["15 of everything MV-22B"] = WAREHOUSE_SUPPLY_TYPES["15 of everything CH-47"]
 
 if AllowMods and Era == "Modern" then
   WAREHOUSE_SUPPLY_TYPES["15 Mods"] = { categories = { "MODS" }, amount = 15, reward = 30, label = "15 Mods" }
@@ -1576,6 +1582,7 @@ local ZONE_SUPPLY_C130_ONESHOT_MOVE_EPS2 = 0.25
 
 local ZONE_SUPPLY_AIRCRAFT_DIMENSIONS = {
   ["CH-47Fbl1"] = { width = 4, height = 6, length = 11, ropelength = 30 },
+  ["MV-22B"] = DYNAMICCARGO.AircraftDimensions["MV-22B"],
   ["Mi-8MTV2"] = { width = 6, height = 6, length = 15, ropelength = 30 },
   ["Mi-8MT"] = { width = 6, height = 6, length = 15, ropelength = 30 },
   ["UH-1H"] = { width = 4, height = 4, length = 9, ropelength = 25 },
