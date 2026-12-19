@@ -2355,7 +2355,7 @@ zones.jokkmokk:addGroups({
     DirectorCapability:new({name='Jokkmokk-supply-Kvikkjokk', mission='supply',template='HeloSupplyTemplate', targetzone='Kvikkjokk'}),
     DirectorCapability:new({name='Jokkmokk-supply-Gallivare', mission='supply',template='HeloSupplyTemplate', targetzone='Gallivare'}),
     DirectorCapability:new({name='Jokkmokk-supply-Vidsel', mission='supply',template='HeloSupplyTemplate', targetzone='Vidsel', ForceFromGround = true}),
-    DirectorCapability:new({name='Jokkmokk-supply-Storsand', mission='supply',template='HeloSupplyTemplate', targetzone='Storsand'}),
+    DirectorCapability:new({name='Jokkmokk-supply-Storsand', mission='supply',template='HeloSupplyTemplate', targetzone='Storsand', ForceFromGround = true}),
     DirectorCapability:new({name='Jokkmokk-attack-Storsand-surface', mission='attack',template='AttackConvoy', targetzone='Storsand', type='surface'}),
     DirectorCapability:new({name='Jokkmokk-supply-Storsand-surface', mission='supply',template='SupplyConvoy', targetzone='Storsand', type='surface'}),
     DirectorCapability:new({name='Jokkmokk-attack-Gallivare', mission='attack',template='CasHeloTemplate',MissionType='CAS', targetzone='Gallivare'}),
