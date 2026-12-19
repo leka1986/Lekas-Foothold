@@ -21653,7 +21653,7 @@ function BattleCommander:addShopItem(coalition,id,ammount,prio,reqRank,category)
 			if FootholdSavePath then opts.path = FootholdSavePath end
 			WarehousePersistence.Load({}, opts)
 		end
-		BattleCommander.stockAIOnlyAircraft(dstStore)
+		if not FName:find("^CTLD FARP ") then BattleCommander.stockAIOnlyAircraft(dstStore) end
 		if readyConsumer then readyConsumer(FName, fromSave, expectedRecord, dstStore) end
 		if startupStore then WarehousePersistence.CompleteFarpStartupRestore(startup, FName, true) end
 		if pvpOwned then return dstStore end
@@ -50288,9 +50288,17 @@ function ZoneCommander:suspend(idle)
 		end
 		self._persistedHibernated = nil
 		self._persistedHibernatedSlots = nil
-		if not self.remainingUnitsSnapshot then
-			local snap = {}
-			for i2,v2 in pairs(self.built) do
+		local snap = self.remainingUnitsSnapshot or {}
+		for i2,v2 in pairs(self.built) do
+			if v2:find("_dismounted_", 1, true) then
+				-- AIEN squads defend the active zone but have no template to restore.
+				local gr = Group.getByName(v2)
+				self.built[i2] = nil
+				self._hibernated[v2] = nil
+				snap[i2] = nil
+				if self.remainingUnitNamesSnapshot then self.remainingUnitNamesSnapshot[i2] = nil end
+				if gr and gr:isExist() and gr:getSize() > 0 then gr:destroy() end
+			elseif not self.remainingUnitsSnapshot then
 				snap[i2] = {}
 				local gr = Group.getByName(v2)
 				if gr then
@@ -50302,6 +50310,8 @@ function ZoneCommander:suspend(idle)
 					end
 				end
 			end
+		end
+		if not self.remainingUnitsSnapshot then
 			if self._returningTransferRoster then self:_limitReturningTransferRoster(snap, true) end
 			self.remainingUnitsSnapshot = snap
 		end
@@ -102443,6 +102453,7 @@ do
 		LogisticCommander.allowedTypes['Hercules'] = true
 		LogisticCommander.allowedTypes['OH58D'] = true
 		LogisticCommander.allowedTypes['CH-47Fbl1'] = true
+		LogisticCommander.allowedTypes['MV-22B'] = true
 		LogisticCommander.allowedTypes['Bronco-OV-10A'] = true
 		LogisticCommander.allowedTypes['OH-6A'] = true
 		LogisticCommander.allowedTypes['C-130J-30'] = true
@@ -102453,6 +102464,7 @@ do
 	end
 
 LogisticCommander.AllowedToCarrySupplies = AllowedToCarrySupplies or {
+    ['MV-22B'] = true,
     ['Ka-50'] = false,
     ['Ka-50_3'] = false,
     ['Mi-24P'] = true,
@@ -119337,6 +119349,7 @@ WEAPONSLIST.Items = {
 		{4,15,47,3204},
 		{4,15,47,3205},
         -- Hercules baseline equipment and cargo
+		"weapons.containers.MV22_ALE47",
 		"weapons.containers.HB_F-4E_AIM-7E_Inert",
 		"weapons.containers.F-104_ZELL_ROCKET",
 		"weapons.containers.AN_AAQ16D",
@@ -121437,7 +121450,7 @@ local function getColdwarAllowedPlaneListByAirbase(airbaseName, knownZone, known
 	return allowedPlanes or {}
 end
 
-local function syncColdwarPlanesInStorage(storage, planeList, allowAircraft)
+local function syncColdwarPlanesInStorage(storage, planeList, allowAircraft, airbaseName)
 	if not storage or not storage.GetInventory then return end
 	local ac = storage:GetInventory()
 	for name, _ in pairs(ac or {}) do
@@ -121447,7 +121460,7 @@ local function syncColdwarPlanesInStorage(storage, planeList, allowAircraft)
 		local name = planeList[i]
 		if not allowAircraft or allowAircraft(name) then storage:SetItem(name, 1073741823) end
 	end
-	BattleCommander.stockAIOnlyAircraft(storage, allowAircraft)
+	if not airbaseName or not airbaseName:find("^CTLD FARP ") then BattleCommander.stockAIOnlyAircraft(storage, allowAircraft) end
 end
 
 local function usesAircraftAllowlist()
@@ -121508,14 +121521,15 @@ function checkWeaponsList(airbase, knownZone, knownSide, knownStorage)
 		if airbase then
 			local storage = getStorageByName(airbase)
 			if storage then
-				syncColdwarPlanesInStorage(storage, getColdwarAllowedPlaneListByAirbase(airbase, knownZone, knownSide))
+				syncColdwarPlanesInStorage(storage, getColdwarAllowedPlaneListByAirbase(airbase, knownZone, knownSide), nil, airbase)
 			end
 			return
 		end
 
 		for _, airbaseObj in ipairs(AIRBASE.GetAllAirbases()) do
 			if not (airbaseObj.isAirdrome and WarehousePersistence.IsNeutralCaptureAirbase(airbaseObj:GetID())) then
-				syncColdwarPlanesInStorage(airbaseObj:GetStorage(), getColdwarAllowedPlaneListByAirbase(airbaseObj:GetName(), nil, knownSide))
+				local airbaseName = airbaseObj:GetName()
+				syncColdwarPlanesInStorage(airbaseObj:GetStorage(), getColdwarAllowedPlaneListByAirbase(airbaseName, nil, knownSide), nil, airbaseName)
 			end
 		end
 
@@ -121529,9 +121543,10 @@ function checkWeaponsList(airbase, knownZone, knownSide, knownStorage)
 			for _, airbaseObj in ipairs(AIRBASE.GetAllAirbases()) do
 				if not (airbaseObj.isAirdrome and WarehousePersistence.IsNeutralCaptureAirbase(airbaseObj:GetID())) then
 					local storage = airbaseObj:GetStorage()
-					if stockAIOnly then BattleCommander.stockAIOnlyAircraft(storage) end
+					local airbaseName = airbaseObj:GetName()
+					if stockAIOnly and not airbaseName:find("^CTLD FARP ") then BattleCommander.stockAIOnlyAircraft(storage) end
 					if policy and storage then
-						WarehouseWeaponLocationPolicy.RestoreBalance(policy, storage, airbaseObj:GetName())
+						WarehouseWeaponLocationPolicy.RestoreBalance(policy, storage, airbaseName)
 					end
 				end
 			end
@@ -121565,8 +121580,8 @@ function checkWeaponsList(airbase, knownZone, knownSide, knownStorage)
 				storage:SetItem(forbiddenWeapon, 0)
 			end
 			if pvpModernAircraftLists then
-				syncColdwarPlanesInStorage(storage, getColdwarAllowedPlaneListByAirbase(airbase, targetZone, knownSide))
-			else
+				syncColdwarPlanesInStorage(storage, getColdwarAllowedPlaneListByAirbase(airbase, targetZone, knownSide), nil, airbase)
+			elseif not airbase:find("^CTLD FARP ") then
 				BattleCommander.stockAIOnlyAircraft(storage)
 			end
 		end
@@ -121612,7 +121627,7 @@ function checkWeaponsList(airbase, knownZone, knownSide, knownStorage)
 		end
 
 		local planeList = getColdwarAllowedPlaneListByAirbase(airbaseName, zoneObj, knownSide)
-		syncColdwarPlanesInStorage(storage, planeList)
+		syncColdwarPlanesInStorage(storage, planeList, nil, airbaseName)
     end
 
     local function processColdwarAirbase(airbaseName, zoneObj, clearPolicy, currentStorage)
@@ -121728,7 +121743,7 @@ function checkWeaponsList(airbase, knownZone, knownSide, knownStorage)
 			end
 			end
 			if pvpModernAircraftLists then
-				syncColdwarPlanesInStorage(storage, getColdwarAllowedPlaneListByAirbase(airbaseName, aircraftZone, knownSide))
+				syncColdwarPlanesInStorage(storage, getColdwarAllowedPlaneListByAirbase(airbaseName, aircraftZone, knownSide), nil, airbaseName)
 			end
         end
     end
