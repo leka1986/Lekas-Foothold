@@ -150,7 +150,7 @@ internal sealed partial class WeatherWindow
         Check(_pressure, weather.PressureMmHg / pressureFactor, ManagerLocalization.Translate("Pressure"));
         Check(_visibility, weather.VisibilityMeters / 1000, ManagerLocalization.Translate("Visibility"));
         Check(_turbulence, weather.TurbulenceMps / WeatherSettings.KnotsToMps, ManagerLocalization.Translate("Turbulence"));
-        Check(_dustVisibility, weather.DustVisibilityMeters, ManagerLocalization.Translate("Dust visibility"));
+        if (weather.DustEnabled) Check(_dustVisibility, weather.DustVisibilityMeters, ManagerLocalization.Translate("Dust visibility"));
         if (!_haloMode.Items.Cast<DcsHaloPreset>().Any(item => item.Id == weather.HaloMode)
             || weather.HaloMode is not ("off" or "auto") && !_crystals.Items.Cast<DcsHaloPreset>().Any(item => item.Id == weather.HaloCrystalPreset))
             throw new InvalidDataException(ManagerLocalization.Translate("This DCS installation does not contain the imported ice halo or crystal preset."));
@@ -159,7 +159,9 @@ internal sealed partial class WeatherWindow
 
         static void Check(NumericUpDown control, double value, string label)
         {
-            if (!double.IsFinite(value) || value < (double)control.Minimum || value > (double)control.Maximum)
+            // Compare in the control's decimal units so converted limits remain inclusive.
+            if (!double.IsFinite(value) || Math.Abs(value) >= (double)decimal.MaxValue
+                || (decimal)value < control.Minimum || (decimal)value > control.Maximum)
                 throw new InvalidDataException(ManagerLocalization.Translate("{0} is outside this editor’s supported range.", label));
         }
     }

@@ -46,7 +46,7 @@ internal sealed partial class WeatherWindow
         for (var i = 0; i < 3; i++)
         {
             var index = i;
-            _windSpeed[i] = Number("WeatherWindSpeed" + i, 0, 194, i == 0 ? 9 : i == 1 ? 8 : 2);
+            _windSpeed[i] = Number("WeatherWindSpeed" + i, 0, (decimal)(WeatherSettings.MaxWindMps / WeatherSettings.KnotsToMps), i == 0 ? 9 : i == 1 ? 8 : 2);
             _windDirection[i] = Number("WeatherWindDirection" + i, 0, 359, i == 0 ? 18 : i == 1 ? 286 : 138);
             ((WeatherNumberBox)_windSpeed[i]).ShowSpinner = true;
             ((WeatherNumberBox)_windDirection[i]).ShowSpinner = true;
@@ -82,7 +82,7 @@ internal sealed partial class WeatherWindow
         linkedAltitude.Controls.Add(BindText(new Label { Font = _captionFont, AutoSize = true, Margin = new Padding(0, W(3), 0, 0) }, () => ManagerLocalization.Translate("500 m · linked")), 0, 1);
         layout.Controls.Add(linkedAltitude, 0, 4);
         _wind500Speed = Number("WeatherWindSpeed500", 0,
-            (decimal)Math.Ceiling(WeatherWindCoupling.GroundTo500((double)_windSpeed[2].Maximum * WeatherSettings.KnotsToMps) / WeatherSettings.KnotsToMps), 0, 0, notify: false);
+            (decimal)(WeatherWindCoupling.GroundTo500(WeatherSettings.MaxWindMps) / WeatherSettings.KnotsToMps), 0, 0, notify: false);
         _wind500Direction = Number("WeatherWindDirection500", 0, 359, 138);
         ((WeatherNumberBox)_wind500Speed).ShowSpinner = true;
         _wind500Speed.Increment = 1;
@@ -178,12 +178,13 @@ internal sealed partial class WeatherWindow
 
     private Control BuildAtmosphere()
     {
-        _temperature = Number("WeatherTemperature", -80, 60, 15, 1);
-        _pressure = Number("WeatherPressure", 19, 34, 30, 2, notify: false);
+        _temperature = Number("WeatherTemperature", WeatherSettings.MinTemperatureC, WeatherSettings.MaxTemperatureC, 15, 1);
+        _pressure = Number("WeatherPressure", (decimal)(WeatherSettings.MinPressureMmHg / WeatherSettings.InHgToMmHg),
+            (decimal)(WeatherSettings.MaxPressureMmHg / WeatherSettings.InHgToMmHg), 30, 2, notify: false);
         _pressureUnit = Choice("WeatherPressureUnit", false, () => "inHg", () => "hPa", () => "mmHg");
-        _visibility = Number("WeatherVisibility", .1m, 100, 80, 1);
-        _turbulence = Number("WeatherTurbulence", 0, 194, 0, 2);
-        _dustVisibility = Number("WeatherDustVisibility", 300, 3000, 300);
+        _visibility = Number("WeatherVisibility", WeatherSettings.MinVisibilityMeters / 1000m, WeatherSettings.MaxVisibilityMeters / 1000m, 80, 1);
+        _turbulence = Number("WeatherTurbulence", 0, (decimal)(WeatherSettings.MaxTurbulenceMps / WeatherSettings.KnotsToMps), 0, 2);
+        _dustVisibility = Number("WeatherDustVisibility", WeatherSettings.MinDustMeters, WeatherSettings.MaxDustMeters, WeatherSettings.MinDustMeters);
         _haloMode.Items.AddRange(new object[] { DcsHaloPreset.Off, DcsHaloPreset.Automatic });
         _haloMode.SelectedIndex = 1;
         var pressure = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2 };
@@ -209,7 +210,9 @@ internal sealed partial class WeatherWindow
         _pressure.ValueChanged += (_, _) =>
         {
             if (_updating) return;
-            _pressureMmHg = (double)_pressure.Value * PressureFactor();
+            _pressureMmHg = _pressure.Value == _pressure.Minimum ? WeatherSettings.MinPressureMmHg
+                : _pressure.Value == _pressure.Maximum ? WeatherSettings.MaxPressureMmHg
+                : (double)_pressure.Value * PressureFactor();
             OptionsChanged();
         };
         _pressureUnit.SelectedIndexChanged += (_, _) => { if (!_updating) { RenderPressure(); OptionsChanged(); } };
@@ -250,9 +253,10 @@ internal sealed partial class WeatherWindow
         {
             var factor = PressureFactor();
             _pressure.DecimalPlaces = _pressureUnit.SelectedIndex == 0 ? 2 : 1;
-            _pressure.Minimum = Math.Min(_pressure.Minimum, (decimal)(500 / factor));
-            _pressure.Maximum = (decimal)(850 / factor);
-            _pressure.Minimum = (decimal)(500 / factor);
+            var minimum = (decimal)(WeatherSettings.MinPressureMmHg / factor);
+            _pressure.Minimum = Math.Min(_pressure.Minimum, minimum);
+            _pressure.Maximum = (decimal)(WeatherSettings.MaxPressureMmHg / factor);
+            _pressure.Minimum = minimum;
             _pressure.Value = Math.Clamp((decimal)(_pressureMmHg / factor), _pressure.Minimum, _pressure.Maximum);
         }
         finally { _updating = previous; }

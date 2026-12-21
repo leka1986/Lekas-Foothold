@@ -19,6 +19,8 @@ internal sealed record FootholdReleaseInfo(long Id, string Tag, string Title, st
 {
     public IReadOnlyList<MissionReleaseAsset> Assets { get; init; } = [];
     public bool AssetMetadataLoaded { get; init; }
+    public bool MissionUpdatesMetadataLoaded { get; init; }
+    public MissionReleaseAsset? MissionUpdatesAsset { get; init; }
     public bool FilesEnvelopeMetadataLoaded { get; init; }
     public MissionReleaseAsset? FilesEnvelopeAsset { get; init; }
     public string? FilesEnvelopeError { get; init; }
@@ -51,8 +53,10 @@ internal sealed record UpdateCheckResult(UpdateNotificationState State, Version?
     public UpdateFeedResult<FilePatchEnvelope> FilesEnvelope => State.FilesEnvelope;
     public bool ManagerVerifiedCurrent => Manager.Status == UpdateFeedStatus.Fresh && Manager.Error is null
         && Manager.Data is { } manager && LocalVersion is { } local && manager.Version <= local;
-    public bool FilesEnvelopeAvailable => Foothold.Status == UpdateFeedStatus.Fresh && FilesEnvelope.Status == UpdateFeedStatus.Fresh
-        && FilesEnvelope.Data is { } envelope && Foothold.Data?.Tag == envelope.ReleaseTag;
+    public bool FilesEnvelopeAvailable => Foothold.Status == UpdateFeedStatus.Fresh
+        && (Foothold.Data?.MissionUpdatesAsset is not null || CurrentFilesEnvelope is not null);
+    public FilePatchEnvelope? CurrentFilesEnvelope => FilesEnvelope.Status == UpdateFeedStatus.Fresh
+        && FilesEnvelope.Data is { } envelope && Foothold.Data?.Tag == envelope.ReleaseTag ? envelope : null;
     public bool AutomaticChecksEnabled => State.AutomaticChecksEnabled;
     public long? AcknowledgedFootholdReleaseId => State.AcknowledgedFootholdReleaseId;
     public string? AcknowledgedFootholdTag => State.AcknowledgedFootholdTag;

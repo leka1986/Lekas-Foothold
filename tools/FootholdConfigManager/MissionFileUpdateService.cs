@@ -261,6 +261,7 @@ internal sealed record MissionFilesPreparedRow(MissionPathIdentity Identity, Dat
     IReadOnlyList<PreparedConfigMember> ConfigMembers,
     IReadOnlyDictionary<string, MissionScriptReferenceFacts.Binding> Bindings)
 {
+    internal MissionCopyEdits? Copy { get; init; }
     public IReadOnlyList<string> SourceScriptVersions { get; init; } = [];
     public string? DefaultOutputDirectory { get; init; }
     public string? CompletionName { get; init; }
@@ -278,7 +279,8 @@ internal sealed class MissionFileUpdateService : IDisposable
     private readonly MissionPackageLimits _limits;
     private readonly string _stageParent;
     private PreparedMissionDownload? _quota;
-    private (long Id, string Tag, string Payload, string Contract)? _key;
+    private (long Id, string Tag, string Payload, string Contract, string Updates)? _key;
+    private MissionCopyCatalog? _copies;
     private string? _inventoryKey;
     private MissionFilesRoot[] _inventoryRoots = [];
     private string? _admittedEnvelope;
@@ -293,7 +295,8 @@ internal sealed class MissionFileUpdateService : IDisposable
     internal MissionFilesWork Work => new(_downloads, _inventories, _archives, _literalParses, _bodyParses, _bodyReuses, _taskExtractions, _taskBodyHashes, _taskBodyReuses);
     internal long CapturedBytes => _quota?.CapturedBytes ?? 0;
     internal long StagedBytes => _quota?.StagedBytes ?? 0;
-    internal IReadOnlyDictionary<string, byte[]> Payload => _payload;
+    internal IReadOnlyDictionary<string, byte[]> Payload => _copies is null ? _payload :
+        _payload.Concat(_copies.Configs).ToDictionary(e => e.Key,e => e.Value,StringComparer.Ordinal);
     internal MissionFilesPreparation? Prepared { get; private set; }
     internal MissionFileUpdateService()
     {
@@ -308,7 +311,7 @@ internal sealed class MissionFileUpdateService : IDisposable
         _transport = new(client, _stageParent, _limits);
     }
 
-    internal async Task<MissionFilesPreparation> PrepareAsync(FootholdReleaseInfo release, FilePatchEnvelope envelope,
+    internal async Task<MissionFilesPreparation> PrepareAsync(FootholdReleaseInfo release, FilePatchEnvelope? envelope,
         IReadOnlyList<MissionFilesRoot> roots, IProgress<FileUpdateInspection> progress, CancellationToken token,
         bool refreshInventory = false, IReadOnlyList<string>? externalPaths = null)
     {
@@ -316,19 +319,24 @@ internal sealed class MissionFileUpdateService : IDisposable
         if (_busy) throw new InvalidOperationException("Files preparation is already running.");
         token.ThrowIfCancellationRequested();
         // The checker supplies an admitted canonical same-release JSON asset, never a manifest URL.
-        var asset = release.FilesEnvelopeAsset ?? throw new InvalidDataException("Missing admitted envelope asset.");
+        var updates = release.MissionUpdatesAsset;
+        if (updates is not null && !GitHubUpdateChecker.ValidMissionUpdates(updates,release.Tag))
+            throw new InvalidDataException("Invalid mission update asset.");
+        if (updates is null && envelope is null) throw new InvalidDataException("Missing mission update metadata.");
+        var asset = envelope is null ? null : release.FilesEnvelopeAsset;
         var canonical = new Uri("https://github.com/leka1986/Lekas-Foothold/releases/download/" + release.Tag + "/foothold-files.json");
         var inputs = roots.Select(r => r with { MissionsDirectory = Path.GetFullPath(r.MissionsDirectory) }).ToArray();
         var external = (externalPaths ?? []).Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         var inventoryKey = System.Text.Json.JsonSerializer.Serialize(new { inputs, external });
-        var key = (release.Id, release.Tag, envelope.Payload.Sha256, envelope.ContractSha256);
+        var updatesKey = updates is null ? "" : System.Text.Json.JsonSerializer.Serialize(new { updates, release.Assets });
+        var key = (release.Id, release.Tag, envelope?.Payload.Sha256 ?? "", envelope?.ContractSha256 ?? "", updatesKey);
         if (_key == key && _inventoryKey == inventoryKey && Prepared is not null && !refreshInventory
-            && _admittedEnvelope == envelope.RawJson && _admittedAsset == asset) return Prepared;
-        var envelopeBytes = System.Text.Encoding.UTF8.GetBytes(envelope.RawJson);
-        if (envelope.ReleaseTag != release.Tag || asset.DownloadUri != canonical || asset.Name != "foothold-files.json"
-            || asset.Size != envelopeBytes.LongLength || asset.Sha256 != FilePatchEnvelope.Digest(envelopeBytes))
+            && _admittedEnvelope == envelope?.RawJson && _admittedAsset == asset) return Prepared;
+        var envelopeBytes = System.Text.Encoding.UTF8.GetBytes(envelope?.RawJson ?? "");
+        if (envelope is not null && (asset is null || envelope.ReleaseTag != release.Tag || asset.DownloadUri != canonical || asset.Name != "foothold-files.json"
+            || asset.Size != envelopeBytes.LongLength || asset.Sha256 != FilePatchEnvelope.Digest(envelopeBytes)))
             throw new InvalidDataException("The envelope differs from its admitted release identity.");
-        var previous = !refreshInventory && _key == key && _admittedEnvelope == envelope.RawJson && _admittedAsset == asset ? Prepared : null;
+        var previous = !refreshInventory && _key == key && _admittedEnvelope == envelope?.RawJson && _admittedAsset == asset ? Prepared : null;
         var previousRoots = _inventoryRoots;
         Prepared = null; _inventoryKey = null;
         _busy = true;
@@ -342,12 +350,24 @@ internal sealed class MissionFileUpdateService : IDisposable
                 _quota = new(directory, _limits);
                 try
                 {
-                    _quota.ReserveStagedBytes(envelope.Payload.Length);
-                    var path = Path.Combine(directory, "payload.zip");
-                    var uri = new Uri(canonical, Uri.EscapeDataString(envelope.Payload.Name));
-                    _downloads++;
-                    var digest = await _transport.DownloadAsync(uri, envelope.Payload.Length, envelope.Payload.Sha256, path, token).ConfigureAwait(false);
-                    await Task.Run(() => AdmitPayload(envelope, path, digest, token), token).ConfigureAwait(false);
+                    if (envelope is not null)
+                    {
+                        _quota.ReserveStagedBytes(envelope.Payload.Length);
+                        var path = Path.Combine(directory, "payload.zip");
+                        var uri = new Uri(canonical, Uri.EscapeDataString(envelope.Payload.Name));
+                        _downloads++;
+                        var digest = await _transport.DownloadAsync(uri, envelope.Payload.Length, envelope.Payload.Sha256, path, token).ConfigureAwait(false);
+                        await Task.Run(() => AdmitPayload(envelope, path, digest, token), token).ConfigureAwait(false);
+                    }
+                    if (updates is not null)
+                    {
+                        _quota.ReserveStagedBytes(updates.Size);
+                        var manifest = Path.Combine(directory, MissionCopyCatalog.AssetName);
+                        await _transport.DownloadAsync(updates.DownloadUri,updates.Size,updates.Sha256,manifest,token).ConfigureAwait(false);
+                        var bytes = await File.ReadAllBytesAsync(manifest,token).ConfigureAwait(false);
+                        if (FilePatchEnvelope.Digest(bytes) != updates.Sha256) throw new InvalidDataException("Manifest changed.");
+                        _copies = new MissionCopyCatalog(bytes,release,_transport,_quota,_limits);
+                    }
                     _key = key;
                 }
                 catch { Clear(); throw; }
@@ -356,7 +376,7 @@ internal sealed class MissionFileUpdateService : IDisposable
             Prepared = result;
             _inventoryKey = inventoryKey;
             _inventoryRoots = inputs;
-            _admittedEnvelope = envelope.RawJson; _admittedAsset = asset;
+            _admittedEnvelope = envelope?.RawJson; _admittedAsset = asset;
             return result;
         }
         finally { _busy = false; }
@@ -468,7 +488,29 @@ internal sealed class MissionFileUpdateService : IDisposable
         var scratch = Path.Combine(_quota.StageDirectory, "merge-" + Guid.NewGuid().ToString("N") + ".lua");
         try
         {
-            foreach (var replacement in row.Target.Replacements)
+            var copyPlan = row.Copy;
+            var oldMoose = copyPlan?.Plan.Previous is { } previous ? MissionCopyCatalog.Root + previous : null;
+            var newMoose = MissionCopyCatalog.Root + MissionCopyCatalog.Moose;
+            if (copyPlan is not null)
+            {
+                if (replaceCurrent || _copies is null) throw new InvalidDataException("A verified update needs a new mission copy.");
+                foreach (var blob in copyPlan.Plan.Defaults.Values) expected.Add(blob.Name,_copies.Script(blob));
+                if (copyPlan.Mapping is not null) expected.Add(MissionCopyCatalog.MapFile,copyPlan.Mapping);
+                if (copyPlan.Changes.Length > 0)
+                {
+                    using var original = new System.IO.Compression.ZipArchive(source,System.IO.Compression.ZipArchiveMode.Read,true);
+                    var member = original.GetEntry("mission") ?? throw new InvalidDataException("Missing mission.");
+                    _quota.ReserveCapturedBytes(member.Length);
+                    using var input = member.Open();
+                    using var raw = new MemoryStream(checked((int)member.Length));
+                    MissionDownloadService.CopyBounded(input,raw,member.Length,_limits.MemberBytes,member.Crc32,token);
+                    var result = copyPlan.Apply(raw.GetBuffer());
+                    _quota.ReserveCapturedBytes(result.Length);
+                    if (FilePatchEnvelope.Digest(result) != copyPlan.ResultHash) throw new InvalidDataException("Mission edits changed.");
+                    expected.Add("mission",result);
+                }
+            }
+            else foreach (var replacement in row.Target.Replacements)
             {
                 token.ThrowIfCancellationRequested();
                 var bytes = _payload[replacement.BlobId];
@@ -510,7 +552,7 @@ internal sealed class MissionFileUpdateService : IDisposable
                 schemaVersion = 1, familyId = row.Target.FamilyId, baseLayoutId = row.Target.BaseLayoutId,
                 scriptVersion = row.Target.TargetScriptVersion, releaseTag = _key!.Value.Tag, payloadSha256 = _key.Value.Payload
             });
-            expected.Add(ReceiptPath, receipt);
+            if (copyPlan is null) expected.Add(ReceiptPath, receipt);
             var expectedHashes = expected.ToDictionary(p => p.Key, p => FilePatchEnvelope.Digest(p.Value), StringComparer.Ordinal);
             // Reserve an upper bound before AtomicFile creates its adjacent temporary file.
             var bound = checked(source.Length + expected.Values.Sum(b => 2L * b.Length) + row.Members.Count * 1024L + 65536L);
@@ -536,6 +578,15 @@ internal sealed class MissionFileUpdateService : IDisposable
                     catch (Exception error) when (error is System.Text.Json.JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
                     { throw new InvalidDataException("Unrecognized reserved receipt member.", error); }
                 }
+                if (oldMoose is not null)
+                {
+                    var dated = archive.GetEntry(oldMoose) ?? throw new InvalidDataException("Missing dated MOOSE library.");
+                    if (archive.GetEntry(newMoose) is not null) throw new InvalidDataException("MOOSE filename conflict.");
+                    var renamed = archive.CreateEntry(newMoose);
+                    renamed.LastWriteTime = dated.LastWriteTime;
+                    renamed.ExternalAttributes = dated.ExternalAttributes;
+                    dated.Delete();
+                }
                 foreach (var entry in expected)
                 {
                     token.ThrowIfCancellationRequested();
@@ -552,7 +603,9 @@ internal sealed class MissionFileUpdateService : IDisposable
             _archives++;
             var verified = _transport.InspectArchive(stage, _quota, _ => false, true, token);
             var originals = row.Members.ToDictionary(m => m.Name, StringComparer.Ordinal);
-            var names = originals.Keys.Append(ReceiptPath).ToHashSet(StringComparer.Ordinal);
+            var names = originals.Keys.ToHashSet(StringComparer.Ordinal);
+            if (copyPlan is null) names.Add(ReceiptPath);
+            if (oldMoose is not null) { names.Remove(oldMoose); names.Add(newMoose); }
             if (!names.SetEquals(verified.Members.Select(m => m.Name))) throw new InvalidDataException("Staged member membership differs.");
             foreach (var member in verified.Members)
             {
@@ -562,11 +615,14 @@ internal sealed class MissionFileUpdateService : IDisposable
                         throw new InvalidDataException("Staged replacement verification failed: " + member.Name);
                 }
                 else if (member != originals[member.Name]) throw new InvalidDataException("An unowned PLAYER member changed: " + member.Name);
-                if (originals.TryGetValue(member.Name, out var original) && (member.Timestamp != original.Timestamp || member.Attributes != original.Attributes))
+                var originalName = oldMoose is not null && member.Name == newMoose ? oldMoose : member.Name;
+                if (originals.TryGetValue(originalName, out var original) && (member.Timestamp != original.Timestamp || member.Attributes != original.Attributes))
                     throw new InvalidDataException("Member attributes changed: " + member.Name);
             }
-            // The source handle still denies writes/deletion; unchanged PLAYER root/map fingerprints carry the admitted proof.
-            var name = outputName ?? (row.IsCurrentVersion ? Path.GetFileName(row.Identity.Path) : ProposeOutputName(row.Identity.Path, row.Target.TargetScriptVersion));
+            // New copies verify the patched mission and map above. Legacy copies keep both originals.
+            var name = outputName ?? (copyPlan is not null
+                ? MissionCopyPlan.OutputName(row.Identity.Path,row.SourceScriptVersions.Single(),row.Target.TargetScriptVersion)
+                : row.IsCurrentVersion ? Path.GetFileName(row.Identity.Path) : ProposeOutputName(row.Identity.Path, row.Target.TargetScriptVersion));
             for (var number = 1; ; number++)
             {
                 token.ThrowIfCancellationRequested();
@@ -761,6 +817,7 @@ internal sealed class MissionFileUpdateService : IDisposable
                 (defaultOutputDirectory is null ? "" : "DCSServerBot original · ") + Path.GetFileName(source.Path), FileUpdateInspectionState.Checking, "Checking mission scripts and references", null);
             progress.Report(checking);
             var before = _quota!.CapturedBytes;
+            var retained = _copies?.RetainedBytes ?? 0;
             MissionFilesPreparedRow? row = null;
             FileUpdateInspection view;
             try
@@ -768,7 +825,9 @@ internal sealed class MissionFileUpdateService : IDisposable
                 _archives++;
                 var archive = _transport.InspectArchive(source.Path, _quota, n => n is "mission" or "l10n/DEFAULT/mapResource" || IsConfig(n) || n == ReceiptPath, true, token);
                 checking = checking with { SourceIdentity = new(source.Path, true, archive.Length, archive.Sha256) };
-                foreach (var member in archive.Members) MissionScriptReferenceFacts.SafePath(member.Name);
+                foreach (var member in archive.Members)
+                    if (member.Length != 0 || !member.Name.Equals("DTC/",StringComparison.OrdinalIgnoreCase))
+                        MissionScriptReferenceFacts.SafePath(member.Name);
                 if (!archive.Captures.TryGetValue("l10n/DEFAULT/mapResource", out var map)) throw new InvalidDataException("Missing resource map.");
                 var members = archive.Members.ToDictionary(m => m.Name, StringComparer.Ordinal);
                 checking = checking with { IdentityOverridesName = true }; // A failed identity read must not fall back to the filename.
@@ -779,6 +838,34 @@ internal sealed class MissionFileUpdateService : IDisposable
                 var identity = identities.SingleOrDefault();
                 checking = checking with { IdentityOverridesName = identity is not null,
                     ObservedMap = identity?.Map, ObservedMissionVersion = identity?.Version };
+                // Keep the existing script-only workflow for certified legacy pairs.
+                if (identity is not null && _copies?.Find(identity) is { } rule
+                    && !_proofs.Any(p => MissionWarehouseService.GetMapVariant(p.Target) == identity.Map
+                        && p.Target.SupportedSources.Any(s => s.SourceReleaseTag == rule.Source.Tag)))
+                {
+                    var plan = _copies.Prepare(rule,token);
+                    var edits = plan.Review(archive,source.Path,token);
+                    var configPath = plan.Config.Name;
+                    var variant = Path.GetFileName(configPath);
+                    var embedded = new PreparedConfigMember(configPath,variant,archive.Captures[configPath],members[configPath].Sha256);
+                    var output = MissionCopyPlan.OutputName(source.Path,identity.Version,plan.Target.TargetScriptVersion);
+                    var file = new FileInfo(source.Path);
+                    if (archive.Length != source.Length || file.Length != source.Length || file.LastWriteTimeUtc != source.LastWriteTimeUtc)
+                        throw new InvalidDataException("Mission changed during inspection; refresh this path.");
+                    var prepared = new MissionFilesPreparedRow(new(source.Path,true,archive.Length,archive.Sha256),
+                        source.LastWriteTimeUtc,plan.Target,archive.Members,[embedded],new Dictionary<string,MissionScriptReferenceFacts.Binding>())
+                    {
+                        Copy = edits, DefaultOutputDirectory = defaultOutputDirectory, SourceScriptVersions = [identity.Version],
+                        CompletionName = MissionUpdateProgress.CompletionName(source.Path,plan.Target,[embedded]),
+                        ContentSha256 = MissionUpdateProgress.ContentIdentity(archive.Members)
+                    };
+                    view = checking with { State = FileUpdateInspectionState.Compatible, ProposedOutputName = output,
+                        Reason = $"{identity.Map} · {identity.Version} → {plan.Target.TargetScriptVersion} · verified mission copy" };
+                    row = prepared;
+                    _rows[source.Path] = (source.Length, source.LastWriteTimeUtc, view, row);
+                    views.Add(view); progress.Report(view); return;
+                }
+                if (_proofs.Count == 0) throw new InvalidDataException("No verified update for this map and version.");
                 var (theatre, facts, execution) = ReadProof(archive.Captures["mission"], map, members.Keys.ToHashSet(StringComparer.Ordinal));
                 var bindingPaths = facts.BindingsByMember.Keys.ToHashSet(StringComparer.Ordinal);
                 var referenceProofs = _proofs.Where(p => p.Target.Theatre == theatre && bindingPaths.SetEquals(p.Bindings.Keys)
@@ -859,7 +946,15 @@ internal sealed class MissionFileUpdateService : IDisposable
             }
             catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException or System.Text.DecoderFallbackException)
             { view = checking with { State = error is IOException or UnauthorizedAccessException ? FileUpdateInspectionState.Error : FileUpdateInspectionState.Unknown, Reason = error.Message }; }
-            finally { _quota.ReleaseCapturedBytes(_quota.CapturedBytes - before - (row?.ConfigMembers.Sum(c => (long)c.Bytes.Length) ?? 0)); }
+            catch (Exception error) when (error is KeyNotFoundException or System.Text.RegularExpressions.RegexMatchTimeoutException)
+            { view = checking with { State = FileUpdateInspectionState.Unknown, Reason = "Unsupported mission structure." }; }
+            catch (Exception error) when (error is HttpRequestException || error is OperationCanceledException && !token.IsCancellationRequested)
+            { view = checking with { State = FileUpdateInspectionState.Error, Reason = error.Message }; }
+            finally
+            {
+                var added = (_copies?.RetainedBytes ?? 0) - retained;
+                _quota.ReleaseCapturedBytes(_quota.CapturedBytes - before - added - (row?.ConfigMembers.Sum(c => (long)c.Bytes.Length) ?? 0));
+            }
             _rows[source.Path] = (source.Length, source.LastWriteTimeUtc, view, row);
             views.Add(view);
             progress.Report(view);
@@ -959,7 +1054,7 @@ internal sealed class MissionFileUpdateService : IDisposable
 
     private void Clear()
     {
-        Prepared = null; _inventoryKey = null; _inventoryRoots = []; _key = null; _contract = null; _admittedEnvelope = null; _admittedAsset = null; _rows.Clear(); _proofs = []; _payload = new Dictionary<string, byte[]>();
+        Prepared = null; _inventoryKey = null; _inventoryRoots = []; _key = null; _contract = null; _copies = null; _admittedEnvelope = null; _admittedAsset = null; _rows.Clear(); _proofs = []; _payload = new Dictionary<string, byte[]>();
         if (_quota is null) return;
         _quota.ReleaseCapturedBytes(_quota.CapturedBytes);
         _quota.Dispose();

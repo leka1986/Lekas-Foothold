@@ -86,7 +86,7 @@ internal sealed partial class MainForm
         if (binding.Deactivate is { } deactivate)
             deactivate.Enabled = GetBucketItem(binding.Active, binding.Active.CurrentCellAddress.Y) is { IsActive: true };
         var item = GetBucketItem(selected, selected.CurrentCellAddress.Y);
-        binding.Remove.Enabled = item is not null && !binding.Facts.IsRequired(item.Value);
+        binding.Remove.Enabled = item is { Suggested: false } && !binding.Facts.IsRequired(item.Value);
         var value = item?.Value;
         if (binding.Presentation is { } previous && (previous.Value != value || !ReferenceEquals(previous.Selected, selected)))
         { binding.BlockedValue = null; binding.ExpandedValue = null; }

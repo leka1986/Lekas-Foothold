@@ -1797,8 +1797,10 @@ internal sealed partial class MainForm
     private static bool IsWeaponList(string key) =>
         ConfigStringListTable.IsWeaponListKey(key);
 
-    private static bool IsEquipmentList(string key) =>
-        IsWeaponList(key) || key.StartsWith("allowedPlanes", StringComparison.Ordinal) || key == "restockAircraft";
+    private static bool IsAircraftList(string key) =>
+        key.StartsWith("allowedPlanes", StringComparison.Ordinal) || key is "restockAircraft" or "AllowedWW2Planes" or "AllowedWW2RedPlanes";
+
+    private static bool IsEquipmentList(string key) => IsWeaponList(key) || IsAircraftList(key);
 
     private readonly Dictionary<string, (string Text, int TypeIndex)> _restrictionFilters = new(StringComparer.Ordinal);
 
@@ -2061,7 +2063,7 @@ internal sealed partial class MainForm
         {
             if (binding is not null) ShowRequiredValueReasons(binding, selectedGrid);
             else if (GetBucketItem(selectedGrid, selectedGrid.CurrentCellAddress.Y) is { } item)
-                remove.Enabled = item.Item is not null || !weapons || !WarehouseWeaponCatalog.Value.Entries.ContainsKey(item.Value);
+                remove.Enabled = !item.Suggested && (item.Item is not null || !weapons || !WarehouseWeaponCatalog.Value.Entries.ContainsKey(item.Value));
             else remove.Enabled = false;
         }
 
@@ -2081,6 +2083,11 @@ internal sealed partial class MainForm
         {
             var value = customId.Text.Trim();
             if (value.Length == 0) return;
+            if (!weapons)
+            {
+                value = table.Items.FirstOrDefault(item => item.Value.Equals(value, StringComparison.OrdinalIgnoreCase))?.Value
+                    ?? checklist.FindAircraftId(value) ?? value;
+            }
             if (!table.Items.Any(item => item.Value.Equals(value, StringComparison.Ordinal)))
                 AddStringListItemRow(table, active, grid, value);
             if (!table.Items.Any(item => item.Value.Equals(value, StringComparison.Ordinal))) return;
@@ -2335,6 +2342,10 @@ internal sealed partial class MainForm
             UpdateGrid(_active, ref _selected, selected);
             RefreshRows();
         }
+
+        internal string? FindAircraftId(string id) =>
+            _index?.Filter(new EquipmentSearchQuery("", null))
+                .FirstOrDefault(item => item.Value.Equals(id, StringComparison.OrdinalIgnoreCase))?.Value;
 
         internal void Filter(EquipmentSearchQuery query)
         {

@@ -10732,7 +10732,7 @@ local function moveToPoint(group, Vec3destination, destRadius, destInnerRadius, 
         local curPoint = unit1 and Unit.isExist(unit1) and unit1:getPosition().p or getLeadPos(group)
         if curPoint then
             local point = Vec3destination --required
-            local main, routes = knownZone
+            local main, routes = knownZone, nil
             if bc.subZoneRoads and not issuedByClient and (withdrawZone or useZone == true) then
                 main = withdrawZone or main or bc:getZoneOfPoint(point) or false
                 if main then routes = bc.subZoneRoads[main.zone] end

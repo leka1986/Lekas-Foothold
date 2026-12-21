@@ -162,7 +162,7 @@ internal sealed class GitHubUpdateChecker
         if (NeedsCheck(release, force))
         {
             // Fetch missing release asset metadata once for legacy caches, then resume conditional checks.
-            var requestCache = release.Data is { } old && (!old.AssetMetadataLoaded || !old.FilesEnvelopeMetadataLoaded || !old.WeaponCatalogMetadataLoaded)
+            var requestCache = release.Data is { } old && (!old.AssetMetadataLoaded || !old.FilesEnvelopeMetadataLoaded || !old.MissionUpdatesMetadataLoaded || !old.WeaponCatalogMetadataLoaded)
                 ? release with { ETag = null } : release;
             release = await ReadFeedAsync(ReleasesUrl, requestCache, ParseRelease, cancellationToken).ConfigureAwait(false);
             changed = true;
@@ -399,6 +399,8 @@ internal sealed class GitHubUpdateChecker
             throw new InvalidDataException(ManagerLocalization.Translate("GitHub returned an invalid release asset list."));
         var assets = new List<MissionReleaseAsset>();
         MissionReleaseAsset? envelopeAsset = null;
+        MissionReleaseAsset? updatesAsset = null;
+        var updatesInvalid = false;
         string? envelopeError = null;
         MissionReleaseAsset? weaponCatalogAsset = null;
         var weaponCatalogInvalid = false;
@@ -408,11 +410,12 @@ internal sealed class GitHubUpdateChecker
         {
             if (entry.ValueKind != JsonValueKind.Object) throw new InvalidDataException(ManagerLocalization.Translate("GitHub returned an invalid release asset."));
             var name = ReadString(entry, "name", false);
+            var isUpdates = name.Equals(MissionCopyCatalog.AssetName, StringComparison.Ordinal);
             var isEnvelope = name.Equals("foothold-files.json", StringComparison.Ordinal);
             var isWeaponCatalog = name.Equals(ReleaseWeaponCatalog.AssetName, StringComparison.Ordinal);
             if (ReadString(entry, "state", false) != "uploaded" ||
-                !isEnvelope && !isWeaponCatalog && !name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) continue;
-            if (!isEnvelope && !isWeaponCatalog && IsReservedFilesAsset(name)) continue;
+                !isUpdates && !isEnvelope && !isWeaponCatalog && !name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!isUpdates && !isEnvelope && !isWeaponCatalog && IsReservedFilesAsset(name)) continue;
             try
             {
                 if (!entry.TryGetProperty("id", out var assetId) || assetId.ValueKind != JsonValueKind.Number || !assetId.TryGetInt64(out var numericId)
@@ -428,6 +431,13 @@ internal sealed class GitHubUpdateChecker
                     digest = advertised[7..].ToLowerInvariant();
                 }
                 var asset = new MissionReleaseAsset(numericId, name, bytes, url, digest);
+                if (isUpdates)
+                {
+                    if (updatesInvalid || updatesAsset is not null || !ValidMissionUpdates(asset, tag))
+                        throw new InvalidDataException("Invalid or duplicate mission update manifest.");
+                    updatesAsset = asset;
+                    continue;
+                }
                 if (isWeaponCatalog)
                 {
                     if (weaponCatalogInvalid || weaponCatalogAsset is not null || !IsValidWeaponCatalogAsset(asset, tag))
@@ -440,6 +450,11 @@ internal sealed class GitHubUpdateChecker
                     throw new InvalidDataException(ManagerLocalization.Translate("GitHub returned an invalid or duplicate ZIP asset."));
                 if (isEnvelope) { if (envelopeError is null) envelopeAsset = asset; } else assets.Add(asset);
             }
+            catch (InvalidDataException) when (isUpdates)
+            {
+                updatesAsset = null;
+                updatesInvalid = true;
+            }
             catch (InvalidDataException) when (isWeaponCatalog)
             {
                 weaponCatalogAsset = null;
@@ -451,10 +466,12 @@ internal sealed class GitHubUpdateChecker
                 envelopeError = ManagerLocalization.Translate("Files-only metadata: {0}", error.Message);
             }
         }
+        if (updatesAsset is not null && (ids.Contains(updatesAsset.Id) || updatesAsset.Id == weaponCatalogAsset?.Id)) updatesAsset = null;
         if (weaponCatalogAsset is not null && ids.Contains(weaponCatalogAsset.Id)) weaponCatalogAsset = null;
         return release with
         {
             Assets = assets.ToArray(), AssetMetadataLoaded = true, FilesEnvelopeMetadataLoaded = true,
+            MissionUpdatesMetadataLoaded = true, MissionUpdatesAsset = updatesAsset,
             FilesEnvelopeAsset = envelopeAsset, FilesEnvelopeError = envelopeError,
             WeaponCatalogMetadataLoaded = true, WeaponCatalogAsset = weaponCatalogAsset
         };
@@ -513,6 +530,9 @@ internal sealed class GitHubUpdateChecker
         && release.Assets is { Count: <= 512 } && release.Assets.All(asset => IsValidReleaseAsset(asset, release.Tag))
         && release.Assets.Select(asset => asset.Id).Distinct().Count() == release.Assets.Count
         && release.Assets.Select(asset => asset.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() == release.Assets.Count
+        && (release.MissionUpdatesAsset is not { } updates || ValidMissionUpdates(updates, release.Tag)
+            && release.Assets.All(a => a.Id != updates.Id) && release.FilesEnvelopeAsset?.Id != updates.Id
+            && release.WeaponCatalogAsset?.Id != updates.Id)
         && (release.FilesEnvelopeAsset is null || IsValidEnvelopeAsset(release.FilesEnvelopeAsset, release.Tag))
         && (release.FilesEnvelopeError is null or { Length: <= 512 });
 
@@ -544,6 +564,11 @@ internal sealed class GitHubUpdateChecker
         && asset.Name == ReleaseWeaponCatalog.AssetName && asset.Size is > 0 and <= ReleaseWeaponCatalog.MaximumBytes
         && ValidUrl(asset.DownloadUri?.AbsoluteUri, "github.com",
             "/leka1986/Lekas-Foothold/releases/download/" + tag + "/" + ReleaseWeaponCatalog.AssetName)
+        && asset.Sha256 is { } digest && Regex.IsMatch(digest, @"\A[0-9a-f]{64}\z", RegexOptions.CultureInvariant);
+
+    internal static bool ValidMissionUpdates(MissionReleaseAsset asset, string tag) =>
+        asset.Id > 0 && asset.Name == MissionCopyCatalog.AssetName && asset.Size is > 0 and <= 2 * 1024 * 1024
+        && ValidUrl(asset.DownloadUri?.AbsoluteUri, "github.com", "/leka1986/Lekas-Foothold/releases/download/" + tag + "/" + asset.Name)
         && asset.Sha256 is { } digest && Regex.IsMatch(digest, @"\A[0-9a-f]{64}\z", RegexOptions.CultureInvariant);
 
     private static bool IsValidEnvelopeAsset(MissionReleaseAsset asset, string tag) => asset.Id > 0

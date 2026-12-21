@@ -59,7 +59,7 @@ internal sealed partial class MainForm : Form
         string? AfterValue = null,
         int CollapseGeneration = 0,
         Func<string?>? Preflight = null);
-    private sealed record StringListBucketItem(string Value, ConfigStringListItem? Item, bool IsActive, bool CatalogOnly, bool IsNew);
+    private sealed record StringListBucketItem(string Value, ConfigStringListItem? Item, bool IsActive, bool CatalogOnly, bool IsNew, bool Suggested = false);
     private sealed record ImportedNewEntryMarker(string Category, string DisplayKey);
     private sealed record SideMultiplierPreviewBinding(ConfigEntry Entry, NumericUpDown Input, bool IsRed);
     private sealed record StageEditorBinding(string Key, DataGridView Grid, Button AddButton, Button RemoveButton,
@@ -14886,7 +14886,7 @@ internal sealed partial class MainForm : Form
         var bucket = removeInactive
             ? inactiveItem
             : GetBucketItem(activeGrid, activeGrid.CurrentCellAddress.Y) ?? inactiveItem;
-        if (bucket is null)
+        if (bucket is null || bucket.Suggested)
         {
             return;
         }
@@ -15480,14 +15480,16 @@ internal sealed partial class MainForm : Form
     private List<StringListBucketItem> GetInactiveStringListBucketItems(ConfigStringListTable table, IReadOnlySet<string>? managed = null)
     {
         var document = _document ?? throw new InvalidOperationException("No config is loaded.");
+        var aircraft = IsAircraftList(table.Key);
+        var comparer = aircraft ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
         var activeValues = table.Items
             .Select(item => item.Value)
-            .ToHashSet(StringComparer.Ordinal);
+            .ToHashSet(comparer);
         var commentedByValue = GetCommentedStringListItemsInSourceOrder(table)
             .GroupBy(item => item.Value, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
         var values = new List<string>();
-        var seenValues = new HashSet<string>(StringComparer.Ordinal);
+        var seenValues = new HashSet<string>(comparer);
         if (ShowCatalogOnlyInactiveBucketItems(table))
         {
             foreach (var value in _stringListCatalog.GetValues(document, table.Key))
@@ -15507,7 +15509,7 @@ internal sealed partial class MainForm : Form
             }
         }
 
-        return values
+        var result = values
             .Where(value => !activeValues.Contains(value) && managed?.Contains(value) != true)
             .Select(value => commentedByValue.TryGetValue(value, out var item)
                 ? new StringListBucketItem(
@@ -15518,6 +15520,20 @@ internal sealed partial class MainForm : Form
                     IsNew: IsPendingBucketNewItem(table, value))
                 : new StringListBucketItem(value, null, IsActive: false, CatalogOnly: true, IsNew: false))
             .ToList();
+        if (aircraft)
+        {
+            // Other lists in this Config supply choices only. They have no row to remove here.
+            foreach (var source in document.StringListTables)
+            {
+                if (source == table || !IsAircraftList(source.Key)) continue;
+                foreach (var item in source.Items.Concat(source.CommentedItems))
+                {
+                    if (!seenValues.Add(item.Value) || activeValues.Contains(item.Value) || managed?.Contains(item.Value) == true) continue;
+                    result.Add(new StringListBucketItem(item.Value, null, IsActive: false, CatalogOnly: true, IsNew: false, Suggested: true));
+                }
+            }
+        }
+        return result;
     }
 
     private static List<ConfigStringListItem> GetStringListItemsInSourceOrder(ConfigStringListTable table)

@@ -36,6 +36,7 @@ internal sealed partial class SignedReleaseService
         FootholdConfigManager.ico foothold-manager-icon.png FootholdConfigManager-icon.png apache-sunset-source.jpg
         apache-action-source.png carrier-launch-source.jpg BuildSignedRelease.ps1
         CloudPreviewResources.cs CloudPreviewManifest.txt MissionDownloadModels.cs
+        MissionCopyCatalog.cs MissionCopyPlan.cs MissionCopyTable.cs
         MissionFileUpdateService.cs MainForm.MissionDownloads.Files.cs MissionScriptReferenceFacts.cs MissionRecycleBin.cs MainForm.MissionDownloads.Delete.cs
         MissionDownloadService.cs MissionVariantService.cs MissionVersionStamp.cs MissionWarehouseService.cs MainForm.MissionDownloads.cs MainForm.MissionDownloads.Warehouses.cs
         MissionUpdateProgress.cs MainForm.MissionDownloads.Progress.cs

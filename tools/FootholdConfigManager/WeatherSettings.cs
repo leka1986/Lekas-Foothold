@@ -9,8 +9,13 @@ internal sealed class WeatherWind
 internal sealed class WeatherFogFrame
 {
     public double TimeSeconds { get; set; }
-    public double VisibilityMeters { get; set; } = 1500;
-    public double ThicknessMeters { get; set; } = 200;
+    private double _visibilityMeters = 1500;
+    private double _thicknessMeters = 200;
+    public double VisibilityMeters { get => _visibilityMeters; set => _visibilityMeters = FogDistance(value); }
+    public double ThicknessMeters { get => _thicknessMeters; set => _thicknessMeters = FogDistance(value); }
+
+    // DCS keeps zero as clear and raises positive fog distances below 100 m.
+    private static double FogDistance(double meters) => meters is > 0 and < 100 ? 100 : meters;
 }
 
 internal sealed class WeatherPressureSystem
@@ -57,7 +62,13 @@ internal sealed class WeatherSettings
 
     public const double KnotsToMps = 1852d / 3600;
     public const double FeetToMeters = .3048;
-    public const int MaxFogTimeSeconds = 48 * 3600;
+    public const int MinTemperatureC = -50, MaxTemperatureC = 50;
+    public const int MinPressureMmHg = 720, MaxPressureMmHg = 790;
+    public const int MinVisibilityMeters = 100, MaxVisibilityMeters = 100000;
+    public const int MinDustMeters = 300, MaxDustMeters = 20000;
+    public const int MaxWindMps = 50, MaxTurbulenceMps = 6;
+    public const int MaxFogPoints = 10;
+    public const int MaxFogTimeSeconds = int.MaxValue;
     public const double MaxFogVisibilityMeters = 100000;
     public const double MaxFogThicknessMeters = 5000;
     public const double InHgToMmHg = 25.4;
@@ -87,22 +98,29 @@ internal sealed class WeatherSettings
             foreach (var wind in new[] { GroundWind, Wind2000, Wind8000 })
             {
                 if (wind is null) throw new InvalidDataException(ManagerLocalization.Translate("All three wind layers are required."));
-                InRange(wind.SpeedMps, 0, 100, () => ManagerLocalization.Translate("Wind speed"));
+                InRange(wind.SpeedMps, 0, MaxWindMps, () => ManagerLocalization.Translate("Wind speed"));
                 InRange(wind.DirectionTo, 0, 359.999999, () => ManagerLocalization.Translate("Wind direction"));
             }
         }
-        InRange(TemperatureC, -80, 60, () => ManagerLocalization.Translate("Temperature"));
-        InRange(PressureMmHg, 500, 850, () => ManagerLocalization.Translate("Pressure"));
-        InRange(VisibilityMeters, 1, 100000, () => ManagerLocalization.Translate("Visibility"));
-        InRange(TurbulenceMps, 0, 100, () => ManagerLocalization.Translate("Turbulence"));
-        if (DustEnabled) InRange(DustVisibilityMeters, 300, 3000, () => ManagerLocalization.Translate("Dust visibility"));
+        InRange(TemperatureC, MinTemperatureC, MaxTemperatureC, () => ManagerLocalization.Translate("Temperature"));
+        InRange(PressureMmHg, MinPressureMmHg, MaxPressureMmHg, () => ManagerLocalization.Translate("Pressure"));
+        InRange(VisibilityMeters, MinVisibilityMeters, MaxVisibilityMeters, () => ManagerLocalization.Translate("Visibility"));
+        InRange(TurbulenceMps, 0, MaxTurbulenceMps, () => ManagerLocalization.Translate("Turbulence"));
+        if (DustEnabled && FogMode != "off")
+            throw new InvalidDataException(ManagerLocalization.Translate("DCS cannot enable fog and dust at the same time. Turn one off before exporting."));
+        if (DustEnabled) InRange(DustVisibilityMeters, MinDustMeters, MaxDustMeters, () => ManagerLocalization.Translate("Dust visibility"));
         if (FogMode == "manual")
         {
             if (FogFrames.Count == 0) throw new InvalidDataException(ManagerLocalization.Translate("Add at least one manual fog time."));
+            InRange(FogFrames.Count, 1, MaxFogPoints, () => ManagerLocalization.Translate("Fog points"));
+            if (FogFrames[0].TimeSeconds != 0)
+                throw new InvalidDataException(ManagerLocalization.Translate("The first fog point must be at 00:00:00."));
             var previous = -1d;
             foreach (var frame in FogFrames)
             {
                 InRange(frame.TimeSeconds, 0, MaxFogTimeSeconds, () => ManagerLocalization.Translate("Fog time"));
+                if (frame.TimeSeconds != Math.Truncate(frame.TimeSeconds))
+                    throw new InvalidDataException(ManagerLocalization.Translate("Invalid fog time seconds."));
                 if (frame.TimeSeconds <= previous) throw new InvalidDataException(ManagerLocalization.Translate("Manual fog times must be in increasing order."));
                 previous = frame.TimeSeconds;
                 InRange(frame.VisibilityMeters, 0, MaxFogVisibilityMeters, () => ManagerLocalization.Translate("Fog visibility"));

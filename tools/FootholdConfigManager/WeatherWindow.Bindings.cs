@@ -25,7 +25,8 @@ internal sealed partial class WeatherWindow
             Wind8000 = Wind(0), Wind2000 = Wind(1), GroundWind = Wind(2),
             TemperatureC = (double)_temperature.Value, PressureMmHg = _pressureMmHg,
             VisibilityMeters = (double)_visibility.Value * 1000,
-            TurbulenceMps = (double)_turbulence.Value * WeatherSettings.KnotsToMps,
+            TurbulenceMps = _turbulence.Value == _turbulence.Maximum ? WeatherSettings.MaxTurbulenceMps
+                : (double)_turbulence.Value * WeatherSettings.KnotsToMps,
             FogMode = _fogMode.SelectedIndex == 0 ? "off" : _fogMode.SelectedIndex == 1 ? "auto" : "manual",
             DustEnabled = _dust.Checked, DustVisibilityMeters = (double)_dustVisibility.Value,
             HaloMode = (_haloMode.SelectedItem as DcsHaloPreset)?.Id ?? "auto",
@@ -36,13 +37,12 @@ internal sealed partial class WeatherWindow
         if (settings.FogMode == "manual")
             settings.FogFrames = _fogFrames.Select(CopyFogFrame).ToList();
         settings.Validate();
-        if (settings.DustEnabled && settings.FogMode != "off")
-            throw new InvalidDataException(ManagerLocalization.Translate("DCS cannot enable fog and dust at the same time. Turn one off before exporting."));
         return settings;
 
         WeatherWind Wind(int index) => new()
         {
-            SpeedMps = (double)_windSpeed[index].Value * WeatherSettings.KnotsToMps,
+            SpeedMps = _windSpeed[index].Value == _windSpeed[index].Maximum ? WeatherSettings.MaxWindMps
+                : (double)_windSpeed[index].Value * WeatherSettings.KnotsToMps,
             DirectionTo = ((double)_windDirection[index].Value + (_windConvention.SelectedIndex == 1 ? 180 : 0)) % 360
         };
     }
@@ -86,7 +86,7 @@ internal sealed partial class WeatherWindow
             _crystals.SelectedItem = _crystals.Items.Cast<DcsHaloPreset>().FirstOrDefault(item => item.Id == settings.HaloCrystalPreset);
             if (_crystals.SelectedIndex < 0 && _crystals.Items.Count > 0) _crystals.SelectedIndex = 0;
             _dust.Checked = settings.DustEnabled;
-            Set(_dustVisibility, settings.DustVisibilityMeters);
+            Set(_dustVisibility, Math.Clamp(settings.DustVisibilityMeters, WeatherSettings.MinDustMeters, WeatherSettings.MaxDustMeters));
             _changeTime.Checked = settings.ChangeDateTime && settings.ChangeStartTime != false;
             _changeDate.Checked = settings.ChangeDateTime && settings.ChangeMissionDate;
             _date.SetDateValue(settings.MissionDate.Date < _date.MinDate ? _date.MinDate
@@ -165,11 +165,11 @@ internal sealed partial class WeatherWindow
         var parts = value.Split(':');
         if (parts.Length is < 2 or > 3
             || !int.TryParse(parts[0], out var hours) || !int.TryParse(parts[1], out var minutes)
-            || hours < 0 || hours > 48 || minutes < 0 || minutes > 59)
+            || hours < 0 || minutes < 0 || minutes > 59)
             throw new InvalidDataException(ManagerLocalization.Translate("Enter time after mission start as HH:mm or HH:mm:ss (for example 00:15:30)."));
         var seconds = 0;
         if (parts.Length == 3 && (!int.TryParse(parts[2], out seconds) || seconds < 0 || seconds > 59))
             throw new InvalidDataException(ManagerLocalization.Translate("Invalid fog time seconds."));
-        return hours * 3600 + minutes * 60 + seconds;
+        return hours * 3600d + minutes * 60 + seconds;
     }
 }

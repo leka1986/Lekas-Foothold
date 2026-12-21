@@ -389,6 +389,7 @@ internal sealed partial class WeatherWindow
         _renderingFog = true;
         try
         {
+            _fogElapsed.ReadOnly = _selectedFogFrame == _fogFrames[0];
             _fogElapsed.Text = FormatFogElapsed(_selectedFogFrame.TimeSeconds);
             RenderFogDistance(_fogVisibility, _selectedFogFrame.VisibilityMeters);
             RenderFogDistance(_fogThickness, _selectedFogFrame.ThicknessMeters);
@@ -419,10 +420,11 @@ internal sealed partial class WeatherWindow
         try
         {
             var shownTime = FormatFogElapsed(_selectedFogFrame.TimeSeconds);
-            seconds = _fogElapsed.Text.Trim() == shownTime ? _selectedFogFrame.TimeSeconds : FogSeconds(_fogElapsed.Text);
+            seconds = _fogElapsed.ReadOnly || _fogElapsed.Text.Trim() == shownTime
+                ? _selectedFogFrame.TimeSeconds : FogSeconds(_fogElapsed.Text);
             if (seconds > WeatherSettings.MaxFogTimeSeconds)
                 throw new InvalidDataException(ManagerLocalization.Translate("{0} must be between {1} and {2}.",
-                    ManagerLocalization.Translate("After mission start"), "00:00:00", "48:00:00"));
+                    ManagerLocalization.Translate("After mission start"), "00:00:00", FormatFogElapsed(WeatherSettings.MaxFogTimeSeconds)));
             if (seconds != _selectedFogFrame.TimeSeconds && _fogFrames.Any(frame => frame != _selectedFogFrame && frame.TimeSeconds == seconds))
                 throw new InvalidDataException(ManagerLocalization.Translate("Another fog point already uses this time."));
             visibility = ReadFogDistance(_fogVisibility, _selectedFogFrame.VisibilityMeters);
@@ -513,8 +515,8 @@ internal sealed partial class WeatherWindow
                 button.AccessibleDescription = selected ? ManagerLocalization.Translate("Selected") : null;
                 StyleFogButton(button, selected);
             }
-            _fogAdd.Enabled = _fogFrames[^1].TimeSeconds < WeatherSettings.MaxFogTimeSeconds;
-            _fogRemove.Enabled = _fogFrames.Count > 1;
+            _fogAdd.Enabled = CanAddFogPoint;
+            _fogRemove.Enabled = _selectedFogFrame != _fogFrames[0];
         }
         finally { _fogKeys.ResumeLayout(); }
     }
@@ -528,9 +530,12 @@ internal sealed partial class WeatherWindow
         _fogKeyButtons[target].Focus();
     }
 
+    private bool CanAddFogPoint => _fogFrames.Count < WeatherSettings.MaxFogPoints
+        && _fogFrames[^1].TimeSeconds < WeatherSettings.MaxFogTimeSeconds;
+
     private void AddFogPoint()
     {
-        if (!TryCommitFogInputs() || _fogFrames[^1].TimeSeconds >= WeatherSettings.MaxFogTimeSeconds) return;
+        if (!TryCommitFogInputs() || !CanAddFogPoint) return;
         _selectedFogFrame = CopyFogFrame(_fogFrames[^1]);
         _selectedFogFrame.TimeSeconds = Math.Min(WeatherSettings.MaxFogTimeSeconds, _selectedFogFrame.TimeSeconds + FogPointSpacing);
         _fogFrames.Add(_selectedFogFrame);
@@ -543,7 +548,7 @@ internal sealed partial class WeatherWindow
 
     private void RemoveFogPoint()
     {
-        if (_fogFrames.Count < 2) return;
+        if (_selectedFogFrame == _fogFrames[0]) return;
         var index = _fogFrames.IndexOf(_selectedFogFrame);
         _fogFrames.RemoveAt(index);
         index = Math.Min(index, _fogFrames.Count - 1);

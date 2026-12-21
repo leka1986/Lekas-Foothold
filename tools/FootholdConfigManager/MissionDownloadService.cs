@@ -273,7 +273,7 @@ internal sealed class MissionDownloadService : IDisposable
             System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary(captures, StringComparer.Ordinal), digest, file.Length);
     }
 
-    private void CheckNames(ZipArchive zip)
+    internal void CheckNames(ZipArchive zip)
     {
         if (zip.Entries.Count > _limits.Entries) throw new InvalidDataException(ManagerLocalization.Translate("The downloaded archive has too many entries."));
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

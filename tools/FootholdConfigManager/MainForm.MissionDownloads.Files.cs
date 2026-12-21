@@ -107,11 +107,11 @@ internal sealed partial class MainForm
     private ManagerVerifiedGlyph? _missionFilesResultGlyph;
     private long _missionFilesOperationGeneration;
 
-    private sealed class MissionFilesScanJob(FootholdReleaseInfo release, FilePatchEnvelope envelope,
+    private sealed class MissionFilesScanJob(FootholdReleaseInfo release, FilePatchEnvelope? envelope,
         MissionFilesRoot[] roots, string[] external, CancellationToken lifetime)
     {
         internal readonly FootholdReleaseInfo Release = release;
-        internal readonly FilePatchEnvelope Envelope = envelope;
+        internal readonly FilePatchEnvelope? Envelope = envelope;
         internal readonly MissionFilesRoot[] Roots = roots;
         internal readonly string[] External = external;
         internal readonly CancellationTokenSource Cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
@@ -119,8 +119,8 @@ internal sealed partial class MainForm
         internal FileUpdateInspection? Latest;
         internal IProgress<FileUpdateInspection>? Observer;
         internal int Waiters;
-        internal bool Matches(FootholdReleaseInfo next, FilePatchEnvelope contract, MissionFilesRoot[] folders, string[] paths) =>
-            SameMissionFilesRelease(Release, next) && Envelope.RawJson == contract.RawJson
+        internal bool Matches(FootholdReleaseInfo next, FilePatchEnvelope? contract, MissionFilesRoot[] folders, string[] paths) =>
+            SameMissionFilesRelease(Release, next) && Envelope?.RawJson == contract?.RawJson
             && Roots.SequenceEqual(folders) && External.SequenceEqual(paths, StringComparer.OrdinalIgnoreCase);
     }
     private MissionFilesScanJob? _missionFilesScan;
@@ -142,7 +142,7 @@ internal sealed partial class MainForm
         try
         {
             var release = result.Foothold.Data!;
-            var envelope = result.FilesEnvelope.Data!;
+            var envelope = result.CurrentFilesEnvelope;
             var prepared = await PrepareMissionFilesSharedAsync(release, envelope, roots, external, null, _updatesLifetime.Token, false);
             if (TryAdoptMissionFilesPreparation(release, envelope, roots, external, prepared))
             {
@@ -165,7 +165,7 @@ internal sealed partial class MainForm
             { _missionCloseRequested = false; Close(); }
         }
     }
-    private async Task<MissionFilesPreparation> PrepareMissionFilesSharedAsync(FootholdReleaseInfo release, FilePatchEnvelope envelope,
+    private async Task<MissionFilesPreparation> PrepareMissionFilesSharedAsync(FootholdReleaseInfo release, FilePatchEnvelope? envelope,
         MissionFilesRoot[] roots, string[] external, IProgress<FileUpdateInspection>? progress, CancellationToken token, bool refreshInventory)
     {
         if (_missionFilesScan is { } previous && !previous.Matches(release, envelope, roots, external))
@@ -205,18 +205,18 @@ internal sealed partial class MainForm
             }
         }
     }
-    private bool TryAdoptMissionFilesPreparation(FootholdReleaseInfo release, FilePatchEnvelope envelope,
+    private bool TryAdoptMissionFilesPreparation(FootholdReleaseInfo release, FilePatchEnvelope? envelope,
         MissionFilesRoot[] roots, string[] external, MissionFilesPreparation prepared)
     {
         if (_updatesDisposed || IsDisposed || Disposing || _updatesResult is not { FilesEnvelopeAvailable: true } current
-            || !SameMissionFilesRelease(release, current.Foothold.Data) || current.FilesEnvelope.Data!.RawJson != envelope.RawJson
+            || !SameMissionFilesRelease(release, current.Foothold.Data) || current.CurrentFilesEnvelope?.RawJson != envelope?.RawJson
             || !roots.SequenceEqual(CaptureMissionRoots(scanSourcesOnly: true))
             || !external.SequenceEqual(CaptureMissionFilesExternalPaths(), StringComparer.OrdinalIgnoreCase)
             || !ReferenceEquals(_missionFilesService?.Prepared, prepared)) return false;
         if (!ReferenceEquals(_missionFilesPreparation, prepared)) _missionMapUpdateRevision++;
         _missionFilesPreparation = prepared;
         _missionFilesPreparedRelease = release;
-        _missionFilesPreparedEnvelope = envelope.RawJson;
+        _missionFilesPreparedEnvelope = envelope?.RawJson;
         _missionFilesPreparedRoots = roots;
         _missionFilesPreparedExternalPaths = external;
         return true;
@@ -323,11 +323,12 @@ internal sealed partial class MainForm
         .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
     private static bool SameMissionFilesRelease(FootholdReleaseInfo? expected, FootholdReleaseInfo? actual) =>
         expected is not null && actual is not null && expected.Id == actual.Id && expected.Tag == actual.Tag
-        && expected.FilesEnvelopeAsset == actual.FilesEnvelopeAsset;
+        && expected.FilesEnvelopeAsset == actual.FilesEnvelopeAsset && expected.MissionUpdatesAsset == actual.MissionUpdatesAsset
+        && (expected.MissionUpdatesAsset is null || expected.Assets.SequenceEqual(actual.Assets));
     private bool HasCurrentMissionFilesPreparation(UpdateCheckResult result, MissionFilesRoot[] roots, string[] externalPaths) =>
         result.FilesEnvelopeAvailable && _missionFilesPreparation is { } preparation
         && ReferenceEquals(_missionFilesService?.Prepared, preparation) && SameMissionFilesRelease(_missionFilesPreparedRelease, result.Foothold.Data)
-        && _missionFilesPreparedEnvelope == result.FilesEnvelope.Data!.RawJson && _missionFilesPreparedRoots.SequenceEqual(roots)
+        && _missionFilesPreparedEnvelope == result.CurrentFilesEnvelope?.RawJson && _missionFilesPreparedRoots.SequenceEqual(roots)
         && _missionFilesPreparedExternalPaths.SequenceEqual(externalPaths, StringComparer.OrdinalIgnoreCase);
     private async Task OpenMissionFilesAsync(bool refreshInventory = false, bool showUpdater = true)
     {
@@ -340,7 +341,7 @@ internal sealed partial class MainForm
         BuildMissionFilesView(() => _missionDownloadJob = CreateMissionFilesAsync());
         if (showUpdater) ShowMissionFilesView();
         var release = result.Foothold.Data!;
-        var envelope = result.FilesEnvelope.Data!;
+        var envelope = result.CurrentFilesEnvelope;
         var roots = CaptureMissionRoots(scanSourcesOnly: true);
         ReconcileMissionSourceFolders();
         var externalPaths = CaptureMissionFilesExternalPaths();
@@ -425,7 +426,7 @@ internal sealed partial class MainForm
 
         // Reuse the release payload and unchanged archive inspections, including for custom output names and replacements.
         var release = current.Foothold.Data!;
-        var envelope = current.FilesEnvelope.Data!;
+        var envelope = current.CurrentFilesEnvelope;
         var refreshed = await PrepareMissionFilesSharedAsync(release, envelope, roots, externalPaths,
             null, _updatesLifetime.Token, refreshInventory: true);
         if (!TryAdoptMissionFilesPreparation(release, envelope, roots, externalPaths, refreshed)) return;
@@ -598,7 +599,7 @@ internal sealed partial class MainForm
                         applyProgress, token, outputDirectory, outputNames, allowCurrentReinstallation: allowReinstallation);
                     _missionFilesApplied = applied;
                     if (!applied.Cancelled && applied.Items.Any(item => item.LockedReinstallation))
-                        applied = await RecoverLockedMissionFilesAsync(applied, preparation, release, current.FilesEnvelope.Data!,
+                        applied = await RecoverLockedMissionFilesAsync(applied, preparation, release, current.CurrentFilesEnvelope,
                             roots, applyProgress, token);
                     _missionFilesApplied = applied;
                     committedMissions = applied;
@@ -669,9 +670,9 @@ internal sealed partial class MainForm
                     && !token.IsCancellationRequested && !_updatesDisposed)
                 {
                     // Reinspect changed paths once after commit; unchanged archives and the payload stay cached.
-                    var refreshed = await PrepareMissionFilesSharedAsync(release, current.FilesEnvelope.Data!, roots,
+                    var refreshed = await PrepareMissionFilesSharedAsync(release, current.CurrentFilesEnvelope, roots,
                         CaptureMissionFilesExternalPaths(), null, token, refreshInventory: true);
-                    TryAdoptMissionFilesPreparation(release, current.FilesEnvelope.Data!, roots, CaptureMissionFilesExternalPaths(), refreshed);
+                    TryAdoptMissionFilesPreparation(release, current.CurrentFilesEnvelope, roots, CaptureMissionFilesExternalPaths(), refreshed);
                 }
             }, cancellation.Token, ManagerLocalization.Translate("Creating updated mission copies…"),
                 finishCommittedPreparation: true, errorTitle: ManagerLocalization.Translate("Update existing missions"));
@@ -708,7 +709,7 @@ internal sealed partial class MainForm
         }
     }
     private async Task<MissionFilesApplyResult> RecoverLockedMissionFilesAsync(MissionFilesApplyResult applied,
-        MissionFilesPreparation original, FootholdReleaseInfo release, FilePatchEnvelope envelope,
+        MissionFilesPreparation original, FootholdReleaseInfo release, FilePatchEnvelope? envelope,
         MissionFilesRoot[] roots, IProgress<MissionFilesApplyItem> progress, CancellationToken token)
     {
         var items = applied.Items.ToArray();
