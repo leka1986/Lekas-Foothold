@@ -1574,7 +1574,7 @@ zones = {
     
     ---Sweden
     kiruna                = ZoneCommander:new({facility='airbase', isPlaneSpawn=true, isHeloSpawn=true, zone='Kiruna',                side=sideSE,      level=99, size='big',               upgrades=upgrades.kirunaspawn,                crates={}, flavorText=flavor.kiruna, income=0.1}),
-    jokkmokk              = ZoneCommander:new({facility='airbase', isPlaneSpawn=true, isHeloSpawn=true, zone='Jokkmokk',              side=sideSE,      level=99, size='mediumsam',         upgrades=upgrades.jokkmokkspawn,              crates={}, flavorText=flavor.jokkmokk}),
+    jokkmokk              = ZoneCommander:new({facility='airbase', isPlaneSpawn=true, isHeloSpawn=true, zone='Jokkmokk', ForceHeloFromGround=true,              side=sideSE,      level=99, size='mediumsam',         upgrades=upgrades.jokkmokkspawn,              crates={}, flavorText=flavor.jokkmokk}),
     luspa                 = ZoneCommander:new({facility='farp',                       isHeloSpawn=true, zone='Luspa',                 side=sideSE,      level=99, size='small',             upgrades=upgrades.farp2,                      crates={}, flavorText=flavor.luspa}),
     vidsel                = ZoneCommander:new({facility='airbase', isPlaneSpawn=true, isHeloSpawn=true, zone='Vidsel',                side=sideSE,      level=99, size='medium',            upgrades=upgrades.vidselspawn,                crates={}, flavorText=flavor.vidsel}),
     kallax                = ZoneCommander:new({facility='airbase', isPlaneSpawn=true, isHeloSpawn=true, zone='Kallax',                side=sideSE,      level=99, size='mediumsam',         upgrades=upgrades.kallaxspawn,                crates={}, flavorText=flavor.kallax, income=0.1}),
@@ -1833,8 +1833,12 @@ AllCapPlaneTemplates = {
 	'RED_MIG19P_CAP_K13A',
 	'RED_MIRAGE_F1CE_CAP_S530Fx2_MAGIC2x2',
 	'RED_MIRAGE_F1CE_CAP_R530F_EMx2_MAGIC2x2',
+	'RED_MIRAGE_F1EE_CAP_S530Fx2_MAGIC2x2_ECM',
 	'RED_MIG29S_CAP_R77x3_R27ET_R73x2',
 	'RED_MIG29S_CAP_R77x2_R73x2_TANKSx3',
+	'RED_J-11A_CAP_PL12x6_R27ETx2_ECM',
+	'RED_J-11A_CAP_R77x4_R27ETx2_R-73x2_ECM',
+	'RED_SU30_CAP_R77x6_R27ETx2_ECM',
 	'RED_MIG29A_CAP_R73x4_R27R2x',
 	'RED_MIG29A_CAP_R73x4_R27ER2X',
 	'RED_SU27_CAP_R27Rx4_R27ER_R73x3_ECM',

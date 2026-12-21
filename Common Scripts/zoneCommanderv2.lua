@@ -7568,8 +7568,9 @@ do
 		local ev = {}
 		ev.context = self
 		function ev:onEvent(event)
-			if event.id == 26 then
+			if event.id == 26 and event.coalition == self.context.side and event.text then
 				if event.text:find('^jtac%-code:') then
+					if event.initiator and event.initiator:getCoalition() ~= self.context.side then return end
 					local s = event.text:gsub('^jtac%-code:', '')
 					local code = tonumber(s)
 					self.context:setCode(code)
@@ -18248,7 +18249,7 @@ do
 				local options, refresh = prepareTankerSettingMenu(kind, "speed", title, currentSpeed)
 				if not refresh then return end
 				for _, speedKt in ipairs(_getTankerSpeedOptions(kind) or {}) do
-					local label = tostring(speedKt) .. " kt"
+					local label = tostring(speedKt) .. " KIAS"
 					if speedKt == currentSpeed then
 						label = label .. " (current)"
 					end
@@ -22663,20 +22664,17 @@ end
 		if isCtldFarp then
 			spawned = spawn:SpawnAtAirbase(abObj or startAb, SPAWN.Takeoff.Hot, nil, nil, false)
 		else
-			local plan = GroupCommander._resolveAirbaseSpawn(originName, Unit.Category.HELICOPTER, 1, nil, abObj or startAb)
+			local plan
+			if not (originZone and originZone.ForceHeloFromGround) then
+				plan = GroupCommander._resolveAirbaseSpawn(originName, Unit.Category.HELICOPTER, 1, nil, abObj or startAb)
+			end
 			if plan then
 				spawned = spawn:SpawnAtParkingSpot(plan.airbase, plan.spots, SPAWN.Takeoff.Hot)
 				if not spawned then
 					spawned = spawn:SpawnAtAirbase(plan.airbase, SPAWN.Takeoff.Hot, nil, nil, false)
 				end
 			elseif originZone then
-				local index = spawn:_GetSpawnIndex(spawn.SpawnIndex + 1)
-				if index then
-					local spawnTemplate = spawn.SpawnGroups[index].SpawnTemplate
-					if GroupCommander._prepareHeloGroundSpawn(spawnTemplate, originZone.zone, true, Unit.Category.HELICOPTER) then
-						spawned = spawn:SpawnWithIndex(index)
-					end
-				end
+				spawned = GroupCommander._spawnHeloAtGroundSpot(spawn, originZone.zone, true, Unit.Category.HELICOPTER)
 			end
 		end
 		if not spawned then
@@ -27829,6 +27827,7 @@ end
 	            out.heading = tonumber(raw.heading) or defaultHeading
 	            out.leg = tonumber(raw.leg) or 0
 	            out.zone = raw.zone
+	            out.altitudeFt = tonumber(raw.altitudeFt)
 	            if type(raw.speed) == "number" then
 	                out.speed = math.floor(raw.speed + 0.5)
 	            end
@@ -30752,6 +30751,7 @@ end
 					elseif event.text:find('^buy:') then
 					local item = event.text:match('^[^:]+:(.*)$')
 					local zn = self.context:getZoneOfPoint(event.pos)
+					if not zn and item == 'zwh50' then zn = Foothold_ctld.FindCapturedAirbaseAtPoint(event.pos, event.coalition) end
 					local gobj = event.initiator and event.initiator:getGroup() or nil
 					local gid = gobj and gobj:getID() or nil
 
@@ -30818,6 +30818,7 @@ end
 					elseif event.text:find('^adminbuy:') then
 						local item = event.text:gsub('^adminbuy:', '')
 						local zn = self.context:getZoneOfPoint(event.pos)
+						if not zn and item == 'zwh50' then zn = Foothold_ctld.FindCapturedAirbaseAtPoint(event.pos, event.coalition) end
 						self.context:buyShopItem(event.coalition,item,{zone = zn, point=event.pos})
 						success = true
 					end
@@ -30864,6 +30865,7 @@ end
 							item = event.text:gsub('^köp:', '')
 						end
 						local zn = self.context:getZoneOfPoint(event.pos)
+						if not zn and item == 'zwh50' then zn = Foothold_ctld.FindCapturedAirbaseAtPoint(event.pos, event.coalition) end
 						self.context:buyShopItem(event.coalition,item,{zone = zn, point=event.pos, coalition = event.coalition})
 						success = true
 					end
@@ -30998,7 +31000,7 @@ end
 					end
 				end
                 if (not adminAliases and (markerTextLower:find('^additems'))) or (customAdminAction == "addZoneItems") then
-                    local zn = self.context:getZoneOfPoint(event.pos)
+                    local zn = self.context:getZoneOfPoint(event.pos) or Foothold_ctld.FindCapturedAirbaseAtPoint(event.pos, event.coalition)
                     local gid = event.initiator and event.initiator:getGroup():getID() or nil
 
 					if (not (zn and zn.zone))  then
@@ -65260,6 +65262,16 @@ function BattleCommander:_registerRunwayMissionImpact(point, pilot, playerUnit, 
 	return false, false, activeFound
 end
 
+local function getRunwayShotBomb(event)
+	-- Launch boosters can raise a Shot event without a usable weapon descriptor.
+	local name = event.weapon_name or event.WeaponName
+	if name == "ZELL Booster" or name == "SPRD-99" then return end
+	local object = event.weapon
+	if not object:isExist() then return end
+	local weapon = WEAPON:New(object)
+	if weapon:IsBomb() then return weapon end
+end
+
 function BattleCommander:_handleRunwayMissionShot(EventData)
 	if GlobalSettings.pvpEnabled then
 		if not (EventData and EventData.IniUnit and EventData.weapon and EventData.IniPlayerName) then return end
@@ -65276,8 +65288,8 @@ function BattleCommander:_handleRunwayMissionShot(EventData)
 			end
 		end
 		if #capturedSlots == 0 then return end
-		local weapon = WEAPON:New(EventData.weapon)
-		if not weapon:IsBomb() then return end
+		local weapon = getRunwayShotBomb(EventData)
+		if not weapon then return end
 		local pilot = EventData.IniPlayerName
 		local playerUnit = EventData.IniUnit
 		local playerGroup = playerUnit:GetGroup()
@@ -65296,8 +65308,8 @@ function BattleCommander:_handleRunwayMissionShot(EventData)
 		return
 	end
 	if not (EventData and EventData.IniUnit and EventData.weapon and EventData.IniPlayerName) then return end
-	local weapon = WEAPON:New(EventData.weapon)
-	if not weapon:IsBomb() then return end
+	local weapon = getRunwayShotBomb(EventData)
+	if not weapon then return end
 	local pilot = EventData.IniPlayerName
 	local playerUnit = EventData.IniUnit
 	local playerGroup = playerUnit:GetGroup()
@@ -65561,8 +65573,8 @@ end
 		RunwayHandler=EVENT:New()
 		function RunwayHandler:OnEventShot(EventData)
 			if not (EventData and EventData.IniUnit and EventData.weapon and EventData.IniPlayerName) then return end
-			local wp=WEAPON:New(EventData.weapon)
-			if not wp:IsBomb() then return end
+			local wp=getRunwayShotBomb(EventData)
+			if not wp then return end
 			env.info('RUNWAY-DBG: '..EventData.IniPlayerName..' dropped bomb '..wp:GetTypeName()..' on '..runwayTargetZone)
 			local pilot = EventData.IniPlayerName or 'Unknown hero'
 			local playerUnit = EventData.IniUnit
@@ -69980,6 +69992,15 @@ function GroupCommander._prepareHeloGroundSpawn(tpl, originZone, hot, unitCatego
     return { zone = p.name or base or originZone, x = lx, z = lz }
 end
 
+function GroupCommander._spawnHeloAtGroundSpot(spawn, originZone, hot, heli)
+    local index = spawn:_GetSpawnIndex(spawn.SpawnIndex + 1)
+    if not index then return nil end
+    local tpl = spawn.SpawnGroups[index].SpawnTemplate
+    local spot = GroupCommander._prepareHeloGroundSpawn(tpl, originZone, hot, heli)
+    if not spot then return nil end
+    return spawn:SpawnWithIndex(index), spot
+end
+
 function GroupCommander:_spawnFromGroundAt(resolved, originZone, targetZone, hot, knownTemplate)
 	if self.unitCategory == Unit.Category.AIRPLANE then return nil end
     local tpl = knownTemplate or self:_getAirTemplate(resolved); if not tpl then return nil end
@@ -71999,14 +72020,18 @@ end
 				end
 				self._supplyRetrySkipBlockedHelo = nil
 				local SpawnType = supplyParking
-				if not supplyParkingResolved then
+				local groundAirbase
+				if self.unitCategory == heli and self.zoneCommander.ForceHeloFromGround
+					and (not self.Airbase or self.Airbase == self.zoneCommander.airbaseName) then
+					groundAirbase = AIRBASE:FindByName(self.zoneCommander.airbaseName)
+				elseif not supplyParkingResolved then
 					local helicopterType
 					if self.unitCategory == heli and not farpLaunch and not self.Airbase and not self.ForceFromGround then
 						helicopterType = self:_getTemplateUnitTypeName(resolved)
 					end
 					SpawnType = self:_resolveSpawn(helicopterType)
 				end
-				self._landUnitID = SpawnType and SpawnType.airbaseId or nil
+				self._landUnitID = groundAirbase and groundAirbase:GetID() or (SpawnType and SpawnType.airbaseId or nil)
 				if SpawnType and SpawnType.isShip then self.landsatcarrier = true end
 				if not supplyParkingResolved
 					and (not SpawnType or not (SpawnType.airbase and SpawnType.spots and #SpawnType.spots>0))
@@ -72014,10 +72039,11 @@ end
 					SpawnType = self:_resolveParkingWithBelonging()
 				end
 				local hasParkingSpawn = SpawnType and SpawnType.kind == 'parking' and SpawnType.airbase and SpawnType.spots and #SpawnType.spots>0
-				if farpLaunch or (self.Airbase) or hasParkingSpawn then
+				local groundDeparture = groundAirbase and not self.ForceFromGround
+				if farpLaunch or self.Airbase or hasParkingSpawn or groundDeparture then
 					local tpl = self:_getAirTemplate(resolved, self.unitCategory == plane)
 					if tpl then
-						if self.unitCategory == heli and tpl.route and tpl.route.points and tpl.route.points[1] then
+						if self.unitCategory == heli and (not groundDeparture or farpLaunch) and tpl.route and tpl.route.points and tpl.route.points[1] then
 							addPreferVerticalOptionToWaypoint(tpl.route.points[1])
 						end
 						local sp = SPAWN:NewFromTemplate(tpl, resolved, self:_getSpawnAlias(), true)
@@ -72074,7 +72100,12 @@ end
 							if farpSpawnFailed then
 								self._pendingSupplyLaunchMessage = L10N:Format("LOGISTICS_FRIENDLY_HELO_SCRAMBLE", originZone, self.targetzone)
 							end
-							if self.unitCategory == heli and (self.ForceFromGround or (not self.Airbase and not hasParkingSpawn)) then
+							if groundDeparture then
+								if self.side == coalition.side.BLUE or (GlobalSettings.pvpEnabled == true and self.side == coalition.side.RED) then
+									bcObj:_prepareBlueAiWarehouseSpawn(resolved, groundAirbase)
+								end
+								spawned, self._lastGroundSpawnSpot = GroupCommander._spawnHeloAtGroundSpot(sp, originZone, spawnHot, heli)
+							elseif self.unitCategory == heli and (self.ForceFromGround or (not self.Airbase and not hasParkingSpawn)) then
 									local tk = spawnHot and true or false
 									spawned = self:_spawnFromGroundAt(resolved, originZone, self.targetzone, tk, tpl)
 								else
@@ -72115,7 +72146,9 @@ end
 						return
 					else
 						local spawnHot = ((self.mission == 'supply' and (self.side == 2 or (GlobalSettings.pvpEnabled == true and self.side == 1))) or self.SpawnHot) and true or false
-						local tk = spawnHot and SPAWN.Takeoff.Hot or SPAWN.Takeoff.Cold
+						-- The existing forced route takes a boolean, including false for a cold start.
+						local tk = spawnHot
+						if not groundAirbase then tk = spawnHot and SPAWN.Takeoff.Hot or SPAWN.Takeoff.Cold end
 						if farpLaunch then
 							self._pendingSupplyFarpLaunch = nil
 							self._pendingSupplyLaunchMessage = L10N:Format("LOGISTICS_FRIENDLY_HELO_SCRAMBLE", originZone, self.targetzone)
@@ -87748,10 +87781,19 @@ do
 		return selection
 	end
 
+	function Director:_tacticalAirstrikeCooldownSec(cooldownSec)
+		if self.normandyBomberEvent then return math.max(0, tonumber(cooldownSec) or 0) end
+		-- PvE publishes CapLiveMeta on the first population change.
+		local players = GlobalSettings.pvpEnabled == true
+			and self.battleCommander.pvpPlayerCohortsBySide[coalition.side.BLUE].capCount
+			or (CapLiveMeta and CapLiveMeta[coalition.side.RED].attack.bluePlayers or 0)
+		return players >= 6 and 1800 or players >= 3 and 3600 or 5400
+	end
+
 	function Director:commitTacticalAirstrikeLaunch(selection, cooldownSec)
 		local now = timer.getAbsTime()
 		self.tacticalAirstrikeConsideredSignature = selection.operationSignature
-		self.tacticalAirstrikeCooldownUntil = now + math.max(0, tonumber(cooldownSec) or 0)
+		self.tacticalAirstrikeCooldownUntil = now + self:_tacticalAirstrikeCooldownSec(cooldownSec)
 		self.tacticalAirstrikeLastTarget = selection.targetZone.zone
 		self.tacticalAirstrikeLastSpawnZone = selection.spawnZone.zone
 		self:_log('airstrike launched operation=' .. tostring(selection.operationId)
@@ -87764,7 +87806,7 @@ do
 		if self.side ~= coalition.side.RED then return end
 		self.tacticalAirstrikeCooldownUntil = math.max(
 			self.tacticalAirstrikeCooldownUntil or 0,
-			timer.getAbsTime() + math.max(0, tonumber(cooldownSec) or 0)
+			timer.getAbsTime() + self:_tacticalAirstrikeCooldownSec(cooldownSec)
 		)
 	end
 
@@ -111218,6 +111260,7 @@ end
 	    out.heading = tonumber(raw.heading) or defaultHeading
 	    out.leg = tonumber(raw.leg) or 0
 	    out.zone = raw.zone
+	    out.altitudeFt = tonumber(raw.altitudeFt)
 	    if type(raw.speed) == "number" then
 	        out.speed = math.floor(raw.speed + 0.5)
 	    end
@@ -111528,7 +111571,10 @@ function ArcoAltitudeCheckAndSet(altFt, requesterGroupId, requesterName, ownerSi
     if not supportGroup:isExist() then return false end
     local controller = supportGroup:getController()
     if not controller then return false end
-    controller:setAltitude(UTILS.FeetToMeters(targetAlt), true, "BARO")
+    local altitudeM = UTILS.FeetToMeters(targetAlt)
+    controller:setAltitude(altitudeM, true, "BARO")
+    controller:setSpeed(UTILS.IasToTas(UTILS.KnotsToMps(st.speed), altitudeM), true)
+    st.altitudeFt = targetAlt
     st.unlocked = true
     if pvpEnabled then MESSAGE:New(L10N:Format("DYNAMIC_TANKER_ALTITUDE_SET", "Arco", _formatFeetMenuLabel(targetAlt)), 10):ToCoalition(ownerSide or coalition.side.BLUE) else MESSAGE:New(L10N:Format("DYNAMIC_TANKER_ALTITUDE_SET", "Arco", _formatFeetMenuLabel(targetAlt)), 10):ToBlue() end
     return true
@@ -111558,7 +111604,10 @@ function TexacoAltitudeCheckAndSet(altFt, requesterGroupId, requesterName, owner
     if not supportGroup:isExist() then return false end
     local controller = supportGroup:getController()
     if not controller then return false end
-    controller:setAltitude(UTILS.FeetToMeters(targetAlt), true, "BARO")
+    local altitudeM = UTILS.FeetToMeters(targetAlt)
+    controller:setAltitude(altitudeM, true, "BARO")
+    controller:setSpeed(UTILS.IasToTas(UTILS.KnotsToMps(st.speed), altitudeM), true)
+    st.altitudeFt = targetAlt
     st.unlocked = true
     if pvpEnabled then MESSAGE:New(L10N:Format("DYNAMIC_TANKER_ALTITUDE_SET", "Texaco", _formatFeetMenuLabel(targetAlt)), 10):ToCoalition(ownerSide or coalition.side.BLUE) else MESSAGE:New(L10N:Format("DYNAMIC_TANKER_ALTITUDE_SET", "Texaco", _formatFeetMenuLabel(targetAlt)), 10):ToBlue() end
     return true
@@ -112254,7 +112303,7 @@ function schedulePersistentTankerRestore()
 						local spawnFn = kind == "arco" and spawnArcoAt or spawnTexacoAt
 						local heading, leg = tonumber(state.heading) or 45, tonumber(state.leg) or 0
 						if state.x and state.z then
-							spawnFn(COORDINATE:New(state.x, UTILS.FeetToMeters(_getTankerDefaultAltitude(kind)), state.z), heading, leg, state.zone or "saved position", true, nil, ownerSide)
+							spawnFn(COORDINATE:New(state.x, UTILS.FeetToMeters(state.altitudeFt or _getTankerDefaultAltitude(kind)), state.z), heading, leg, state.zone or "saved position", true, nil, ownerSide)
 						elseif state.zone then
 							local source = bc:getZoneByName(state.zone)
 							if source and source.side == ownerSide and source.active and not source.isHidden then
@@ -112289,7 +112338,7 @@ function schedulePersistentTankerRestore()
 				local triedArcoSpawn = false
 				if arco.x and arco.z then
 					triedArcoSpawn = true
-					spawnArcoAt(COORDINATE:New(arco.x, UTILS.FeetToMeters(18000), arco.z), heading, leg, arco.zone or "saved position", true)
+					spawnArcoAt(COORDINATE:New(arco.x, UTILS.FeetToMeters(arco.altitudeFt or ARCO_DEFAULT_ALTITUDE_FT), arco.z), heading, leg, arco.zone or "saved position", true)
 				elseif arco.zone and ZONE:FindByName(arco.zone) then
 					triedArcoSpawn = true
 					spawnArcoAt(arco.zone, heading, leg, nil, true)
@@ -112306,7 +112355,7 @@ function schedulePersistentTankerRestore()
 				local triedTexacoSpawn = false
 				if texaco.x and texaco.z then
 					triedTexacoSpawn = true
-					spawnTexacoAt(COORDINATE:New(texaco.x, UTILS.FeetToMeters(16000), texaco.z), heading, leg, texaco.zone or "saved position", true)
+					spawnTexacoAt(COORDINATE:New(texaco.x, UTILS.FeetToMeters(texaco.altitudeFt or TEXACO_DEFAULT_ALTITUDE_FT), texaco.z), heading, leg, texaco.zone or "saved position", true)
 				elseif texaco.zone and ZONE:FindByName(texaco.zone) then
 					triedTexacoSpawn = true
 					spawnTexacoAt(texaco.zone, heading, leg, nil, true)
@@ -113939,26 +113988,21 @@ function spawnArcoAt(zoneOrCoord, heading, leg, zoneLabel, fromRestore, delayMen
 			if not origin or origin.side ~= ownerSide then return end
 		end
 	elseif ArcoActive then return end
-	local arcoAltFt
-	if pvpEnabled then
-		_setTankerCurrentAltitude("arco", _getTankerDefaultAltitude("arco"), ownerSide)
-		arcoAltFt = _getTankerCurrentAltitude("arco", ownerSide)
-	else
-	_setTankerCurrentAltitude("arco", _getTankerDefaultAltitude("arco"))
-	arcoAltFt = _getTankerCurrentAltitude("arco")
-	end
+	local arcoAltFt = _getTankerDefaultAltitude("arco")
 	local spawn = _resolveTankerSpawnInput(zoneOrCoord, heading, zoneLabel)
 	if not spawn then return end
 	local spawnLeg = tonumber(leg) or 0
 	if fromRestore then
 		local arcoState
 		if pvpEnabled then arcoState = _getTankerState("arco", ownerSide) else arcoState = _getTankerState("arco") end
+		arcoAltFt = arcoState.altitudeFt or arcoAltFt
 		if arcoState and type(arcoState.speed) == "number" then
 			if pvpEnabled then _setTankerCurrentSpeed("arco", arcoState.speed, ownerSide) else _setTankerCurrentSpeed("arco", arcoState.speed) end
 		end
 	else
 		if pvpEnabled then _setTankerCurrentSpeed("arco", _getTankerDefaultSpeed("arco"), ownerSide) else _setTankerCurrentSpeed("arco", _getTankerDefaultSpeed("arco")) end
 	end
+	_setTankerCurrentAltitude("arco", arcoAltFt, ownerSide)
 	local radioSettings = bc:getTankerRadioSettings("arco", pvpEnabled and ownerSide or coalition.side.BLUE)
 	local g
 	if pvpEnabled then
@@ -114062,26 +114106,21 @@ function spawnTexacoAt(zoneOrCoord, heading, leg, zoneLabel, fromRestore, delayM
 			if not origin or origin.side ~= ownerSide then return end
 		end
 	elseif TexacoActive then return end
-	local texacoAltFt
-	if pvpEnabled then
-		_setTankerCurrentAltitude("texaco", _getTankerDefaultAltitude("texaco"), ownerSide)
-		texacoAltFt = _getTankerCurrentAltitude("texaco", ownerSide)
-	else
-	_setTankerCurrentAltitude("texaco", _getTankerDefaultAltitude("texaco"))
-	texacoAltFt = _getTankerCurrentAltitude("texaco")
-	end
+	local texacoAltFt = _getTankerDefaultAltitude("texaco")
 	local spawn = _resolveTankerSpawnInput(zoneOrCoord, heading, zoneLabel)
 	if not spawn then return end
 	local spawnLeg = tonumber(leg) or 0
 	if fromRestore then
 		local texacoState
 		if pvpEnabled then texacoState = _getTankerState("texaco", ownerSide) else texacoState = _getTankerState("texaco") end
+		texacoAltFt = texacoState.altitudeFt or texacoAltFt
 		if texacoState and type(texacoState.speed) == "number" then
 			if pvpEnabled then _setTankerCurrentSpeed("texaco", texacoState.speed, ownerSide) else _setTankerCurrentSpeed("texaco", texacoState.speed) end
 		end
 	else
 		if pvpEnabled then _setTankerCurrentSpeed("texaco", _getTankerDefaultSpeed("texaco"), ownerSide) else _setTankerCurrentSpeed("texaco", _getTankerDefaultSpeed("texaco")) end
 	end
+	_setTankerCurrentAltitude("texaco", texacoAltFt, ownerSide)
 	local radioSettings = bc:getTankerRadioSettings("texaco", pvpEnabled and ownerSide or coalition.side.BLUE)
 	local g
 	if pvpEnabled then
