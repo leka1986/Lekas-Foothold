@@ -4855,7 +4855,7 @@ function SpawnCustom(grname, zoneName, side, requestedAlias, revealedSam)
 			or n:find("sa%-5", 1, false) or n:find("sa%-6", 1, false) or n:find("sa%-10", 1, false)
 			or n:find("sa%-11", 1, false) or n:find("blue sam nasams", 1, true)
 			or n:find("blue sam hawk", 1, true) or n:find("patriot", 1, true)
-			or n:find("blue sam iris-t slm", 1, true)
+			or n:find("blue sam iris-t slm", 1, true) or n:find("red sam hq-7", 1, true)
 	end
 
 	local function isShoradGroup(grname, knownLowerName)
@@ -4865,7 +4865,7 @@ function SpawnCustom(grname, zoneName, side, requestedAlias, revealedSam)
 			or n:find("tor m2", 1, true) or n:find("torm2", 1, true)
 			or n:find("sa%-8", 1, false) or n:find("sa%-9", 1, false)
 			or n:find("sa%-13", 1, false) or n:find("sa%-15", 1, false)
-			or n:find("sa%-19", 1, false) or n:find("red sam hq-7", 1, true)
+			or n:find("sa%-19", 1, false)
 	end
 
 	local function getSamSubZones(zoneName, used, namesOnly)
