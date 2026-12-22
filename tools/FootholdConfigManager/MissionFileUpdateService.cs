@@ -10,6 +10,7 @@ internal sealed record FileUpdateInspection(string Path, string GroupId, string 
     public bool IdentityOverridesName { get; init; }
     public bool IsCurrentVersion { get; init; }
     public MissionPathIdentity? SourceIdentity { get; init; }
+    internal int? EmbeddedConfigChanges { get; init; }
     internal IReadOnlyList<string> CustomScripts { get; init; } = [];
     internal string CustomScriptWarning
     {
@@ -411,7 +412,8 @@ internal sealed class MissionFileUpdateService : IDisposable
     internal async Task<MissionFilesApplyResult> ApplyWithOutputNamesAsync(MissionFilesPreparation preparation,
         IReadOnlyList<string> selectedPaths, Func<PreparedConfigMember, byte[], string, byte[]> merge,
         IProgress<MissionFilesApplyItem> progress, CancellationToken token, string? outputDirectory,
-        IReadOnlyDictionary<string, string>? outputNames, bool allowCurrentReinstallation = false)
+        IReadOnlyDictionary<string, string>? outputNames, bool allowCurrentReinstallation = false,
+        IReadOnlySet<MissionPathIdentity>? replaceEmbeddedConfigs = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_busy) throw new InvalidOperationException("A files-only operation is already running.");
@@ -420,6 +422,8 @@ internal sealed class MissionFileUpdateService : IDisposable
         {
             if (!preparation.Compatible.TryGetValue(path, out var row) || !_rows.TryGetValue(path, out var cached)
                 || !ReferenceEquals(row, cached.Facts)) throw new InvalidDataException("The selected row is not owned by this preparation: " + path);
+            if (row.Copy?.EmbeddedConfigChanges is not null && replaceEmbeddedConfigs?.Contains(row.Identity) != true)
+                throw new InvalidDataException("Confirm replacement of the modified embedded Config in " + path);
             if (row.IsCurrentVersion && !allowCurrentReinstallation)
                 throw new InvalidDataException("Allow script reinstallation before selecting a currently installed mission.");
             return row;
@@ -876,7 +880,7 @@ internal sealed class MissionFileUpdateService : IDisposable
                         ContentSha256 = MissionUpdateProgress.ContentIdentity(archive.Members)
                     };
                     view = checking with { State = FileUpdateInspectionState.Compatible, ProposedOutputName = output,
-                        CustomScripts = edits.CustomScripts,
+                        EmbeddedConfigChanges = edits.EmbeddedConfigChanges, CustomScripts = edits.CustomScripts,
                         Reason = $"{identity.Map} · {identity.Version} → {plan.Target.TargetScriptVersion} · verified mission copy" };
                     row = prepared;
                     _rows[source.Path] = (source.Length, source.LastWriteTimeUtc, view, row);

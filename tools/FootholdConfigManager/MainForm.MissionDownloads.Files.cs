@@ -495,6 +495,14 @@ internal sealed partial class MainForm
         var paths = SelectedMissionFilePaths;
         var registerServer = CanOfferFilesServerRegistration && _missionFilesRegisterServer?.Checked == true;
         if (paths.Count == 0 || paths.Any(path => !preparation.Compatible.ContainsKey(path))) return;
+        var approved = new HashSet<MissionPathIdentity>();
+        foreach (var path in paths)
+        {
+            var row = preparation.Compatible[path];
+            if (row.Copy?.EmbeddedConfigChanges is null) continue;
+            if (_missionFileRows[path].ReplaceConfig?.Checked != true) return;
+            approved.Add(row.Identity);
+        }
         _missionFilesResultGlyph!.Visible = false;
         var roots = CaptureMissionRoots(scanSourcesOnly: true);
         if (_updatesResult is not { } current || !HasCurrentMissionFilesPreparation(current, roots, CaptureMissionFilesExternalPaths()))
@@ -596,7 +604,8 @@ internal sealed partial class MainForm
                                 progress.Report(new LoadingProgress(ManagerLocalization.Translate("Creating {0}…", Path.GetFileName(item.SourcePath))));
                         });
                     var applied = await _missionFilesService!.ApplyWithOutputNamesAsync(preparation, paths, CreateMissionFilesConfigMerger(),
-                        applyProgress, token, outputDirectory, outputNames, allowCurrentReinstallation: allowReinstallation);
+                        applyProgress, token, outputDirectory, outputNames, allowCurrentReinstallation: allowReinstallation,
+                        replaceEmbeddedConfigs: approved);
                     _missionFilesApplied = applied;
                     if (!applied.Cancelled && applied.Items.Any(item => item.LockedReinstallation))
                         applied = await RecoverLockedMissionFilesAsync(applied, preparation, release, current.CurrentFilesEnvelope,
@@ -880,7 +889,10 @@ internal sealed partial class MainForm
         internal bool UpdateInstanceConfigs;
         internal Point ScrollPosition;
     }
-    private sealed record MissionFileRow(Panel Surface, WeatherCheckBox Check, Label Name, Label File, Label Status, Label Warning);
+    private sealed record MissionFileRow(Panel Surface, WeatherCheckBox Check, Label Name, Label File, Label Status, Label Warning)
+    {
+        public WeatherCheckBox? ReplaceConfig { get; set; }
+    }
     private sealed record MissionFileGroup(TableLayoutPanel Surface, TableLayoutPanel Rows, WeatherCheckBox Check,
         Button Disclosure, Label Summary, Label Name);
 
@@ -1207,10 +1219,12 @@ internal sealed partial class MainForm
     private void ReconcileMissionFileRows(IReadOnlyList<FileUpdateInspection> rows, long generation)
     {
         if (generation < _missionFilesGeneration) return;
+        var newReview = generation != _missionFilesGeneration;
         _missionFilesGeneration = generation;
         var incoming = rows.ToDictionary(row => Path.GetFullPath(row.Path), StringComparer.OrdinalIgnoreCase);
         var removed = _missionFileRows.Keys.Where(path => !incoming.ContainsKey(path)).ToArray();
-        var changed = incoming.Where(pair => !_missionFilesState.Candidates.TryGetValue(pair.Key, out var current) || current != pair.Value).ToArray();
+        var changed = incoming.Where(pair => !_missionFilesState.Candidates.TryGetValue(pair.Key, out var current) || current != pair.Value
+            || newReview && pair.Value.EmbeddedConfigChanges is not null).ToArray();
         if (removed.Length == 0 && changed.Length == 0) { LayoutMissionFiles(); return; }
         var geometryChanged = removed.Length > 0 || changed.Any(pair =>
             !_missionFilesState.Candidates.TryGetValue(pair.Key, out var previous) || previous.GroupId != pair.Value.GroupId
@@ -1302,6 +1316,28 @@ internal sealed partial class MainForm
             {
                 row.Name.Text = candidate.FriendlyName; row.File.Text = Path.GetFileName(path); row.Status.Text = MissionFilesRowStatus(candidate);
                 var warningText = candidate.CustomScriptWarning;
+                if (candidate.State == FileUpdateInspectionState.Compatible && candidate.EmbeddedConfigChanges is int count)
+                {
+                    if (warningText.Length > 0) warningText += Environment.NewLine;
+                    warningText += ManagerLocalization.Translate("Modified embedded Config detected");
+                    if (count > 0) warningText += " · " + (count == 1 ? ManagerLocalization.Translate("1 changed setting")
+                        : ManagerLocalization.Translate("{0} changed settings", count));
+                    warningText += Environment.NewLine + ManagerLocalization.Translate(
+                        "The new copy will use the release Config. Your embedded edits stay in the original mission.");
+                    if (row.ReplaceConfig is null)
+                    {
+                        row.ReplaceConfig = new WeatherCheckBox { Name = "ReplaceEmbeddedConfig-" + path,
+                            Text = ManagerLocalization.Translate("Replace embedded Config") };
+                        row.ReplaceConfig.CheckedChanged += (_, _) => { if (!_missionFilesRendering) RefreshMissionFilesSelection(); };
+                        row.Surface.Controls.Add(row.ReplaceConfig);
+                    }
+                    row.ReplaceConfig.Checked = false;
+                }
+                else if (row.ReplaceConfig is not null)
+                {
+                    row.ReplaceConfig.Dispose();
+                    row.ReplaceConfig = null;
+                }
                 geometryChanged |= row.Warning.Text != warningText;
                 row.Warning.Text = warningText;
                 row.Warning.Visible = warningText.Length > 0;
@@ -1381,6 +1417,11 @@ internal sealed partial class MainForm
                 row.Status.ForeColor = currentVersion ? BrandColor : compatible ? (_darkMode ? Color.FromArgb(91, 230, 90) : Color.FromArgb(30, 119, 44)) : HelpTextColor;
                 row.Warning.ForeColor = _darkMode ? Color.FromArgb(244, 178, 70) : Color.FromArgb(134, 75, 0);
                 var selected = _missionFilesState.Selected.Contains(path);
+                if (row.ReplaceConfig is { } replace)
+                {
+                    replace.Enabled = selected && row.Check.Enabled;
+                    if (!selected) replace.Checked = false;
+                }
                 if (row.Check.Checked != selected || row.Surface.BackColor != (selected ? (_darkMode ? Color.FromArgb(26, 45, 61) : SelectionBackground) : MainBackground))
                 {
                     row.Check.Checked = selected;
@@ -1431,6 +1472,7 @@ internal sealed partial class MainForm
             _missionFilesCreate!.Text = reinstalls > 0 ? ManagerLocalization.Translate("Apply selected scripts") : ManagerLocalization.Translate("Create updated copies");
             _missionFilesOutput!.Text = updatePaths.Select(path => _missionFilesState.Candidates[path].ProposedOutputName).FirstOrDefault() ?? "";
             _missionFilesCreate!.Enabled = updatePaths.Length > 0 && updatePaths.Length == _missionFilesState.Selected.Count
+                && updatePaths.All(path => _missionFileRows[path].ReplaceConfig?.Checked != false)
                 && !_missionDownloadBusy && !_configLoadingOperation;
             _missionFilesDeleteCount!.Text = _missionFilesState.Selected.Count == 0 ? ManagerLocalization.Translate("No missions selected")
                 : _missionFilesState.Selected.Count == 1 ? ManagerLocalization.Translate("1 mission selected")
@@ -1550,6 +1592,11 @@ internal sealed partial class MainForm
                     row.Warning.SetBounds(Zoomed(50), bottom + Zoomed(3), widthForWarning,
                         row.Warning.GetPreferredSize(new Size(widthForWarning, 0)).Height);
                     bottom = row.Warning.Bottom;
+                }
+                if (row.ReplaceConfig is { } replace)
+                {
+                    replace.SetBounds(Zoomed(50), bottom + Zoomed(3), Math.Max(70, leftWidth - Zoomed(54)), replace.PreferredSize.Height);
+                    bottom = replace.Bottom;
                 }
                 row.Surface.Height = bottom + Zoomed(7);
                 row.Check.SetBounds(Zoomed(14), Zoomed(10), Zoomed(24), Zoomed(24));

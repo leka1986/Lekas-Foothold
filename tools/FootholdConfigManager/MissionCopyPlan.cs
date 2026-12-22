@@ -29,7 +29,8 @@ internal sealed partial class MissionCopyPlan(Transition rule)
     private Dictionary<(object,object),object[]> _statics = new();
     private long _lastRule;
     private string? _warehouse;
-    internal long LayoutBytes => rule.Layout == null ? 0 : _replaced.Sum(x=>2L*x.Block.Length);
+    private byte[] _originalConfig = [];
+    internal long LayoutBytes => _originalConfig.LongLength + (rule.Layout == null ? 0 : _replaced.Sum(x=>2L*x.Block.Length));
     private string Fingerprint(Table doc) => rule.Layout == null ? doc.Protected(_statics) : MissionLayout.Protected(doc);
     private string _before = "", _after = "";
     internal string? Previous => rule.MooseKey == "" ? null : rule.Scripts[rule.MooseKey];
@@ -104,6 +105,7 @@ internal sealed partial class MissionCopyPlan(Transition rule)
             if (config)
             {
                 plan.Config = member;
+                plan._originalConfig = source.Captures[name];
                 foreach (var (input,version) in new[] { (source,rule.Source.Tag),(target,rule.Target.Tag) })
                 {
                     var bytes = input.Captures[name];
@@ -285,16 +287,40 @@ internal sealed partial class MissionCopyPlan(Transition rule)
         Table.Parse(Table.Utf8.GetString(archive.Captures["options"]),"options",token);
     }
 
+    private int EmbeddedChanges(byte[] local)
+    {
+        Require(MissionVersionStamp.Read(local) == MissionVersionStamp.Read(_originalConfig)
+            && Table.Utf8.GetString(local).TrimStart('\uFEFF').Split('\n',2)[0].TrimEnd('\r') == "-- Foothold release: " + rule.Source.Tag,
+            "The embedded Config identity differs.");
+        Dictionary<string,string> Settings(byte[] bytes)
+        {
+            var root = WeatherLua.Parse(Table.Utf8.GetString(bytes), Config.Name);
+            var values = new Dictionary<string,string>(StringComparer.Ordinal);
+            foreach (var statement in root.Statements.Statements.OfType<Loretta.CodeAnalysis.Lua.Syntax.AssignmentStatementSyntax>())
+                if (statement.Variables.Count == 1 && statement.EqualsValues.Values.Count == 1)
+                    values[statement.Variables[0].ToString()] = string.Join(" ", statement.EqualsValues.Values[0].DescendantTokens().Select(t => t.Text));
+            return values;
+        }
+        var before = Settings(_originalConfig);
+        var after = Settings(local);
+        return before.Keys.Union(after.Keys).Count(key => before.GetValueOrDefault(key) != after.GetValueOrDefault(key));
+    }
+
     internal MissionCopyEdits Review(InspectedMissionArchive archive, string sourcePath, CancellationToken token)
     {
         var hashes = Proof(archive);
         foreach (var name in hashes.Keys.Except(_hashes.Keys).ToArray())
             if (Cartridge.IsMatch(name) || name.Equals("DTC/",StringComparison.OrdinalIgnoreCase)
                 && archive.Members.Any(m => m.Name == name && m.Length == 0)) hashes.Remove(name);
+        int? configChanges = null;
+        if (hashes.TryGetValue(Config.Name, out var hash) && hash != _hashes[Config.Name])
+        {
+            configChanges = EmbeddedChanges(archive.Captures[Config.Name]);
+            // Only this Config will be replaced. All other member checks still apply.
+            hashes[Config.Name] = _hashes[Config.Name];
+        }
         if (rule.Layout != null)
         {
-            Require(hashes.GetValueOrDefault(Config.Name) == _hashes[Config.Name],
-                "The embedded Config differs. Review its settings separately before updating.");
             Require(archive.Members.Any(m=>m.Name=="warehouses" && m.Sha256==_warehouse),
                 "Local warehouse data differs from the original release.");
         }
@@ -350,6 +376,7 @@ internal sealed partial class MissionCopyPlan(Transition rule)
         }
         var patch = new MissionCopyEdits(this,mapping,edits.OrderBy(e=>e.Start).ToArray())
         {
+            EmbeddedConfigChanges = configChanges,
             CustomScripts = extra.Select(k => resources.Text(k)).Order(StringComparer.Ordinal).ToArray()
         };
         if (edits.Count > 0)
@@ -395,6 +422,7 @@ internal sealed partial class MissionCopyPlan(Transition rule)
 internal sealed record MissionCopyEdits(MissionCopyPlan Plan,byte[]? Mapping,MissionCopyPlan.Edit[] Changes)
 {
     internal string? ResultHash { get; init; }
+    internal int? EmbeddedConfigChanges { get; init; }
     internal IReadOnlyList<string> CustomScripts { get; init; } = [];
     internal byte[] Apply(byte[] bytes)
     {
