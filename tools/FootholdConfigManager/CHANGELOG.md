@@ -1,4 +1,15 @@
-# Foothold Config Manager 2.7.5
+# Foothold Config Manager 2.7.9
+
+**2.7.9**
+
+- Fixed mission updates that skipped the verified merge when a script-only update was also available.
+- Changed verified updates to keep your entire warehouse, including stock, fuel, ownership and spawning settings.
+- Fixed detection of installed missions that have no script reinstall option.
+- Fixed updates for missions carrying a valid receipt from an older desktop update.
+- Added matching weapon names and aliases across the desktop and web Managers, including TALDs, HARM and Fox 3.
+- Added highlighting and navigation for matching weapons already on the right-hand list.
+
+**2.7.5**
 
 Changes since 2.7.3.
 

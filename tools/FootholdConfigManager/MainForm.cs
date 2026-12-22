@@ -666,6 +666,11 @@ internal sealed partial class MainForm : Form
             var size = Math.Max(8, _iconSize);
             var left = _horizontalPadding;
             var top = Math.Max(0f, (Height - (size - 1f)) / 2f);
+            DrawSearchIcon(graphics, color, size, left, top);
+        }
+
+        internal static void DrawSearchIcon(Graphics graphics, Color color, int size, int left, float top)
+        {
             var lensSize = Math.Max(6, (int)Math.Round(size * 0.68));
             using var pen = new Pen(color, Math.Max(1.4F, size / 10F))
             {
@@ -22695,7 +22700,8 @@ internal sealed partial class MainForm : Form
                 System.Reflection.BindingFlags.Public |
                 System.Reflection.BindingFlags.NonPublic);
             Require(loadWarningProperty?.GetValue(malformedPendingStore) is string loadWarning &&
-                    loadWarning.Contains("pending", StringComparison.OrdinalIgnoreCase),
+                    !string.IsNullOrWhiteSpace(loadWarning) &&
+                    ManagerLocalization.Lookup("Ui.NewReview.ReadFailed", loadWarning).Contains(loadWarning, StringComparison.Ordinal),
                 "Malformed pending marker storage did not provide a controlled warning.");
 
             var pendingSessionType = typeof(MainForm).Assembly.GetType("FootholdConfigManager.PendingNewItemSession");

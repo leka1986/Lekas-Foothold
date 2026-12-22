@@ -28,7 +28,6 @@ internal sealed partial class MissionCopyPlan(Transition rule)
     private readonly Dictionary<string,string> _refs = new(StringComparer.Ordinal);
     private Dictionary<(object,object),object[]> _statics = new();
     private long _lastRule;
-    private string? _warehouse;
     private byte[] _originalConfig = [];
     internal long LayoutBytes => _originalConfig.LongLength + (rule.Layout == null ? 0 : _replaced.Sum(x=>2L*x.Block.Length));
     private string Fingerprint(Table doc) => rule.Layout == null ? doc.Protected(_statics) : MissionLayout.Protected(doc);
@@ -84,13 +83,7 @@ internal sealed partial class MissionCopyPlan(Transition rule)
         var right = target.Members.ToDictionary(m => m.Name,StringComparer.Ordinal);
         var targetMap = Parse(target,MapFile,token);
         if (rule.Layout is { } layout)
-        {
             MissionLayout.CheckMap(map,targetMap,rule.Scripts,rule.MooseKey,layout.Keys);
-            plan._warehouse = source.Members.FirstOrDefault(m=>m.Name=="warehouses")?.Sha256
-                ?? throw new InvalidDataException("Missing original warehouse data.");
-            if (plan._warehouse != right["warehouses"].Sha256)
-                plan.Defaults.Add("warehouses",right["warehouses"]);
-        }
         else plan.CheckMap(targetMap,true,false);
         var expected = Proof(source);
         foreach (var pair in expected) plan._hashes.Add(pair.Key,pair.Value);
@@ -309,6 +302,8 @@ internal sealed partial class MissionCopyPlan(Transition rule)
     internal MissionCopyEdits Review(InspectedMissionArchive archive, string sourcePath, CancellationToken token)
     {
         var hashes = Proof(archive);
+        // A validated legacy receipt describes the previous copy, never its eligibility.
+        hashes.Remove(MissionFileUpdateService.ReceiptPath);
         foreach (var name in hashes.Keys.Except(_hashes.Keys).ToArray())
             if (Cartridge.IsMatch(name) || name.Equals("DTC/",StringComparison.OrdinalIgnoreCase)
                 && archive.Members.Any(m => m.Name == name && m.Length == 0)) hashes.Remove(name);
@@ -318,11 +313,6 @@ internal sealed partial class MissionCopyPlan(Transition rule)
             configChanges = EmbeddedChanges(archive.Captures[Config.Name]);
             // Only this Config will be replaced. All other member checks still apply.
             hashes[Config.Name] = _hashes[Config.Name];
-        }
-        if (rule.Layout != null)
-        {
-            Require(archive.Members.Any(m=>m.Name=="warehouses" && m.Sha256==_warehouse),
-                "Local warehouse data differs from the original release.");
         }
         var resources = Parse(archive,MapFile,token);
         var extra = PlayerBindings(resources,archive,hashes);

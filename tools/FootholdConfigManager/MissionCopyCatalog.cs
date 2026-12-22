@@ -153,7 +153,6 @@ internal sealed class MissionCopyCatalog
             using (var output = new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None))
                 MissionDownloadService.CopyBounded(input,output,entry.Length,_limits.MizBytes,entry.Crc32,token);
             var archive = _transport.InspectArchive(path,scratch,n => n is "mission" or MapFile ||
-                rule.Layout != null && incoming && n == "warehouses" ||
                 n.StartsWith(Root,StringComparison.Ordinal) && (incoming && n.EndsWith(".lua",StringComparison.Ordinal)
                 || RuntimeSettings.SupportedConfigFileNames.Contains(n[Root.Length..])),true,token);
             Require(archive.Sha256.Equals(package.MissionDigest,StringComparison.OrdinalIgnoreCase), "Release mission hash differs.");

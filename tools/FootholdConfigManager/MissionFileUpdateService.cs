@@ -344,7 +344,7 @@ internal sealed class MissionFileUpdateService : IDisposable
         var inputs = roots.Select(r => r with { MissionsDirectory = Path.GetFullPath(r.MissionsDirectory) }).ToArray();
         var external = (externalPaths ?? []).Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         var inventoryKey = System.Text.Json.JsonSerializer.Serialize(new { inputs, external });
-        var updatesKey = updates is null ? "" : System.Text.Json.JsonSerializer.Serialize(new { updates, release.Assets });
+        var updatesKey = System.Text.Json.JsonSerializer.Serialize(new { updates, release.Assets });
         var key = (release.Id, release.Tag, envelope?.Payload.Sha256 ?? "", envelope?.ContractSha256 ?? "", updatesKey);
         if (_key == key && _inventoryKey == inventoryKey && Prepared is not null && !refreshInventory
             && _admittedEnvelope == envelope?.RawJson && _admittedAsset == asset) return Prepared;
@@ -388,7 +388,7 @@ internal sealed class MissionFileUpdateService : IDisposable
                 }
                 catch { Clear(); throw; }
             }
-            var result = await Task.Run(() => Inventory(inputs, external, progress, token, previous, previousRoots), token).ConfigureAwait(false);
+            var result = await Task.Run(() => Inventory(release, inputs, external, progress, token, previous, previousRoots), token).ConfigureAwait(false);
             Prepared = result;
             _inventoryKey = inventoryKey;
             _inventoryRoots = inputs;
@@ -588,14 +588,8 @@ internal sealed class MissionFileUpdateService : IDisposable
                 if (existingReceipt is not null)
                 {
                     if (existingReceipt.Length > 4096) throw new InvalidDataException("Unrecognized reserved receipt member.");
-                    try
-                    {
-                        using var input = existingReceipt.Open();
-                        using var json = System.Text.Json.JsonDocument.Parse(input);
-                        RequireReceipt(json.RootElement);
-                    }
-                    catch (Exception error) when (error is System.Text.Json.JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
-                    { throw new InvalidDataException("Unrecognized reserved receipt member.", error); }
+                    using (var input = existingReceipt.Open()) ReadReceipt(input);
+                    if (copyPlan is not null) existingReceipt.Delete();
                 }
                 if (oldMoose is not null)
                 {
@@ -624,6 +618,7 @@ internal sealed class MissionFileUpdateService : IDisposable
             var originals = row.Members.ToDictionary(m => m.Name, StringComparer.Ordinal);
             var names = originals.Keys.ToHashSet(StringComparer.Ordinal);
             if (copyPlan is null) names.Add(ReceiptPath);
+            else names.Remove(ReceiptPath);
             if (oldMoose is not null) { names.Remove(oldMoose); names.Add(newMoose); }
             if (!names.SetEquals(verified.Members.Select(m => m.Name))) throw new InvalidDataException("Staged member membership differs.");
             foreach (var member in verified.Members)
@@ -679,6 +674,17 @@ internal sealed class MissionFileUpdateService : IDisposable
             }
         }
     }
+    private static void ReadReceipt(Stream input)
+    {
+        try
+        {
+            using var json = System.Text.Json.JsonDocument.Parse(input);
+            RequireReceipt(json.RootElement);
+        }
+        catch (Exception error) when (error is System.Text.Json.JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
+        { throw new InvalidDataException("Unrecognized reserved receipt member.", error); }
+    }
+
     private static void RequireReceipt(System.Text.Json.JsonElement root)
     {
         var fields = new[] { "schemaVersion", "familyId", "baseLayoutId", "scriptVersion", "releaseTag", "payloadSha256" };
@@ -728,7 +734,7 @@ internal sealed class MissionFileUpdateService : IDisposable
         _contract = envelope.Contract;
     }
 
-    private MissionFilesPreparation Inventory(MissionFilesRoot[] roots, string[] external,
+    private MissionFilesPreparation Inventory(FootholdReleaseInfo release, MissionFilesRoot[] roots, string[] external,
         IProgress<FileUpdateInspection> progress, CancellationToken token, MissionFilesPreparation? previous, MissionFilesRoot[] previousRoots)
     {
         var groups = new List<MissionFilesGroup>();
@@ -736,6 +742,11 @@ internal sealed class MissionFileUpdateService : IDisposable
         var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var directories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var explicitlyAdded = external.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // Full packages can identify an installed mission even when there is no script reinstall contract.
+        var installedVersions = release.Assets.Where(asset => GitHubUpdateChecker.IsValidReleaseAsset(asset, release.Tag))
+            .Select(asset => (Map: MissionWarehouseService.GetMapVariant(asset.Name), Version: MissionUpdateProgress.MissionVersion(asset.Name)))
+            .Where(item => item.Map is not null && item.Version is not null)
+            .ToHashSet();
         bool IsCandidate(string path) => Path.GetFileName(path).Contains("Foothold", StringComparison.OrdinalIgnoreCase)
             || explicitlyAdded.Contains(path);
         foreach (var root in roots)
@@ -858,11 +869,15 @@ internal sealed class MissionFileUpdateService : IDisposable
                 var identity = identities.SingleOrDefault();
                 checking = checking with { IdentityOverridesName = identity is not null,
                     ObservedMap = identity?.Map, ObservedMissionVersion = identity?.Version };
-                // Keep the existing script-only workflow for certified legacy pairs.
-                if (identity is not null && _copies?.Find(identity) is { } rule
-                    && !_proofs.Any(p => MissionWarehouseService.GetMapVariant(p.Target) == identity.Map
-                        && p.Target.SupportedSources.Any(s => s.SourceReleaseTag == rule.Source.Tag)))
+                // Prefer the Publisher's verified transition. Failed checks must not fall through to script replacement.
+                if (identity is not null && _copies?.Find(identity) is { } rule)
                 {
+                    if (archive.Captures.TryGetValue(ReceiptPath, out var receipt))
+                    {
+                        if (receipt.Length > 4096) throw new InvalidDataException("Unrecognized reserved receipt member.");
+                        using var input = new MemoryStream(receipt, writable: false);
+                        ReadReceipt(input);
+                    }
                     var plan = _copies.Prepare(rule,token);
                     var edits = plan.Review(archive,source.Path,token);
                     var configPath = plan.Config.Name;
@@ -884,6 +899,29 @@ internal sealed class MissionFileUpdateService : IDisposable
                         Reason = $"{identity.Map} · {identity.Version} → {plan.Target.TargetScriptVersion} · verified mission copy" };
                     row = prepared;
                     _rows[source.Path] = (source.Length, source.LastWriteTimeUtc, view, row);
+                    views.Add(view); progress.Report(view); return;
+                }
+                // Some full packages have a release header but no separate mission stamp.
+                // Filename hints may identify an installed version, never a source for an update.
+                var localName = source.Path.EndsWith(".miz.orig", StringComparison.OrdinalIgnoreCase) ? source.Path[..^5] : source.Path;
+                var installedMap = identity?.Map ?? MissionWarehouseService.GetMapVariant(localName);
+                var installedVersion = identity is null ? MissionUpdateProgress.MissionVersion(localName)
+                    : ManagerBuildInfo.TryParseReleaseVersion(identity.Version, out var parsedVersion) ? parsedVersion : null;
+                if (installedMap is not null && installedVersion is not null && installedVersions.Contains((installedMap, installedVersion))
+                    && !_proofs.Any(p => MissionWarehouseService.GetMapVariant(p.Target) == installedMap)
+                    && configIdentities.Length == 1 && archive.Captures.Where(p => IsConfig(p.Key)).All(p =>
+                        MissionConfigHeaders.ReadFirstLine(p.Key, _ => new MemoryStream(p.Value, writable: false)) == release.Tag))
+                {
+                    var currentMission = ReadLiteral(archive.Captures["mission"], "mission");
+                    if (!MissionWarehouseService.MatchesTheatre(installedMap, currentMission.Get("theatre") as string))
+                        throw new InvalidDataException("The mission theatre does not match the installed map.");
+                    ReadLiteral(map, "mapResource");
+                    // Display only. No prepared row, output name or permission to reinstall in place.
+                    var version = MissionVersionStamp.NormalizeVersion(installedVersion.ToString());
+                    view = checking with { IsCurrentVersion = true, State = FileUpdateInspectionState.Updated,
+                        ObservedMap = installedMap, ObservedMissionVersion = version,
+                        Reason = ManagerLocalization.Translate("Currently installed") + " · " + version };
+                    _rows[source.Path] = (source.Length, source.LastWriteTimeUtc, view, null);
                     views.Add(view); progress.Report(view); return;
                 }
                 if (_proofs.Count == 0) throw new InvalidDataException("No verified update for this map and version.");

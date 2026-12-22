@@ -1105,7 +1105,7 @@ internal sealed partial class MainForm
         var changedHeading = LocalizedMissionFilesLabel("What will change", 1, FontStyle.Bold);
         changedHeading.Name = "MissionFilesChangedHeading";
         AddMissionFilesControl(_missionFilesCard, changedHeading);
-        AddMissionFilesControl(_missionFilesCard, LocalizedMissionFilesLabel("•  Common and map setup scripts\n•  Embedded Config updated; current values kept\n•  Release version in the new filename"));
+        AddMissionFilesControl(_missionFilesCard, LocalizedMissionFilesLabel("•  Scripts and embedded Config\n•  Verified unit and zone changes\n•  Release version in the new filename"));
         var configs = BindMissionText(new WeatherCheckBox { Name = "MissionFilesUpdateConfigs", AutoSize = true, Dock = DockStyle.Top },
             "Also update instance Configs");
         configs.CheckedChanged += (_, _) => _missionFilesState.UpdateInstanceConfigs = configs.Checked;
@@ -1114,7 +1114,7 @@ internal sealed partial class MainForm
         var keptHeading = LocalizedMissionFilesLabel("Kept from your missions", 1, FontStyle.Bold);
         keptHeading.Name = "MissionFilesKeptHeading";
         AddMissionFilesControl(_missionFilesCard, keptHeading);
-        var keptMissionDetails = LocalizedMissionFilesLabel("•  Units • weather • date & time\n•  Mission options • warehouses");
+        var keptMissionDetails = LocalizedMissionFilesLabel("•  Weather, date and time\n•  Briefings, pictures and warehouses");
         keptMissionDetails.UseMnemonic = false;
         AddMissionFilesControl(_missionFilesCard, keptMissionDetails);
         _missionFilesOriginalsHint = MissionFilesLabel(ManagerLocalization.Translate("Original MIZs stay untouched."));
@@ -1342,8 +1342,8 @@ internal sealed partial class MainForm
                 row.Warning.Text = warningText;
                 row.Warning.Visible = warningText.Length > 0;
                 _toolTip.SetToolTip(row.Status, candidate.Reason);
-                row.Check.Enabled = candidate.SourceIdentity is not null
-                    || candidate.ProposedOutputName is not null && (candidate.IsCurrentVersion || candidate.State == FileUpdateInspectionState.Compatible);
+                row.Check.Enabled = candidate.IsCurrentVersion ? candidate.ProposedOutputName is not null
+                    : candidate.SourceIdentity is not null || candidate.State == FileUpdateInspectionState.Compatible && candidate.ProposedOutputName is not null;
                 if (!row.Check.Enabled) _missionFilesState.Selected.Remove(path);
             }
             finally { row.Surface.ResumeLayout(false); }
@@ -1412,7 +1412,8 @@ internal sealed partial class MainForm
                 if (currentVersion) installedCount++; else if (!compatible) otherCount++;
                 row.Surface.Visible = currentVersion ? _missionFilesState.ShowInstalled : compatible || _missionFilesState.ShowOtherMissions;
                 row.Check.Enabled = !_missionDownloadBusy && !_configLoadingOperation
-                    && (currentVersion || compatible || _missionFilesState.Candidates[path].SourceIdentity is not null);
+                    && (currentVersion ? _missionFilesState.Candidates[path].ProposedOutputName is not null
+                        : compatible || _missionFilesState.Candidates[path].SourceIdentity is not null);
                 if (!row.Check.Enabled && !_missionDownloadBusy && !_configLoadingOperation) _missionFilesState.Selected.Remove(path);
                 row.Status.ForeColor = currentVersion ? BrandColor : compatible ? (_darkMode ? Color.FromArgb(91, 230, 90) : Color.FromArgb(30, 119, 44)) : HelpTextColor;
                 row.Warning.ForeColor = _darkMode ? Color.FromArgb(244, 178, 70) : Color.FromArgb(134, 75, 0);
@@ -1858,7 +1859,7 @@ internal sealed partial class MainForm
         methodTitle.Anchor = AnchorStyles.Left;
         methodHeading.Controls.AddRange([methodTitle, _missionFilesBadge!]);
         AddMissionFilesControl(existing, methodHeading);
-        AddMissionFilesControl(existing, LocalizedMissionFilesLabel("Update the script files while keeping everything else the same."));
+        AddMissionFilesControl(existing, LocalizedMissionFilesLabel("Apply verified updates while keeping your weather, briefings, pictures and warehouses."));
         _missionFilesUpdatesScanStatus = MissionFilesLabel("", .9f);
         AddMissionFilesControl(existing, _missionFilesUpdatesScanStatus);
         _missionFilesUpdatesOpen = LocalizedMissionFilesButton("FilesUpdatesOpen", "Update existing missions", openFiles);

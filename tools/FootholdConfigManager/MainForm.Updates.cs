@@ -483,7 +483,7 @@ internal sealed partial class MainForm
         }
         foreach (var path in externalPaths)
             sourceRows.Add(("source-file:" + path.ToUpperInvariant(), path, preparation is null ? ManagerLocalization.Translate("Missions not scanned")
-                : preparation.Rows.FirstOrDefault(row => PathsEqual(row.Path, path)) is { } row ? MissionFilesStateCaption(row.State)
+                : preparation.Rows.FirstOrDefault(row => PathsEqual(row.Path, path)) is { } row ? MissionFilesRowStatus(row)
                 : ManagerLocalization.Translate("Not found in last scan")));
         _missionFilesUpdatesDetails!.Visible = true;
         _missionFilesUpdatesScanStatus!.Text = preparation is null

@@ -35,6 +35,9 @@ internal static class MissionWarehouseService
             ?? MapAliases.FirstOrDefault(map => fileName.StartsWith(map.Prefix, StringComparison.OrdinalIgnoreCase)).Name;
     }
 
+    internal static bool MatchesTheatre(string variant, string? theatre) =>
+        Maps.Any(map => map.Name == variant && map.Theatre == theatre);
+
     internal static string? GetMapVariant(FilePatchTarget target)
     {
         var maps = Maps.Where(map => map.Theatre == target.Theatre).ToArray();

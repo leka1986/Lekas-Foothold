@@ -1210,6 +1210,14 @@ internal sealed partial class MainForm
                 return;
             }
             var background = isChecked ? ConfigSearchSurface.ColorBlend(EditorBackground, SelectionBackground, .45f) : EditorBackground;
+            var hit = false;
+            if (isChecked && dcsId is not null && EquipmentChecklists.TryGetValue(list, out var search)
+                && search.IsActiveHit(list, e.RowIndex))
+            {
+                hit = true;
+                background = ConfigSearchSurface.ColorBlend(EditorBackground, BrandColor,
+                    search.IsCurrentHit(e.RowIndex) ? .34f : .18f);
+            }
             using var fill = new SolidBrush(background);
             graphics.FillRectangle(fill, bounds);
             using var border = new Pen(BorderColor);
@@ -1223,6 +1231,13 @@ internal sealed partial class MainForm
                 var flags = TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis |
                     TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
                 var textBounds = Rectangle.Inflate(bounds, -Zoomed(2), 0);
+                if (hit && textBounds.Width > Zoomed(36))
+                {
+                    var size = Zoomed(14);
+                    textBounds.Width -= size + 2 * annotationGap;
+                    ConfigSearchSurface.DrawSearchIcon(graphics, PrimaryTextColor, size,
+                        textBounds.Right + annotationGap, bounds.Top + (bounds.Height - size) / 2f);
+                }
                 var label = e.FormattedValue as string ?? "";
                 if (textBounds.Width > 0)
                 {
@@ -2053,7 +2068,31 @@ internal sealed partial class MainForm
                 Text = label, AutoSize = true, Anchor = AnchorStyles.Left,
                 Font = GetConfigValueFont(.6f, FontStyle.Bold), Margin = new Padding(0, 0, Zoomed(5), 0)
             }, 0, 0);
-            caption.Controls.Add(itemCount, 1, 0);
+            if (weapons && ReferenceEquals(choices, active))
+            {
+                itemCount.AutoSize = true;
+                var nav = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                    Anchor = AnchorStyles.Right, WrapContents = false, Margin = Padding.Empty };
+                nav.Controls.Add(itemCount);
+                var previous = Arrow("↑", "Up", -1);
+                var next = Arrow("↓", "Down", 1);
+                checklist.NavigationChanged += show => previous.Visible = next.Visible = show;
+                caption.Controls.Add(nav, 1, 0);
+
+                PreviewButton Arrow(string symbol, string direction, int step)
+                {
+                    var button = MakeWarehouseActionButton(symbol, () => checklist.StepHit(step));
+                    button.Name = "EquipmentMatch" + direction + ":" + table.Key;
+                    button.AccessibleName = label + " · " + ManagerLocalization.Translate(direction);
+                    button.Margin = new Padding(Zoomed(4), 0, 0, 0);
+                    button.Padding = Padding.Empty;
+                    button.MinimumSize = new Size(Zoomed(24), Zoomed(22));
+                    button.Visible = false;
+                    nav.Controls.Add(button);
+                    return button;
+                }
+            }
+            else caption.Controls.Add(itemCount, 1, 0);
             pane.Controls.Add(caption, 0, 0);
             pane.Controls.Add(choices, 0, 1);
             return pane;
@@ -2213,6 +2252,11 @@ internal sealed partial class MainForm
         private StringListBucketItem[] _visible = [];
         private EquipmentSearchQuery _query = new("", null);
         private StringListBucketItem[] _selected = [];
+        private EquipmentSearch<int>? _activeWeaponIndex;
+        private int[] _hits = [];
+        private int _hit;
+        private int? _savedScroll;
+        internal event Action<bool>? NavigationChanged;
         private readonly HashSet<string>? _weaponDraft;
         private StringListBucketItem[] _weaponMatches = [];
         private bool _showSelectedWeapons;
@@ -2235,7 +2279,11 @@ internal sealed partial class MainForm
             _active = active;
             _grid = grid;
             _weapons = weapons;
-            if (weapons) _weaponDraft = new(StringComparer.Ordinal);
+            if (weapons)
+            {
+                _weaponDraft = new(StringComparer.Ordinal);
+                active.VisibleChanged += (_, _) => { if (active.Visible) RevealHit(); };
+            }
             _activeCount = activeCount;
             _count = count;
             active.CellValueNeeded += SupplyCellValue;
@@ -2340,6 +2388,9 @@ internal sealed partial class MainForm
             }
             _activeCount.Text = selected.Length.ToString();
             UpdateGrid(_active, ref _selected, selected);
+            if (_weapons)
+                _activeWeaponIndex = new EquipmentSearch<int>(Enumerable.Range(0, selected.Length),
+                    row => selected[row].Value, weapons: true);
             RefreshRows();
         }
 
@@ -2375,9 +2426,50 @@ internal sealed partial class MainForm
                 visible = matches.ToArray();
                 _weaponMatches = visible;
                 ShowWeaponRows();
+                if (!_query.IsEmpty) _savedScroll ??= GetFirstDisplayedRowIndex(_active);
+                var previous = _hits.Length == 0 ? -1 : _hits[_hit];
+                _hits = _query.IsEmpty ? [] : _activeWeaponIndex!.Filter(_query);
+                _hit = Math.Max(0, Array.BinarySearch(_hits, previous));
+                ShowActiveMatches();
+                if (_query.IsEmpty && _savedScroll is int scroll)
+                {
+                    RestoreFirstDisplayedRowIndex(_active, scroll);
+                    _savedScroll = null;
+                }
             }
             else UpdateGrid(_grid, ref _visible, visible);
-            _count.Text = visible.Length == 0 ? ManagerLocalization.Translate("No matches") : EquipmentMatchCount(visible.Length);
+            _count.Text = visible.Length > 0 ? EquipmentMatchCount(visible.Length)
+                : _hits.Length > 0 ? "→ " + EquipmentMatchCount(_hits.Length) : ManagerLocalization.Translate("No matches");
+        }
+
+        internal bool IsActiveHit(DataGridView grid, int row) => ReferenceEquals(grid, _active) && Array.BinarySearch(_hits, row) >= 0;
+        internal bool IsCurrentHit(int row) => _hits.Length > 0 && _hits[_hit] == row;
+
+        internal void StepHit(int delta)
+        {
+            if (_hits.Length < 2) return;
+            _hit = (_hit + delta + _hits.Length) % _hits.Length;
+            ShowActiveMatches();
+        }
+
+        private void ShowActiveMatches()
+        {
+            var count = _hits.Length;
+            _activeCount.Text = _query.IsEmpty ? _selected.Length.ToString()
+                : _selected.Length + " · " + (count > 1 ? $"{_hit + 1} / {count}" : EquipmentMatchCount(count));
+            NavigationChanged?.Invoke(count > 1);
+            RevealHit();
+            _active.Invalidate();
+        }
+
+        private void RevealHit()
+        {
+            if (_hits.Length == 0 || !_active.IsHandleCreated || !_active.Visible) return;
+            var first = GetFirstDisplayedRowIndex(_active);
+            var shown = _active.DisplayedRowCount(false);
+            var row = _hits[_hit];
+            if (row < first || row >= first + shown)
+                RestoreFirstDisplayedRowIndex(_active, Math.Max(0, row - shown / 2));
         }
 
         private static bool UpdateGrid(SmoothDataGridView grid, ref StringListBucketItem[] current, StringListBucketItem[] rows)

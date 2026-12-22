@@ -11,7 +11,7 @@ weapons.adapters.BRU_42A
 weapons.adapters.CHAP_AIM92LN
 weapons.adapters.CHAP_FZ225
 weapons.adapters.CHAP_HOT3LN
-weapons.adapters.F16V_gbu_sdb_BRU61
+weapons.adapters.F16V_gbu_sdb_BRU61	F16V BRU-61/A SDB rack
 weapons.adapters.GD_F100_SUU-13
 weapons.adapters.HB_F-4E_LAU-34
 weapons.adapters.kmgu-2
@@ -40,8 +40,8 @@ weapons.bombs.AAA ZSU-23-4 Shilka [32912lb]
 weapons.bombs.AB_250_2_SD_10A
 weapons.bombs.AB_250_2_SD_2
 weapons.bombs.AB_500_1_SD_10A
-weapons.bombs.AGM_62
-weapons.bombs.AGM_62_I
+weapons.bombs.AGM_62	AGM-62 Walleye II	TV guided
+weapons.bombs.AGM_62_I	AGM-62 Walleye I	TV guided
 weapons.bombs.AH6_SMOKE_BLUE
 weapons.bombs.AH6_SMOKE_GREEN
 weapons.bombs.AH6_SMOKE_RED
@@ -124,11 +124,13 @@ weapons.bombs.CBU_103	CBU-103 WCMD	INS	inertial guided
 weapons.bombs.CBU_105	CBU-105 WCMD	INS	inertial guided
 weapons.bombs.CBU_52B
 weapons.bombs.CBU_87
-weapons.bombs.CBU_97
+weapons.bombs.CBU_97	CBU-97 SFW	Cluster bomb
 weapons.bombs.CBU_99
 weapons.bombs.Durandal
 weapons.bombs.EWR SBORKA Air [21624lb]
 weapons.bombs.EWR SBORKA Skid [21624lb]
+weapons.bombs.F16V_GBU39	F16V GBU-39/B SDB (bomb ID)	GPS	GPS guided	GPS/INS
+weapons.bombs.F16V_GBU53	F16V GBU-53/B SDB II (bomb ID)	StormBreaker
 weapons.bombs.FAB_100
 weapons.bombs.FAB_100M
 weapons.bombs.FAB_100SV
@@ -225,6 +227,9 @@ weapons.bombs.OH6_SMOKE_GREEN
 weapons.bombs.OH6_SMOKE_RED
 weapons.bombs.OH6_SMOKE_YELLOW
 weapons.bombs.P-50T
+weapons.bombs.POBIT_F16V_AGM154C	POBIT F16V AGM154C JSOW (bomb ID)	GPS	GPS guided	GPS/INS
+weapons.bombs.POBIT_F16V_GBU54	POBIT F16V GBU-54 LJDAM	laser	laser guided	GPS	GPS guided	GPS/INS
+weapons.bombs.POBIT_F16V_LJDAM_ER	POBIT F16V GBU-62 LJDAM-ER	laser	laser guided	GPS	GPS guided	GPS/INS
 weapons.bombs.PTAB_2_5KO
 weapons.bombs.RBK_250
 weapons.bombs.RBK_250_275_AO_1SCH
@@ -422,10 +427,10 @@ weapons.containers.F-18-FLIR-POD
 weapons.containers.F-18-LDT-POD
 weapons.containers.F100_CAMERA_KA71A
 weapons.containers.F100_CAMERA_P2
-weapons.containers.F16V_aaq13_pod_5L
-weapons.containers.F16V_aux_pod
-weapons.containers.F16V_cft_aux_aux_02
-weapons.containers.F16V_pids_plus_POBIT_F16V_PIDS_FIT_0001
+weapons.containers.F16V_aaq13_pod_5L	F16V AN/AAQ-13 navigation pod (5L)	LANTIRN
+weapons.containers.F16V_aux_pod	F16V AUX pod (Type 1)
+weapons.containers.F16V_cft_aux_aux_02	F16V CFT AUX pod
+weapons.containers.F16V_pids_plus_POBIT_F16V_PIDS_FIT_0001	POBIT F16V PIDS+ (ALQ-165 jammer, AAR-57 MWS)
 weapons.containers.F4-PILON
 weapons.containers.Fantasm
 weapons.containers.FAS
@@ -490,6 +495,9 @@ weapons.containers.Otokar_Cobra
 weapons.containers.OV-10A_Paratrooper
 weapons.containers.PAVETACK
 weapons.containers.PKT_7_62
+weapons.containers.POBIT_F16V_AUX_Type2	POBIT F16V AUX pod (Type 2)
+weapons.containers.POBIT_F16V_AUX_Type3	POBIT F16V AUX pod (Type 3)
+weapons.containers.POBIT_F16V_AWW13	POBIT F16V AN/AWW-13 data link pod
 weapons.containers.R-73U
 weapons.containers.rearCargoSeats
 weapons.containers.rightSeat
@@ -535,7 +543,8 @@ weapons.droptanks.F-15E_Drop_Tank_Empty
 weapons.droptanks.F-16-PTB-N2
 weapons.droptanks.f-18c-ptb
 weapons.droptanks.F15-PTB
-weapons.droptanks.F16V_cft_aux_cft_03
+weapons.droptanks.F16V_cft_aux_cft_03	F16V CFT conformal fuel tank (AUX, 3060 lb)
+weapons.droptanks.F16V_cft_tank	F16V CFT conformal fuel tank (3060 lb)
 weapons.droptanks.F4-BAK-C
 weapons.droptanks.F4-BAK-L
 weapons.droptanks.F4U-1D_Drop_Tank_Aux
@@ -758,8 +767,8 @@ weapons.gunmounts.UH-60L GAU-19
 weapons.gunmounts.UH60_M134
 weapons.gunmounts.UH60L_M134
 weapons.gunmounts.UPK_23_25
-weapons.missiles.ADM_141A
-weapons.missiles.ADM_141B
+weapons.missiles.ADM_141A	ADM-141A TALD	TALD	TALDs
+weapons.missiles.ADM_141B	ADM-141B TALD	TALD	TALDs
 weapons.missiles.AGM_114	AGM-114L Longbow Hellfire
 weapons.missiles.AGM_114K	AGM-114K Hellfire	laser	laser guided
 weapons.missiles.AGM_114N	AGM-114N Hellfire
@@ -767,21 +776,21 @@ weapons.missiles.AGM_119	AGM-119 Penguin	ASM
 weapons.missiles.AGM_122	AGM-122A Sidearm	ARM
 weapons.missiles.AGM_12A
 weapons.missiles.AGM_12B
-weapons.missiles.AGM_12C_ED
+weapons.missiles.AGM_12C_ED	AGM-12C Bullpup
 weapons.missiles.AGM_130
 weapons.missiles.AGM_154	AGM-154C JSOW	GPS	GPS guided	GPS/INS
 weapons.missiles.AGM_154A	AGM-154A JSOW	GPS	GPS guided	GPS/INS
 weapons.missiles.AGM_154B	AGM-154B JSOW	GPS	GPS guided	GPS/INS
 weapons.missiles.AGM_45A	AGM-45A Shrike	ARM
 weapons.missiles.AGM_45B	AGM-45B Shrike	ARM
-weapons.missiles.AGM_65A
-weapons.missiles.AGM_65B
-weapons.missiles.AGM_65D
+weapons.missiles.AGM_65A	AGM-65A Maverick	TV guided
+weapons.missiles.AGM_65B	AGM-65B Maverick	TV guided
+weapons.missiles.AGM_65D	AGM-65D Maverick	infrared	IIR
 weapons.missiles.AGM_65E	AGM-65E Maverick	laser	laser guided
 weapons.missiles.AGM_65F	AGM-65F Maverick	infrared	IIR	ASM
-weapons.missiles.AGM_65G
-weapons.missiles.AGM_65H
-weapons.missiles.AGM_65K
+weapons.missiles.AGM_65G	AGM-65G Maverick	infrared	IIR
+weapons.missiles.AGM_65H	AGM-65H Maverick	CCD
+weapons.missiles.AGM_65K	AGM-65K Maverick	CCD
 weapons.missiles.AGM_65L	AGM-65E2/L Maverick	AGM-65L	laser	laser guided
 weapons.missiles.AGM_78A	AGM-78A Standard ARM	ARM
 weapons.missiles.AGM_78B	AGM-78B Standard ARM	ARM
@@ -791,31 +800,31 @@ weapons.missiles.AGM_84E	AGM-84E SLAM	GPS	GPS/INS	infrared	IIR
 weapons.missiles.AGM_84H	AGM-84H SLAM-ER	GPS	GPS/INS	infrared	IIR
 weapons.missiles.AGM_86
 weapons.missiles.AGM_86C
-weapons.missiles.AGM_88	AGM-88C HARM	ARM
+weapons.missiles.AGM_88	AGM-88C HARM	ARM	HARMs
 weapons.missiles.AGR_20_M282	AGR-20 APKWS (M282)	laser	laser guided
 weapons.missiles.AGR_20A	AGR-20A APKWS	laser	laser guided
-weapons.missiles.AIM_120	AIM-120B AMRAAM	AIM-120
-weapons.missiles.AIM_120C	AIM-120C AMRAAM
-weapons.missiles.AIM_54
-weapons.missiles.AIM_54A_Mk47
-weapons.missiles.AIM_54A_Mk60
-weapons.missiles.AIM_54C_Mk47
-weapons.missiles.AIM_54C_Mk60
-weapons.missiles.AIM_7
-weapons.missiles.AIM_9
-weapons.missiles.AIM_9X
-weapons.missiles.AIM-7E
-weapons.missiles.AIM-7E-2
-weapons.missiles.AIM-7F
-weapons.missiles.AIM-7MH
-weapons.missiles.AIM-7P
-weapons.missiles.AIM-9E
-weapons.missiles.AIM-9J
-weapons.missiles.AIM-9JULI
-weapons.missiles.AIM-9L
-weapons.missiles.AIM-9P
-weapons.missiles.AIM-9P3
-weapons.missiles.AIM-9P5
+weapons.missiles.AIM_120	AIM-120B AMRAAM	AIM-120	Fox 3	Fox Three
+weapons.missiles.AIM_120C	AIM-120C AMRAAM	Fox 3	Fox Three
+weapons.missiles.AIM_54	AIM-54 Phoenix	Fox 3	Fox Three
+weapons.missiles.AIM_54A_Mk47	AIM-54A Mk 47 Phoenix	Fox 3	Fox Three
+weapons.missiles.AIM_54A_Mk60	AIM-54A Mk 60 Phoenix	Fox 3	Fox Three
+weapons.missiles.AIM_54C_Mk47	AIM-54C Mk 47 Phoenix	Fox 3	Fox Three
+weapons.missiles.AIM_54C_Mk60	AIM-54C Mk 60 Phoenix	Fox 3	Fox Three
+weapons.missiles.AIM_7	AIM-7 Sparrow
+weapons.missiles.AIM_9	AIM-9 Sidewinder
+weapons.missiles.AIM_9X	AIM-9X Sidewinder
+weapons.missiles.AIM-7E	AIM-7E Sparrow
+weapons.missiles.AIM-7E-2	AIM-7E-2 Sparrow
+weapons.missiles.AIM-7F	AIM-7F Sparrow
+weapons.missiles.AIM-7MH	AIM-7MH Sparrow
+weapons.missiles.AIM-7P	AIM-7P Sparrow
+weapons.missiles.AIM-9E	AIM-9E Sidewinder
+weapons.missiles.AIM-9J	AIM-9J Sidewinder
+weapons.missiles.AIM-9JULI	AIM-9JULI Sidewinder
+weapons.missiles.AIM-9L	AIM-9L Sidewinder
+weapons.missiles.AIM-9P	AIM-9P Sidewinder
+weapons.missiles.AIM-9P3	AIM-9P3 Sidewinder
+weapons.missiles.AIM-9P5	AIM-9P5 Sidewinder
 weapons.missiles.AKD-10
 weapons.missiles.ALARM	ALARM	ARM
 weapons.missiles.AM39	AM39 Exocet	ASM
@@ -840,15 +849,15 @@ weapons.missiles.CM-802AKG	CM-802AKG	ASM
 weapons.missiles.DWS39_MJ1
 weapons.missiles.DWS39_MJ1_MJ2
 weapons.missiles.DWS39_MJ2
-weapons.missiles.F16V_GBU39	GBU-39/B SDB (F-16V mod)	GPS	GPS guided	GPS/INS
-weapons.missiles.F16V_GBU53
+weapons.missiles.F16V_GBU39	F16V GBU-39/B SDB (missile ID)	GPS	GPS guided	GPS/INS
+weapons.missiles.F16V_GBU53	F16V GBU-53/B SDB II (missile ID)	StormBreaker
 weapons.missiles.GAR-8
 weapons.missiles.GB-6	GB-6	GPS	GPS guided	GPS/INS
 weapons.missiles.GB-6-HE	GB-6-HE	GPS	GPS guided	GPS/INS
 weapons.missiles.GB-6-SFW	GB-6-SFW	GPS	GPS guided	GPS/INS
 weapons.missiles.HB_AGM_78	AGM-78 Standard ARM (Heatblur)	ARM
-weapons.missiles.HB-AIM-7E
-weapons.missiles.HB-AIM-7E-2
+weapons.missiles.HB-AIM-7E	AIM-7E Sparrow (Heatblur)
+weapons.missiles.HB-AIM-7E-2	AIM-7E-2 Sparrow (Heatblur)
 weapons.missiles.HJ-12
 weapons.missiles.HOT3_MBDA
 weapons.missiles.Igla_1E
@@ -862,7 +871,7 @@ weapons.missiles.LD-10	LD-10	ARM
 weapons.missiles.LS_6	LS-6-250	GPS	GPS guided	GPS/INS
 weapons.missiles.LS_6_500	LS-6-500	GPS	GPS guided	GPS/INS
 weapons.missiles.Matra Super 530D
-weapons.missiles.MICA_R
+weapons.missiles.MICA_R	MICA R	Fox 3	Fox Three
 weapons.missiles.MICA_T
 weapons.missiles.Mistral
 weapons.missiles.MMagicII
@@ -870,20 +879,29 @@ weapons.missiles.OH_6_FIM_92
 weapons.missiles.OH58D_FIM_92
 weapons.missiles.P_24R
 weapons.missiles.P_24T
-weapons.missiles.P_27P
-weapons.missiles.P_27PE
-weapons.missiles.P_27T
-weapons.missiles.P_27TE
+weapons.missiles.P_27P	R-27R Alamo	AA-10
+weapons.missiles.P_27PE	R-27ER Alamo	AA-10
+weapons.missiles.P_27T	R-27T Alamo	AA-10
+weapons.missiles.P_27TE	R-27ET Alamo	AA-10
 weapons.missiles.P_33E
 weapons.missiles.P_40R
 weapons.missiles.P_40T
 weapons.missiles.P_60
-weapons.missiles.P_73
-weapons.missiles.P_77
-weapons.missiles.PL-12
+weapons.missiles.P_73	R-73 Archer	AA-11
+weapons.missiles.P_77	R-77 Adder	AA-12	Fox 3	Fox Three
+weapons.missiles.PL-12	PL-12	Fox 3	Fox Three
 weapons.missiles.PL-5EII
 weapons.missiles.PL-8A
 weapons.missiles.PL-8B
+weapons.missiles.POBIT_F16V_AGM154C	POBIT F16V AGM154C JSOW (missile ID)	GPS	GPS guided	GPS/INS
+weapons.missiles.POBIT_F16V_AGM158	POBIT F16V AGM158B JASSM-ER
+weapons.missiles.POBIT_F16V_AGM84H	POBIT F16V AGM84H SLAM-ER
+weapons.missiles.POBIT_F16V_AGM84K	POBIT F16V AGM84K SLAM-ER
+weapons.missiles.POBIT_F16V_AGM88E	POBIT F16V AGM88E HARM	ARM	HARMs
+weapons.missiles.POBIT_F16V_AGM88F	POBIT F16V AGM88F HARM	ARM	HARMs
+weapons.missiles.POBIT_F16V_APKWS_M151_ROUND	POBIT F16V APKWS M151 HE	laser	laser guided
+weapons.missiles.POBIT_F16V_APKWS_M282_ROUND	POBIT F16V APKWS M282 MPP	laser	laser guided
+weapons.missiles.POBIT_F16V_SIAW	POBIT F16V AGM88J HARM (SiAW)	ARM	HARMs
 weapons.missiles.R_530F_EM
 weapons.missiles.R_530F_IR
 weapons.missiles.R_550
@@ -908,7 +926,7 @@ weapons.missiles.RB75B
 weapons.missiles.RB75T
 weapons.missiles.RS2US
 weapons.missiles.S_25L	S-25L	laser	laser guided
-weapons.missiles.SD-10
+weapons.missiles.SD-10	SD-10	Fox 3	Fox Three
 weapons.missiles.Sea_Eagle	Sea Eagle	ASM
 weapons.missiles.SPIKE_ER
 weapons.missiles.SPIKE_ER2
