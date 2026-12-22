@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
-using static FootholdConfigManager.MissionCopyCatalog;
 
 namespace FootholdConfigManager;
 
@@ -11,6 +10,10 @@ namespace FootholdConfigManager;
 internal sealed class MissionCopyTable : Dictionary<object,object>
 {
     internal int Start, End;
+    private static void Require(bool ok, string reason)
+    {
+        if (!ok) throw new InvalidDataException(reason);
+    }
     internal static readonly UTF8Encoding Utf8 = new(false,true);
     internal MissionCopyTable Table(object key) => this.GetValueOrDefault(key) as MissionCopyTable
         ?? throw new InvalidDataException("Expected a mission table at " + key);
@@ -127,12 +130,7 @@ internal sealed class MissionCopyTable : Dictionary<object,object>
                 country["static"] = existing;
             }
         }
-        using var sha = SHA256.Create();
-        using var stream = new CryptoStream(Stream.Null,sha,CryptoStreamMode.Write);
-        using var writer = new BinaryWriter(stream,Utf8,true);
-        Write(reduced);
-        writer.Flush(); stream.FlushFinalBlock();
-        return Convert.ToHexString(sha.Hash!);
+        return reduced.Fingerprint();
 
         static MissionCopyTable Clone(MissionCopyTable value)
         {
@@ -140,6 +138,17 @@ internal sealed class MissionCopyTable : Dictionary<object,object>
             foreach (var e in value) result.Add(e.Key,e.Value);
             return result;
         }
+    }
+
+    internal string Fingerprint()
+    {
+        using var sha = SHA256.Create();
+        using var stream = new CryptoStream(Stream.Null,sha,CryptoStreamMode.Write);
+        using var writer = new BinaryWriter(stream,Utf8,true);
+        Write(this);
+        writer.Flush(); stream.FlushFinalBlock();
+        return Convert.ToHexString(sha.Hash!);
+
         void Write(object value)
         {
             switch (value)

@@ -10,6 +10,21 @@ internal sealed record FileUpdateInspection(string Path, string GroupId, string 
     public bool IdentityOverridesName { get; init; }
     public bool IsCurrentVersion { get; init; }
     public MissionPathIdentity? SourceIdentity { get; init; }
+    internal IReadOnlyList<string> CustomScripts { get; init; } = [];
+    internal string CustomScriptWarning
+    {
+        get
+        {
+            if (State != FileUpdateInspectionState.Compatible || CustomScripts.Count == 0) return "";
+            var title = CustomScripts.Count == 1
+                ? ManagerLocalization.Translate("Custom Lua script detected")
+                : ManagerLocalization.Translate("Custom Lua scripts detected");
+            var names = string.Join(", ", CustomScripts.Take(3));
+            if (CustomScripts.Count > 3) names += ManagerLocalization.Translate(" and {0} more", CustomScripts.Count - 3);
+            return title + " — " + names + Environment.NewLine + ManagerLocalization.Translate(
+                "The update keeps your custom scripts. Changes to groups, units or functions may affect them. Test them after updating.");
+        }
+    }
 }
 internal sealed record MissionFilesUpdatesPresentation(bool ManagerVerifiedCurrent, string ManagerStatus,
     string ReleaseTitle, bool FilesOnlyAvailable, IReadOnlyList<(string Id, string Name, string Provenance)> Instances);
@@ -362,7 +377,7 @@ internal sealed class MissionFileUpdateService : IDisposable
                     if (updates is not null)
                     {
                         _quota.ReserveStagedBytes(updates.Size);
-                        var manifest = Path.Combine(directory, MissionCopyCatalog.AssetName);
+                        var manifest = Path.Combine(directory, updates.Name);
                         await _transport.DownloadAsync(updates.DownloadUri,updates.Size,updates.Sha256,manifest,token).ConfigureAwait(false);
                         var bytes = await File.ReadAllBytesAsync(manifest,token).ConfigureAwait(false);
                         if (FilePatchEnvelope.Digest(bytes) != updates.Sha256) throw new InvalidDataException("Manifest changed.");
@@ -823,7 +838,8 @@ internal sealed class MissionFileUpdateService : IDisposable
             try
             {
                 _archives++;
-                var archive = _transport.InspectArchive(source.Path, _quota, n => n is "mission" or "l10n/DEFAULT/mapResource" || IsConfig(n) || n == ReceiptPath, true, token);
+                var archive = _transport.InspectArchive(source.Path, _quota, n => n is "mission" or "l10n/DEFAULT/mapResource" || IsConfig(n) || n == ReceiptPath
+                    || _copies?.HasLayouts == true && n is "l10n/DEFAULT/dictionary" or "options", true, token);
                 checking = checking with { SourceIdentity = new(source.Path, true, archive.Length, archive.Sha256) };
                 foreach (var member in archive.Members)
                     if (member.Length != 0 || !member.Name.Equals("DTC/",StringComparison.OrdinalIgnoreCase))
@@ -860,6 +876,7 @@ internal sealed class MissionFileUpdateService : IDisposable
                         ContentSha256 = MissionUpdateProgress.ContentIdentity(archive.Members)
                     };
                     view = checking with { State = FileUpdateInspectionState.Compatible, ProposedOutputName = output,
+                        CustomScripts = edits.CustomScripts,
                         Reason = $"{identity.Map} · {identity.Version} → {plan.Target.TargetScriptVersion} · verified mission copy" };
                     row = prepared;
                     _rows[source.Path] = (source.Length, source.LastWriteTimeUtc, view, row);

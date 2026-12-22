@@ -880,7 +880,7 @@ internal sealed partial class MainForm
         internal bool UpdateInstanceConfigs;
         internal Point ScrollPosition;
     }
-    private sealed record MissionFileRow(Panel Surface, WeatherCheckBox Check, Label Name, Label File, Label Status);
+    private sealed record MissionFileRow(Panel Surface, WeatherCheckBox Check, Label Name, Label File, Label Status, Label Warning);
     private sealed record MissionFileGroup(TableLayoutPanel Surface, TableLayoutPanel Rows, WeatherCheckBox Check,
         Button Disclosure, Label Summary, Label Name);
 
@@ -1230,6 +1230,7 @@ internal sealed partial class MainForm
         {
             var old = _missionFileRows[path];
             _missionFilesLabels.Remove(old.Name); _missionFilesLabels.Remove(old.File); _missionFilesLabels.Remove(old.Status);
+            _missionFilesLabels.Remove(old.Warning);
             old.Surface.Dispose(); _missionFileRows.Remove(path); _missionFilesState.Selected.Remove(path); _missionFilesState.Candidates.Remove(path);
         }
         foreach (var (path, candidate) in changed)
@@ -1274,9 +1275,11 @@ internal sealed partial class MainForm
                 var name = MissionFilesLabel(candidate.FriendlyName, 1, FontStyle.Bold);
                 var file = MissionFilesLabel(Path.GetFileName(path), .9f);
                 var status = MissionFilesLabel(candidate.Reason, .9f);
-                name.Dock = file.Dock = status.Dock = DockStyle.None;
-                surface.Controls.AddRange([check, name, file, status]);
-                row = new MissionFileRow(surface, check, name, file, status);
+                var warning = MissionFilesLabel("", .9f);
+                warning.UseMnemonic = false;
+                name.Dock = file.Dock = status.Dock = warning.Dock = DockStyle.None;
+                surface.Controls.AddRange([check, name, file, status, warning]);
+                row = new MissionFileRow(surface, check, name, file, status, warning);
                 _missionFileRows.Add(path, row);
                 AddMissionFilesControl(group.Rows, surface);
                 check.CheckedChanged += (_, _) => {
@@ -1298,6 +1301,10 @@ internal sealed partial class MainForm
             try
             {
                 row.Name.Text = candidate.FriendlyName; row.File.Text = Path.GetFileName(path); row.Status.Text = MissionFilesRowStatus(candidate);
+                var warningText = candidate.CustomScriptWarning;
+                geometryChanged |= row.Warning.Text != warningText;
+                row.Warning.Text = warningText;
+                row.Warning.Visible = warningText.Length > 0;
                 _toolTip.SetToolTip(row.Status, candidate.Reason);
                 row.Check.Enabled = candidate.SourceIdentity is not null
                     || candidate.ProposedOutputName is not null && (candidate.IsCurrentVersion || candidate.State == FileUpdateInspectionState.Compatible);
@@ -1372,6 +1379,7 @@ internal sealed partial class MainForm
                     && (currentVersion || compatible || _missionFilesState.Candidates[path].SourceIdentity is not null);
                 if (!row.Check.Enabled && !_missionDownloadBusy && !_configLoadingOperation) _missionFilesState.Selected.Remove(path);
                 row.Status.ForeColor = currentVersion ? BrandColor : compatible ? (_darkMode ? Color.FromArgb(91, 230, 90) : Color.FromArgb(30, 119, 44)) : HelpTextColor;
+                row.Warning.ForeColor = _darkMode ? Color.FromArgb(244, 178, 70) : Color.FromArgb(134, 75, 0);
                 var selected = _missionFilesState.Selected.Contains(path);
                 if (row.Check.Checked != selected || row.Surface.BackColor != (selected ? (_darkMode ? Color.FromArgb(26, 45, 61) : SelectionBackground) : MainBackground))
                 {
@@ -1534,7 +1542,16 @@ internal sealed partial class MainForm
                 row.Name.MaximumSize = row.File.MaximumSize = new Size(textWidth, 0);
                 row.Name.SetBounds(Zoomed(50), Zoomed(4), textWidth, row.Name.GetPreferredSize(new Size(textWidth, 0)).Height);
                 row.File.SetBounds(Zoomed(50), row.Name.Bottom, textWidth, row.File.GetPreferredSize(new Size(textWidth, 0)).Height);
-                row.Surface.Height = row.File.Bottom + Zoomed(7);
+                var bottom = row.File.Bottom;
+                if (row.Warning.Text.Length > 0)
+                {
+                    var widthForWarning = Math.Max(70, leftWidth - Zoomed(54));
+                    row.Warning.MaximumSize = new Size(widthForWarning, 0);
+                    row.Warning.SetBounds(Zoomed(50), bottom + Zoomed(3), widthForWarning,
+                        row.Warning.GetPreferredSize(new Size(widthForWarning, 0)).Height);
+                    bottom = row.Warning.Bottom;
+                }
+                row.Surface.Height = bottom + Zoomed(7);
                 row.Check.SetBounds(Zoomed(14), Zoomed(10), Zoomed(24), Zoomed(24));
                 row.Status.Location = new Point(leftWidth - statusWidth, Zoomed(12));
             }

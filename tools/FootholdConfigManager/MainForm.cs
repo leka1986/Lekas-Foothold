@@ -10876,7 +10876,7 @@ internal sealed partial class MainForm : Form
     {
         return _document is not null &&
                _pendingNewItemSession?.IsPending(table.Key, value) == true &&
-               IsCommentWhenVisiblePolicy(table) &&
+               TracksNewBucketItems(table) &&
                VisibleWhenMatches(_document, table.GuiVisibleWhen!) &&
                _document.GetManagedStringListValues(table)?.Contains(value) != true;
     }
@@ -11010,7 +11010,7 @@ internal sealed partial class MainForm : Form
         }
 
         var displayedTables = items
-            .Where(item => item.StringListTable is not null && IsCommentWhenVisiblePolicy(item.StringListTable))
+            .Where(item => item.StringListTable is not null && TracksNewBucketItems(item.StringListTable))
             .Select(item => item.StringListTable!)
             .ToDictionary(table => table.Key, table => _document.GetManagedStringListValues(table), StringComparer.Ordinal);
         if (displayedTables.Count == 0)
@@ -15420,7 +15420,8 @@ internal sealed partial class MainForm : Form
         var managed = knownManaged ?? _document?.GetManagedStringListValues(table);
         var activeItems = GetStringListItemsInSourceOrder(table)
             .Where(item => managed?.Contains(item.Value) != true)
-            .Select(item => new StringListBucketItem(item.Value, item, IsActive: true, CatalogOnly: false, IsNew: false))
+            .Select(item => new StringListBucketItem(item.Value, item, IsActive: true, CatalogOnly: false,
+                IsNew: table.UsesIncomingDefault && IsPendingBucketNewItem(table, item.Value)))
             .ToList();
         var inactiveItems = GetInactiveStringListBucketItems(table, managed);
 
@@ -23287,10 +23288,10 @@ internal sealed partial class MainForm : Form
         foreach (var newTable in newDocument.StringListTables.ToList())
         {
             var currentTable = currentDocument.StringListTables.FirstOrDefault(table => table.Key.Equals(newTable.Key, StringComparison.Ordinal));
-            if (IsCommentWhenVisiblePolicy(newTable) &&
-                VisibleWhenMatches(currentDocument, newTable.GuiVisibleWhen!))
+            if (newTable.UsesIncomingDefault ||
+                (IsCommentWhenVisiblePolicy(newTable) && VisibleWhenMatches(currentDocument, newTable.GuiVisibleWhen!)))
             {
-                ApplyVisibleNewItemPolicy(
+                ApplyBucketNewItemPolicy(
                     currentDocument,
                     currentTable,
                     newDocument,
@@ -23341,6 +23342,9 @@ internal sealed partial class MainForm : Form
         }
     }
 
+    private static bool TracksNewBucketItems(ConfigStringListTable table) =>
+        table.UsesIncomingDefault || IsCommentWhenVisiblePolicy(table);
+
     private static bool IsCommentWhenVisiblePolicy(ConfigStringListTable table)
     {
         return string.Equals(
@@ -23349,7 +23353,7 @@ internal sealed partial class MainForm : Form
             StringComparison.OrdinalIgnoreCase);
     }
 
-    private static void ApplyVisibleNewItemPolicy(
+    private static void ApplyBucketNewItemPolicy(
         ConfigDocument currentDocument,
         ConfigStringListTable? currentTable,
         ConfigDocument newDocument,
@@ -23380,6 +23384,11 @@ internal sealed partial class MainForm : Form
             }
         }
 
+        // Capture the incoming defaults before the player's table replaces the template.
+        var useDefaults = incomingTable.UsesIncomingDefault;
+        var activeDefaults = useDefaults && currentTable is not null && genuinelyNewValues.Count > 0
+            ? incomingTable.Items.Select(item => item.Value).ToHashSet(StringComparer.Ordinal)
+            : null;
         if (currentTable is not null)
         {
             var sameBody = currentDocument.TryGetTableBlockText(incomingTable.Key, out var currentBlock) &&
@@ -23391,7 +23400,7 @@ internal sealed partial class MainForm : Form
                     "Could not preserve the current table body for " + incomingTable.Key + ".");
             }
         }
-        else
+        else if (!useDefaults)
         {
             foreach (var activeItem in incomingTable.Items.ToList())
             {
@@ -23403,7 +23412,10 @@ internal sealed partial class MainForm : Form
             table.Key.Equals(incomingTable.Key, StringComparison.Ordinal));
         foreach (var value in genuinelyNewValues)
         {
-            newDocument.AddCommentedStringListItem(mergedTable, value);
+            if (activeDefaults?.Contains(value) == true)
+                newDocument.AddStringListItem(mergedTable, value);
+            else if (!useDefaults || currentTable is not null)
+                newDocument.AddCommentedStringListItem(mergedTable, value);
             preview.ImportedBucketNewItems.Add(new ImportedBucketNewItem(
                 incomingTable.Section,
                 incomingTable.Key,

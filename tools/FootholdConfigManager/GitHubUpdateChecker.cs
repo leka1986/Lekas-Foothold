@@ -406,11 +406,14 @@ internal sealed class GitHubUpdateChecker
         var weaponCatalogInvalid = false;
         var ids = new HashSet<long>();
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var updateName = entries.EnumerateArray().Any(a => a.ValueKind == JsonValueKind.Object
+            && ReadString(a,"name",false) == MissionCopyCatalog.LayoutAssetName && ReadString(a,"state",false) == "uploaded")
+            ? MissionCopyCatalog.LayoutAssetName : MissionCopyCatalog.AssetName;
         foreach (var entry in entries.EnumerateArray())
         {
             if (entry.ValueKind != JsonValueKind.Object) throw new InvalidDataException(ManagerLocalization.Translate("GitHub returned an invalid release asset."));
             var name = ReadString(entry, "name", false);
-            var isUpdates = name.Equals(MissionCopyCatalog.AssetName, StringComparison.Ordinal);
+            var isUpdates = name.Equals(updateName, StringComparison.Ordinal);
             var isEnvelope = name.Equals("foothold-files.json", StringComparison.Ordinal);
             var isWeaponCatalog = name.Equals(ReleaseWeaponCatalog.AssetName, StringComparison.Ordinal);
             if (ReadString(entry, "state", false) != "uploaded" ||
@@ -567,7 +570,8 @@ internal sealed class GitHubUpdateChecker
         && asset.Sha256 is { } digest && Regex.IsMatch(digest, @"\A[0-9a-f]{64}\z", RegexOptions.CultureInvariant);
 
     internal static bool ValidMissionUpdates(MissionReleaseAsset asset, string tag) =>
-        asset.Id > 0 && asset.Name == MissionCopyCatalog.AssetName && asset.Size is > 0 and <= 2 * 1024 * 1024
+        asset.Id > 0 && asset.Name is MissionCopyCatalog.AssetName or MissionCopyCatalog.LayoutAssetName
+        && asset.Size is > 0 and <= 2 * 1024 * 1024
         && ValidUrl(asset.DownloadUri?.AbsoluteUri, "github.com", "/leka1986/Lekas-Foothold/releases/download/" + tag + "/" + asset.Name)
         && asset.Sha256 is { } digest && Regex.IsMatch(digest, @"\A[0-9a-f]{64}\z", RegexOptions.CultureInvariant);
 

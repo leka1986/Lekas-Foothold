@@ -8,13 +8,19 @@ namespace FootholdConfigManager;
 internal sealed class MissionCopyCatalog
 {
     internal const string AssetName = "foothold-mission-updates.json";
+    internal const string LayoutAssetName = "foothold-mission-updates-v2.json";
     internal const string Root = "l10n/DEFAULT/", MapFile = Root + "mapResource", Moose = "Moose_Foothold.lua";
     internal sealed record Package(string Tag, string Name, long Size, string Digest, string MissionDigest);
     internal sealed record Transition(string Family, string Map, Package Source, Package Target, int Planes, int Vehicles,
-        int Zones, string MooseKey, Dictionary<string,string> Scripts);
+        int Zones, string MooseKey, Dictionary<string,string> Scripts)
+    {
+        internal LayoutDetails? Layout { get; init; }
+    }
+    internal sealed record LayoutDetails(int Moved, Dictionary<string,string> Keys);
     private readonly Dictionary<MissionVersionStamp, Transition> _rules = new();
     private readonly Dictionary<Transition, MissionCopyPlan> _plans = new();
     private readonly Dictionary<string, byte[]> _scripts = new(StringComparer.Ordinal);
+    internal bool HasLayouts { get; }
     internal long RetainedBytes { get; private set; }
     private readonly MissionDownloadService _transport;
     private readonly PreparedMissionDownload _stage;
@@ -56,7 +62,8 @@ internal sealed class MissionCopyCatalog
             var root = doc.RootElement;
             Fields(root, "schema", "release", "transitions");
             var rows = root.GetProperty("transitions");
-            Require(root.GetProperty("schema").GetInt32() == 1 && Text(root, "release") == release.Tag
+            var schema = release.MissionUpdatesAsset?.Name == LayoutAssetName ? 2 : 1;
+            Require(root.GetProperty("schema").GetInt32() == schema && Text(root, "release") == release.Tag
                 && rows.GetArrayLength() is > 0 and <= 512, "Wrong mission update release or schema.");
             foreach (var row in rows.EnumerateArray())
             {
@@ -71,7 +78,19 @@ internal sealed class MissionCopyCatalog
                     && asset.Size == dst.Size && asset.Sha256 == dst.Digest && map.Length is > 0 and <= 80
                     && Regex.IsMatch(family, @"\A[A-Za-z0-9_-]{1,100}\z"), "Mission update does not match the release assets.");
                 var change = row.GetProperty("change");
-                Fields(change, "planes","vehicles","zones","moose","scripts");
+                LayoutDetails? layout = null;
+                if (schema == 2 && change.TryGetProperty("layout",out var details))
+                {
+                    Fields(change,"planes","vehicles","zones","moose","scripts","layout");
+                    Fields(details,"moved","keys");
+                    var moved = details.GetProperty("moved").GetInt32();
+                    var keys = details.GetProperty("keys").EnumerateObject()
+                        .ToDictionary(e=>e.Name,e=>e.Value.GetString() ?? "",StringComparer.Ordinal);
+                    Require(moved is >= 0 and <= 65536 && keys.Count <= 256,"Invalid layout operation count.");
+                    layout = new(moved,keys);
+                    HasLayouts = true;
+                }
+                else Fields(change, "planes","vehicles","zones","moose","scripts");
                 var scripts = new Dictionary<string,string>(StringComparer.Ordinal);
                 var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var e in change.GetProperty("scripts").EnumerateObject())
@@ -91,7 +110,7 @@ internal sealed class MissionCopyCatalog
                     Require(n is >= 0 and <= 4096, "Invalid operation count.");
                     return n;
                 }
-                var rule = new Transition(family,map,src,dst,Count("planes"),Count("vehicles"),Count("zones"),key,scripts);
+                var rule = new Transition(family,map,src,dst,Count("planes"),Count("vehicles"),Count("zones"),key,scripts) { Layout = layout };
                 Require(_rules.TryAdd(new(MissionVersionStamp.NormalizeVersion(src.Tag),map),rule), "Ambiguous mission update.");
             }
         }
@@ -111,7 +130,7 @@ internal sealed class MissionCopyCatalog
         var target = Read(rule.Target, true);
         plan = MissionCopyPlan.Create(rule, source, target, token);
         var unique = plan.Defaults.Values.Where(b => !_scripts.ContainsKey(b.Sha256)).DistinctBy(b => b.Sha256).ToArray();
-        var length = unique.Sum(b => b.Length);
+        var length = unique.Sum(b => b.Length) + plan.LayoutBytes;
         _stage.ReserveCapturedBytes(length);
         RetainedBytes += length;
         foreach (var blob in unique) _scripts.Add(blob.Sha256, target.Captures[blob.Name]);
@@ -134,6 +153,7 @@ internal sealed class MissionCopyCatalog
             using (var output = new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None))
                 MissionDownloadService.CopyBounded(input,output,entry.Length,_limits.MizBytes,entry.Crc32,token);
             var archive = _transport.InspectArchive(path,scratch,n => n is "mission" or MapFile ||
+                rule.Layout != null && incoming && n == "warehouses" ||
                 n.StartsWith(Root,StringComparison.Ordinal) && (incoming && n.EndsWith(".lua",StringComparison.Ordinal)
                 || RuntimeSettings.SupportedConfigFileNames.Contains(n[Root.Length..])),true,token);
             Require(archive.Sha256.Equals(package.MissionDigest,StringComparison.OrdinalIgnoreCase), "Release mission hash differs.");

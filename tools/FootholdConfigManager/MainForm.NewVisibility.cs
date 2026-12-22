@@ -64,7 +64,7 @@ internal sealed partial class MainForm
                 }
             }
             if (!hasBucketItems && _pendingNewItemSession is not null &&
-                item.StringListTable is { } table && IsCommentWhenVisiblePolicy(table) &&
+                item.StringListTable is { } table && TracksNewBucketItems(table) &&
                 stored?.TryGetValue(table.Key, out var values) == true)
             {
                 var managed = _document.GetManagedStringListValues(table);

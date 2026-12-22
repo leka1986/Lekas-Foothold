@@ -72,6 +72,7 @@ internal sealed class ConfigStringListTable
     public bool GuiTesting { get; init; }
     public string? InstallPolicy { get; init; }
     public string? NewItemPolicy { get; init; }
+    internal bool UsesIncomingDefault => string.Equals(NewItemPolicy?.Trim(), "useIncomingDefault", StringComparison.OrdinalIgnoreCase);
     internal IReadOnlyList<RequiredValueRule> RequiredValueRules { get; set; } = Array.Empty<RequiredValueRule>();
     public required int StartLineIndex { get; set; }
     public required int EndLineIndex { get; set; }
@@ -2233,7 +2234,7 @@ internal sealed partial class ConfigDocument
         foreach (var table in StringListTables.Where(table => !string.IsNullOrWhiteSpace(table.NewItemPolicy)))
         {
             var policy = table.NewItemPolicy!.Trim();
-            if (!policy.Equals(supportedPolicy, StringComparison.OrdinalIgnoreCase))
+            if (!table.UsesIncomingDefault && !policy.Equals(supportedPolicy, StringComparison.OrdinalIgnoreCase))
             {
                 errors.Add(table.Key + ": unsupported newItemPolicy '" + policy + "'.");
                 continue;
@@ -2241,17 +2242,17 @@ internal sealed partial class ConfigDocument
 
             if (!string.Equals(table.GuiEditor?.Trim(), "bucket", StringComparison.OrdinalIgnoreCase))
             {
-                errors.Add(table.Key + ": newItemPolicy '" + supportedPolicy + "' requires editor=\"bucket\".");
+                errors.Add(table.Key + ": newItemPolicy '" + policy + "' requires editor=\"bucket\".");
             }
 
             if (!string.Equals(table.InstallPolicy?.Trim(), "mergeRows", StringComparison.OrdinalIgnoreCase))
             {
-                errors.Add(table.Key + ": newItemPolicy '" + supportedPolicy + "' requires installPolicy=\"mergeRows\".");
+                errors.Add(table.Key + ": newItemPolicy '" + policy + "' requires installPolicy=\"mergeRows\".");
             }
 
             if (string.IsNullOrWhiteSpace(table.GuiVisibleWhen))
             {
-                errors.Add(table.Key + ": newItemPolicy '" + supportedPolicy + "' requires visibleWhen.");
+                errors.Add(table.Key + ": newItemPolicy '" + policy + "' requires visibleWhen.");
             }
         }
 

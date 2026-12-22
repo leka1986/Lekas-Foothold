@@ -5,7 +5,7 @@ using Table = FootholdConfigManager.MissionCopyTable;
 
 namespace FootholdConfigManager;
 
-internal sealed class MissionCopyPlan(Transition rule)
+internal sealed partial class MissionCopyPlan(Transition rule)
 {
     internal static string OutputName(string path, string oldVersion, string newVersion)
     {
@@ -27,6 +27,10 @@ internal sealed class MissionCopyPlan(Transition rule)
     private readonly Dictionary<string,string> _hashes = new(StringComparer.Ordinal);
     private readonly Dictionary<string,string> _refs = new(StringComparer.Ordinal);
     private Dictionary<(object,object),object[]> _statics = new();
+    private long _lastRule;
+    private string? _warehouse;
+    internal long LayoutBytes => rule.Layout == null ? 0 : _replaced.Sum(x=>2L*x.Block.Length);
+    private string Fingerprint(Table doc) => rule.Layout == null ? doc.Protected(_statics) : MissionLayout.Protected(doc);
     private string _before = "", _after = "";
     internal string? Previous => rule.MooseKey == "" ? null : rule.Scripts[rule.MooseKey];
     internal Dictionary<string,MissionArchiveMember> Defaults { get; } = new(StringComparer.Ordinal);
@@ -76,8 +80,17 @@ internal sealed class MissionCopyPlan(Transition rule)
             plan._refs.Add((string)k,(string)v);
         }
         plan.CheckMap(map,false,false);
-        plan.CheckMap(Parse(target,MapFile,token),true,false);
         var right = target.Members.ToDictionary(m => m.Name,StringComparer.Ordinal);
+        var targetMap = Parse(target,MapFile,token);
+        if (rule.Layout is { } layout)
+        {
+            MissionLayout.CheckMap(map,targetMap,rule.Scripts,rule.MooseKey,layout.Keys);
+            plan._warehouse = source.Members.FirstOrDefault(m=>m.Name=="warehouses")?.Sha256
+                ?? throw new InvalidDataException("Missing original warehouse data.");
+            if (plan._warehouse != right["warehouses"].Sha256)
+                plan.Defaults.Add("warehouses",right["warehouses"]);
+        }
+        else plan.CheckMap(targetMap,true,false);
         var expected = Proof(source);
         foreach (var pair in expected) plan._hashes.Add(pair.Key,pair.Value);
         var replacements = new List<FilePatchReplacement>();
@@ -110,10 +123,28 @@ internal sealed class MissionCopyPlan(Transition rule)
             "Unexpected change to release members.");
         var a = Parse(source,"mission",token);
         var b = Parse(target,"mission",token);
+        plan._lastRule = a.Table("trigrules").Keys.Cast<long>().DefaultIfEmpty().Max();
         var theatre = a.Text("theatre");
         plan.Target = new(rule.Family,theatre,rule.Source.MissionDigest,rule.Target.Tag[1..],rule.Target.MissionDigest,
             "","",replacements,[]);
         Require(MissionWarehouseService.GetMapVariant(plan.Target) == rule.Map,"Unexpected mission theatre.");
+        if (rule.Layout is { } approval)
+        {
+            Require(MissionLayout.Compare(a,b,approval.Keys) == (approval.Moved,rule.Planes,rule.Vehicles,rule.Zones),
+                "Publisher layout counts disagree.");
+            plan._before = plan.Fingerprint(a);
+            // The output retains the original failures, including when DCS added disabled defaults.
+            if (a.TryGetValue("failures",out var failures)) b["failures"] = failures;
+            plan._after = plan.Fingerprint(b);
+            var text = Table.Utf8.GetString(target.Captures["mission"]);
+            foreach (var name in MissionLayout.Blocks)
+            {
+                if (name is "trig" or "trigrules") continue;
+                var value = b.Table(name);
+                plan._replaced.Add(new([name],text[value.Start..value.End]));
+            }
+            return plan;
+        }
         plan._statics = a.StaticKeys();
         plan._before = a.Protected(plan._statics);
         plan._after = b.Protected(plan._statics);
@@ -225,32 +256,87 @@ internal sealed class MissionCopyPlan(Transition rule)
         }
     }
 
+    private static void CheckPlayer(Table doc,InspectedMissionArchive archive,CancellationToken token)
+    {
+        static double Number(Table row,string key) => row.GetValueOrDefault(key) switch
+        {
+            long i => i, double f => f, _ => throw new InvalidDataException("Invalid "+key+".")
+        };
+        var date=doc.Table("date");
+        var year=date.Id("Year");
+        var month=date.Id("Month");
+        var day=date.Id("Day");
+        Require(year is >=1 and <=9999 && month is >=1 and <=12 && day>=1 &&
+            day<=DateTime.DaysInMonth((int)year,(int)month),"Invalid mission date.");
+        Require(Number(doc,"start_time") is >=0 and <86400,"Invalid mission start time.");
+        doc.Table("forcedOptions");
+        doc.Table("weather").Table("clouds");
+        var wind=doc.Table("weather").Table("wind");
+        foreach (var level in new[]{"atGround","at2000","at8000"})
+        {
+            var layer=wind.Table(level);
+            Require(Number(layer,"speed")>=0 && Number(layer,"dir") is >=0 and <=360,"Invalid wind at "+level+".");
+        }
+        Require(archive.Captures.ContainsKey(Root+"dictionary") && archive.Captures.ContainsKey("options"),
+            "Missing briefing dictionary or options.");
+        var dictionary=Table.Parse(Table.Utf8.GetString(archive.Captures[Root+"dictionary"]),"dictionary",token);
+        foreach (var field in new[]{"descriptionText","descriptionBlueTask","descriptionRedTask","descriptionNeutralsTask","sortie"})
+            if (doc.Text(field) is { Length: >0 } id) dictionary.Text(id);
+        Table.Parse(Table.Utf8.GetString(archive.Captures["options"]),"options",token);
+    }
+
     internal MissionCopyEdits Review(InspectedMissionArchive archive, string sourcePath, CancellationToken token)
     {
         var hashes = Proof(archive);
         foreach (var name in hashes.Keys.Except(_hashes.Keys).ToArray())
             if (Cartridge.IsMatch(name) || name.Equals("DTC/",StringComparison.OrdinalIgnoreCase)
                 && archive.Members.Any(m => m.Name == name && m.Length == 0)) hashes.Remove(name);
+        if (rule.Layout != null)
+        {
+            Require(hashes.GetValueOrDefault(Config.Name) == _hashes[Config.Name],
+                "The embedded Config differs. Review its settings separately before updating.");
+            Require(archive.Members.Any(m=>m.Name=="warehouses" && m.Sha256==_warehouse),
+                "Local warehouse data differs from the original release.");
+        }
+        var resources = Parse(archive,MapFile,token);
+        var extra = PlayerBindings(resources,archive,hashes);
+        if (extra.Count>0 && rule.Layout?.Keys is { Count:>0 } keys)
+        {
+            using var zip=System.IO.Compression.ZipFile.OpenRead(sourcePath);
+            foreach (var k in extra)
+            {
+                token.ThrowIfCancellationRequested();
+                var name=resources.Text(k);
+                var entry=zip.GetEntry(Root+name)!;
+                var bytes=new byte[checked((int)entry.Length)];
+                using var input=entry.Open();
+                input.ReadExactly(bytes);
+                foreach (Match m in Regex.Matches(Encoding.Latin1.GetString(bytes),@"\bResKey_Action_[0-9]+\b",RegexOptions.ECMAScript))
+                    Require(!keys.ContainsKey(m.Value),name+" refers to a retiring script key "+m.Value+".");
+            }
+        }
         Require(hashes.Count == _hashes.Count && _hashes.All(e => hashes.GetValueOrDefault(e.Key) == e.Value),
             "Modified or missing script or mission resource.");
-        var resources = Parse(archive,MapFile,token);
-        CheckMap(resources,false,true);
-        byte[]? mapping = null;
+        var mapping = MergeBindings(archive,resources,token);
         if (Previous is { } previous)
         {
             var raw = Table.Utf8.GetString(archive.Captures[MapFile]);
             var at = raw.IndexOf(previous,StringComparison.Ordinal);
             Require(at >= 0 && at == raw.LastIndexOf(previous,StringComparison.Ordinal) &&
                 !archive.Members.Any(m => m.Name.Equals(Root+Moose,StringComparison.OrdinalIgnoreCase)),"MOOSE filename conflict.");
-            var changed = raw.Replace(previous,Moose,StringComparison.Ordinal);
-            CheckMap(Table.Parse(changed,"mapResource",token),true,true);
-            mapping = Table.Utf8.GetBytes(changed);
             CheckReferences(sourcePath,previous,token);
         }
         var doc = Parse(archive,"mission",token);
-        Require(doc.Protected(_statics) == _before,"Local groups, triggers or zones differ from the source.");
+        foreach (var field in new[]{"pictureFileNameServer","pictureFileNameB","pictureFileNameR","pictureFileNameN"})
+            if (doc.ContainsKey(field))
+                foreach (string key in doc.Table(field).Values)
+                    Require(Image(resources.Text(key)) && archive.Members.Any(m=>m.Name==Root+resources.Text(key)),
+                        "Missing briefing image.");
+        if (rule.Layout != null) CheckPlayer(doc,archive,token);
+        Require(Fingerprint(BaseDocument(doc,extra)) == _before,"Local groups, triggers or zones differ from the source.");
         CheckIds(doc,token);
         var edits = new List<Edit>();
+        var highest = TriggerEdits(doc,archive,edits);
         foreach (var op in _replaced)
         {
             var local = doc.At(op.Path);
@@ -262,11 +348,16 @@ internal sealed class MissionCopyPlan(Transition rule)
             Require(!parent.ContainsKey(op.Path[^1]),"Aircraft slot already taken.");
             edits.Add(new(parent.End-1,parent.End-1,"\n["+op.Path[^1]+"] = "+op.Block+",\n"));
         }
-        var patch = new MissionCopyEdits(this,mapping,edits.OrderBy(e=>e.Start).ToArray());
+        var patch = new MissionCopyEdits(this,mapping,edits.OrderBy(e=>e.Start).ToArray())
+        {
+            CustomScripts = extra.Select(k => resources.Text(k)).Order(StringComparer.Ordinal).ToArray()
+        };
         if (edits.Count > 0)
         {
             var result = patch.Apply(archive.Captures["mission"]);
-            Require(Table.Parse(Table.Utf8.GetString(result),"mission",token).Protected(_statics) == _after,
+            var finished=Table.Parse(Table.Utf8.GetString(result),"mission",token);
+            Require(highest==0 || finished.Id("maxDictId")>=highest,"Resource counter mismatch.");
+            Require(Fingerprint(BaseDocument(finished,extra)) == _after,
                 "Updated mission did not match the target.");
             patch = patch with { ResultHash = FilePatchEnvelope.Digest(result) };
         }
@@ -304,6 +395,7 @@ internal sealed class MissionCopyPlan(Transition rule)
 internal sealed record MissionCopyEdits(MissionCopyPlan Plan,byte[]? Mapping,MissionCopyPlan.Edit[] Changes)
 {
     internal string? ResultHash { get; init; }
+    internal IReadOnlyList<string> CustomScripts { get; init; } = [];
     internal byte[] Apply(byte[] bytes)
     {
         var text = Table.Utf8.GetString(bytes);
