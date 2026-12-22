@@ -3312,7 +3312,7 @@ WarehouseWeaponCaps = {
 
 -- In the Coldwar or Gulfwar era, you can add or remove what to restrict
 -- Add "--" if you want to ALLOW a weapon, otherwise the weapon in the list below are removed from the warehouse.
--- @gui label="Cold War / Gulf War Restricted Weapons" installPolicy="mergeRows" newItemPolicy="commentWhenVisible" editor="bucket" visibleWhen="Era:Coldwar|Gulfwar" activeLabel="Restricted"
+-- @gui label="Cold War / Gulf War Restricted Weapons" installPolicy="mergeRows" newItemPolicy="useIncomingDefault" editor="bucket" visibleWhen="Era:Coldwar|Gulfwar" activeLabel="Restricted"
 restrictedWeapons = {
     -- Apache Radar
     "weapons.containers.ah-64d_radar",
@@ -3320,6 +3320,12 @@ restrictedWeapons = {
     "weapons.missiles.POBIT_F16V_AGM154C",
     "weapons.missiles.POBIT_F16V_AGM84H",
     "weapons.missiles.POBIT_F16V_AGM88F",
+    "weapons.missiles.POBIT_F16V_AGM158",
+    "weapons.missiles.POBIT_F16V_AGM84K",
+    "weapons.missiles.POBIT_F16V_AGM88E",
+    "weapons.missiles.POBIT_F16V_SIAW",
+    "weapons.missiles.POBIT_F16V_APKWS_M151_ROUND",
+    "weapons.missiles.POBIT_F16V_APKWS_M282_ROUND",
     "weapons.missiles.F16V_GBU53",
     "weapons.missiles.F16V_GBU39",
     "weapons.missiles.AIM_120C",
@@ -3388,6 +3394,11 @@ restrictedWeapons = {
     -- "weapons.missiles.AGM_114K",
     -- "weapons.missiles.AGM_65F",
     -- Bombs
+    "weapons.bombs.F16V_GBU39",
+    "weapons.bombs.F16V_GBU53",
+    "weapons.bombs.POBIT_F16V_AGM154C",
+    "weapons.bombs.POBIT_F16V_GBU54",
+    "weapons.bombs.POBIT_F16V_LJDAM_ER",
     "weapons.bombs.GBU_31_V_4B",
     "weapons.bombs.CBU_105",
     "weapons.bombs.CBU_103",
@@ -3416,7 +3427,7 @@ restrictedWeapons = {
 
 -- In the Vietnam era, you can add or remove what to restrict.
 -- Add "--" if you want to ALLOW a weapon, otherwise weapons in the list below are removed from the warehouse.
--- @gui label="Vietnam Restricted Weapons" installPolicy="mergeRows" newItemPolicy="commentWhenVisible" editor="bucket" visibleWhen="Era:Vietnam" activeLabel="Restricted"
+-- @gui label="Vietnam Restricted Weapons" installPolicy="mergeRows" newItemPolicy="useIncomingDefault" editor="bucket" visibleWhen="Era:Vietnam" activeLabel="Restricted"
 restrictedWeaponsVietnam = {
     -- Guided weapon pods
     --"weapons.containers.HB_ORD_Pave_Spike",
@@ -3429,6 +3440,12 @@ restrictedWeaponsVietnam = {
     "weapons.missiles.POBIT_F16V_AGM154C",
     "weapons.missiles.POBIT_F16V_AGM84H",
     "weapons.missiles.POBIT_F16V_AGM88F",
+    "weapons.missiles.POBIT_F16V_AGM158",
+    "weapons.missiles.POBIT_F16V_AGM84K",
+    "weapons.missiles.POBIT_F16V_AGM88E",
+    "weapons.missiles.POBIT_F16V_SIAW",
+    "weapons.missiles.POBIT_F16V_APKWS_M151_ROUND",
+    "weapons.missiles.POBIT_F16V_APKWS_M282_ROUND",
     "weapons.missiles.F16V_GBU53",
     "weapons.missiles.F16V_GBU39",
 
@@ -3449,6 +3466,8 @@ restrictedWeaponsVietnam = {
     -- Modern air-to-ground missiles
     "weapons.missiles.AGM_65D",
     "weapons.missiles.AGM_65G",
+    "weapons.missiles.AGM_65H",
+    "weapons.missiles.AGM_65K",
     -- "weapons.missiles.AGM_65A",
     "weapons.missiles.AGM_65B",
     -- "weapons.missiles.X_25MR",
@@ -3477,6 +3496,11 @@ restrictedWeaponsVietnam = {
     "weapons.nurs.C_8OM",
 
     -- Modern guided/cluster bombs
+    "weapons.bombs.F16V_GBU39",
+    "weapons.bombs.F16V_GBU53",
+    "weapons.bombs.POBIT_F16V_AGM154C",
+    "weapons.bombs.POBIT_F16V_GBU54",
+    "weapons.bombs.POBIT_F16V_LJDAM_ER",
     -- "weapons.bombs.AGM_62",
     -- "weapons.bombs.AGM_62_I",
     "weapons.bombs.BDU_50LGB",

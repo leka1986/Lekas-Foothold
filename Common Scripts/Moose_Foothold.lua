@@ -58808,6 +58808,62 @@ MANTIS.SamDataHDS={
 ["SAMPT Block 1INT HDS"]={Range=150,Blindspot=1,Height=25,Type="Long",Radar="SAMPT_MLT_Blk1NT"},
 ["SAMPT Block 2 HDS"]={Range=200,Blindspot=10,Height=70,Type="Long",Radar="SAMPT_MLT_Blk2"},
 }
+-- MANTIS 0.9.50 switch-on data (upstream 995a7ad1).
+MANTIS.SamTiming={
+["SA-2"]={EffRange=30,Limit=false,OnToFire=32,Warning=32,MoveGreen=false,MoveRed=false},
+["SA-3"]={EffRange=12.7,Limit=false,OnToFire=13,Warning=13,MoveGreen=false,MoveRed=false,OnToFireNear=44},
+["SA-6"]={EffRange=13.3,Limit=false,OnToFire=52,Warning=42,MoveGreen=17.5,MoveRed=false},
+["SA-11"]={EffRange=28.6,Limit=false,OnToFire=88,Warning=27,MoveGreen=41,MoveRed=false},
+["Hawk"]={EffRange=22,Limit=true,OnToFire=32,Warning=32,MoveGreen=false,MoveRed=false},
+["NASAMS"]={EffRange=7.5,Limit=false,OnToFire=65,Warning=5,MoveGreen=false,MoveRed=false},
+["HQ-7"]={EffRange=10,Limit=false,OnToFire=14.5,Warning=12,MoveGreen=19.5,MoveRed=false},
+["IRIS-T SLM"]={EffRange=27.5,Limit=false,OnToFire=34.5,Warning=4,MoveGreen=66.5,MoveRed=false},
+["SA-10"]={EffRange=60,Limit=true,OnToFire=106,Warning=16,MoveGreen=false,MoveRed=false},
+["Patriot"]={EffRange=78,Limit=false,OnToFire=14.5,Warning=14.5,MoveGreen=false,MoveRed=false},
+["SA-5"]={EffRange=194,Limit=false,OnToFire=80,Warning=80,MoveGreen=false,MoveRed=false},
+["SA-8"]={EffRange=8.2,Limit=false,OnToFire=29,Warning=24,MoveGreen=7,MoveRed=7.5},
+["SA-13"]={EffRange=4,Limit=false,OnToFire=12,Warning=6.5,MoveGreen=6.5,MoveRed=7.5},
+["SA-15"]={EffRange=9.6,Limit=false,OnToFire=21,Warning=10.5,MoveGreen=7,MoveRed=7.5},
+["SA-19"]={EffRange=6.4,Limit=false,OnToFire=10,Warning=7.5,MoveGreen=8,MoveRed=7.5},
+["Roland"]={EffRange=6.4,Limit=false,OnToFire=14.5,Warning=12,MoveGreen=10.5,MoveRed=false,PartialMove=true},
+["Rapier"]={EffRange=5.4,Limit=false,OnToFire=36,Warning=35.5,MoveGreen=false,MoveRed=false},
+["Chaparral"]={EffRange=4.2,Limit=true,OnToFire=11.5,Warning=0,MoveGreen=12.5,MoveRed=12.5},
+["SA-18"]={EffRange=4.2,Limit=false,OnToFire=6,Warning=0,MoveGreen=10.5,MoveRed=false},
+["Avenger"]={EffRange=3.6,Limit=false,OnToFire=6.5,Warning=0,MoveGreen=12.5,MoveRed=12.5},
+["Linebacker"]={EffRange=3.6,Limit=false,OnToFire=10,Warning=0,MoveGreen=13.5,MoveRed=13.5},
+["Gepard"]={EffRange=3.2,Limit=false,OnToFire=10,Warning=4.5,MoveGreen=12.5,MoveRed=13.5},
+["Shilka"]={EffRange=2,Limit=false,OnToFire=12,Warning=7.5,MoveGreen=17.5,MoveRed=16.5},
+["Pantsir S1"]={EffRange=16,Limit=false,OnToFire=12.5,Warning=8,MoveGreen=17.5,MoveRed=16.5},
+["Tor M2"]={EffRange=12.8,Limit=false,OnToFire=12.5,Warning=9,MoveGreen=17.5,MoveRed=17},
+["HQ-2"]={EffRange=36.5,Limit=false,OnToFire=27,Warning=27,MoveGreen=false,MoveRed=false},
+["TAMIR IDFA"]={EffRange=55,Limit=false,OnToFire=6,Warning=6,MoveGreen=false,MoveRed=false},
+["STUNNER IDFA"]={EffRange=230,Limit=true,OnToFire=6,Warning=6,MoveGreen=false,MoveRed=false},
+["S-300VM"]={EffRange=158,Limit=false,OnToFire=15,Warning=15,MoveGreen=false,MoveRed=false},
+["S-300V4"]={EffRange=248,Limit=false,OnToFire=12,Warning=12,MoveGreen=false,MoveRed=false,HoldFire=true},
+["S-400"]={EffRange=258,Limit=true,OnToFire=11,Warning=11,MoveGreen=false,MoveRed=false,PartialMove=true},
+["SA-20A"]={EffRange=100,Limit=true,OnToFire=12.5,Warning=12.5,MoveGreen=false,MoveRed=false,PartialMove=true},
+["SA-20B"]={EffRange=151,Limit=true,OnToFire=11,Warning=11,MoveGreen=false,MoveRed=false,PartialMove=true},
+["SA-2 HDS"]={EffRange=36,Limit=false,OnToFire=29,Warning=29,MoveGreen=false,MoveRed=false},
+["SA-3 HDS"]={EffRange=13,Limit=false,OnToFire=11,Warning=11,MoveGreen=false,MoveRed=false,OnToFireNear=39},
+["HQ-2 HDS"]={EffRange=36.5,Limit=false,OnToFire=27,Warning=27,MoveGreen=false,MoveRed=false},
+["SA-17 HDS"]={EffRange=28,Limit=false,OnToFire=90.5,Warning=30,MoveGreen=41.5,MoveRed=false},
+["SA-7 HDS"]={EffRange=2.6,Limit=false,OnToFire=10,Warning=0,MoveGreen=7.5,MoveRed=false},
+["SA-7b HDS"]={EffRange=3.4,Limit=false,OnToFire=5.5,Warning=0,MoveGreen=9.5,MoveRed=false},
+["SA-14 HDS"]={EffRange=3.6,Limit=false,OnToFire=5.5,Warning=0,MoveGreen=8.5,MoveRed=false},
+["SA-12A HDS"]={EffRange=58,Limit=false,OnToFire=17.5,Warning=17.5,MoveGreen=false,MoveRed=false},
+["SA-12 HDS"]={EffRange=76.5,Limit=true,OnToFire=17.5,Warning=17.5,MoveGreen=false,MoveRed=false},
+["SA-23A HDS"]={EffRange=70,Limit=false,OnToFire=15,Warning=15,MoveGreen=false,MoveRed=false},
+["SA-23 HDS"]={EffRange=158,Limit=false,OnToFire=15,Warning=15,MoveGreen=false,MoveRed=false},
+["SAMPT Block 1 HDS"]={EffRange=81,Limit=true,OnToFire=7,Warning=7,MoveGreen=false,MoveRed=false},
+["SAMPT Block 1INT HDS"]={EffRange=106,Limit=true,OnToFire=7,Warning=7,MoveGreen=false,MoveRed=false},
+["Pantsir SM HDS"]={EffRange=23.6,Limit=false,OnToFire=3.5,Warning=1,MoveGreen=6,MoveRed=6},
+["SA-10A HDS"]={EffRange=33.5,Limit=true,OnToFire=20.5,Warning=20.5,MoveGreen=false,MoveRed=false,PartialMove=true},
+["SA-10C HDS"]={EffRange=48.5,Limit=true,OnToFire=20.5,Warning=20.5,MoveGreen=false,MoveRed=false,PartialMove=true},
+["SA-10B HDS"]={EffRange=62.5,Limit=true,OnToFire=20.5,Warning=20.5,MoveGreen=false,MoveRed=false,PartialMove=true},
+["SA-21 HDS"]={EffRange=198,Limit=false,OnToFire=11,Warning=11,MoveGreen=false,MoveRed=false,PartialMove=true},
+["SA-21 9M96E2 HDS"]={EffRange=94.5,Limit=false,OnToFire=11,Warning=11,MoveGreen=false,MoveRed=false,PartialMove=true},
+["SA-23A V4 HDS"]={EffRange=118,Limit=false,OnToFire=12.5,Warning=12.5,MoveGreen=false,MoveRed=false},
+}
 MANTIS.SamDataSMA={
 ["RBS98M SMA"]={Range=20,Blindspot=0.2,Height=8,Type="Short",Radar="RBS-98"},
 ["RBS70 SMA"]={Range=8,Blindspot=0.25,Height=6,Type="Short",Radar="RBS-70"},
@@ -59227,6 +59283,8 @@ self.InboundARMs={}
 self.ARMLayered=true
 self.ARMLayerRadius=5000
 self._armDefenseUntil={}
+self.UseSamTiming=false
+self.SamTimingClosure=250
 self.SAMScoot=false
 self.SAMScootDelay=90
 self.SAMScootRadius=1500
@@ -59560,6 +59618,23 @@ range=95
 end
 self.engagerange=range
 return self
+end
+function MANTIS:SetUseSamTiming(onoff,closure)
+self:T(self.lid.."SetUseSamTiming")
+self.UseSamTiming=onoff and true or false
+if closure then self.SamTimingClosure=closure end
+return self
+end
+-- Use the selected profile directly so respawns never reuse a previous group's timing.
+function MANTIS:_GetSamTimingRange(key,range,entry)
+if not self.UseSamTiming then return range end
+local data=self.SamTiming[key]
+if not data then return range end
+local lead=data.OnToFire*self.SamTimingClosure
+if data.Limit or data.HoldFire then
+return data.EffRange*1000+lead
+end
+return math.max(range,entry.Range*1000+lead)
 end
 function MANTIS:SetSmokeDecoy(Onoff,Color)
 self.SmokeDecoy=Onoff
@@ -60080,6 +60155,7 @@ local _entry=bestentry
 type=_entry.Type
 radiusscale=self.radiusscale[type]
 range=_entry.Range*1000*radiusscale
+range=self:_GetSamTimingRange(bestidx,range,_entry)
 height=_entry.Height*1000
 blind=_entry.Blindspot*1000
 ARMCapacity=_entry.ARMCapacity
@@ -60357,6 +60433,8 @@ if(not found)or HDSmod or SMAMod or CHMod then
 range,height,type,blind,ARMCapacity=self:_GetSAMDataFromUnits(grpname,HDSmod,SMAMod,CHMod,group,DCSGroup,Units)
 elseif not found then
 self:E(self.lid..string.format("*****Could not match radar data for %s! Will default to midrange values!",grpname))
+elseif bestentry then
+range=self:_GetSamTimingRange(bestidx,range,bestentry)
 end
 if found and string.find(grpname,"SHORAD",1,true)then
 type=MANTIS.SamType.POINT
@@ -86611,6 +86689,8 @@ local type=cargo:GetType()
 if(type==CTLD_CARGO.Enum.TROOPS or type==CTLD_CARGO.Enum.ENGINEERS)and not cargo:WasDropped()then
 local name=cargo:GetName()or"none"
 local temptable=cargo:GetTemplates()or{}
+local deferred=not grounded and IsHerc and self.OnBeforeTroopsSpawned and self:OnBeforeTroopsSpawned(Group,Unit,unitname,cargo,name,temptable)
+if not deferred then
 local zoneradius=self.troopdropzoneradius or 100
 local factor=1
 if IsHerc then
@@ -86653,11 +86733,14 @@ self.DroppedTroops[self.TroopCounter]=SPAWN:NewWithAlias(_template,alias)
 self.DroppedTroops[self.TroopCounter]._footholdPickupZone=cargo._footholdPickupZone or false
 self:__TroopsDeployed(1,Group,Unit,self.DroppedTroops[self.TroopCounter],type)
 end
+end
 cargo:SetWasDropped(true)
 if type==CTLD_CARGO.Enum.ENGINEERS then
+if not deferred then
 self.Engineers=self.Engineers+1
 local grpname=self.DroppedTroops[self.TroopCounter]:GetName()
 self.EngineersInField[self.Engineers]=CTLD_ENGINEERING:New(name,grpname)
+end
 deployedEngineersByName[name]=(deployedEngineersByName[name]or 0)+1
 else
 deployedTroopsByName[name]=(deployedTroopsByName[name]or 0)+1
@@ -88996,6 +89079,8 @@ if not foundCargo then break end
 local cType=foundCargo:GetType()
 local name=foundCargo:GetName()or"none"
 local tmpl=foundCargo:GetTemplates()or{}
+local deferred=not grounded and isHerc and self.OnBeforeTroopsSpawned and self:OnBeforeTroopsSpawned(Group,Unit,unitName,foundCargo,name,tmpl)
+if not deferred then
 local zoneradius=self.troopdropzoneradius or 100
 local factor=1
 if isHerc then
@@ -89043,11 +89128,14 @@ self.DroppedTroops[self.TroopCounter]=SPAWN:NewWithAlias(_template,alias)
 self.DroppedTroops[self.TroopCounter]._footholdPickupZone=foundCargo._footholdPickupZone or false
 self:__TroopsDeployed(1,Group,Unit,self.DroppedTroops[self.TroopCounter],cType)
 end
+end
 foundCargo:SetWasDropped(true)
 if cType==CTLD_CARGO.Enum.ENGINEERS then
+if not deferred then
 self.Engineers=self.Engineers+1
 local grpname=self.DroppedTroops[self.TroopCounter]:GetName()
 self.EngineersInField[self.Engineers]=CTLD_ENGINEERING:New(name,grpname)
+end
 deployedEngineersByName[name]=(deployedEngineersByName[name]or 0)+1
 else
 deployedTroopsByName[name]=(deployedTroopsByName[name]or 0)+1
@@ -90171,14 +90259,16 @@ for _id,_cargo in pairs(self.Cargo_Troops)do
 local generic=_cargo
 local genname=generic:GetName()
 if generic and generic:GetStock0()>0 and not Troopstable[genname]then
+local airborne=generic._airborneTroops or 0
+local stock=generic:GetStock()
 Troopstable[genname]={
 Stock0=generic:GetStock0(),
-Stock=generic:GetStock(),
+Stock=stock,
 StockR=generic:GetRelativeStock(),
-Infield=0,
+Infield=airborne,
 Inhelo=0,
 CratesInfield=0,
-Sum=generic:GetStock(),
+Sum=stock+airborne,
 }
 if Restock==true then
 Troopstable[genname].GenericCargo=generic

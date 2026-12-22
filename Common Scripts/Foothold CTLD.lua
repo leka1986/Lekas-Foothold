@@ -170,6 +170,57 @@ Foothold_ctld.UseC130LoadAndUnload = true
 end
 Foothold_ctld.returntroopstobase = false
 
+-- Optional server integration. Only a named-group drop can replace CTLD's ground spawn.
+do
+    local para = ParaSimNative
+    if type(para) == "table" and para.EVENT_GROUP_LANDED and type(para.dropGroup) == "function"
+        and type(para.ready) == "function" and para.ready() then
+        function Foothold_ctld:OnBeforeTroopsSpawned(Group, Unit, unitName, cargo, name, templates)
+            local aircraft = Unit:GetTypeName()
+            if aircraft ~= "C-130J-30" and aircraft ~= "Hercules" then return false end
+            -- One CTLD order must be accepted in full or use the existing path.
+            if #templates ~= 1 then return false end
+            local catalog = self:_FindTroopsCargoObject(name)
+            if not catalog then return false end
+            local template = templates[1]
+            local source = _DATABASE:GetGroupTemplate(template)
+            local slot = self.TroopCounter + 1
+            local alias = string.format("%s-%d#%03d", template, math.random(1, 100000), slot)
+            local units = {}
+            for i, member in ipairs(source.units) do
+                units[i] = { name = string.format("%s-%02d", alias, i), type = member.type, skill = member.skill }
+            end
+
+            local pickup = cargo._footholdPickupZone or false
+            local player = Unit:GetPlayerName()
+            local ownerGroup = Group:GetName()
+            local function landed(result)
+                catalog._airborneTroops = catalog._airborneTroops - 1
+                if not result.group or not result.group:isExist() then return end
+                local troops = GROUP:FindByName(result.groupName)
+                troops.spawntime = timer.getTime()
+                troops._footholdPickupZone = pickup
+                self.DroppedTroops[slot] = troops
+                if catalog.CargoType == CTLD_CARGO.Enum.ENGINEERS then
+                    self.Engineers = self.Engineers + 1
+                    self.EngineersInField[self.Engineers] = CTLD_ENGINEERING:New(name, result.groupName)
+                end
+                if self.OnAfterTroopsDeployed then
+                    troops._footholdAirdrop = { cargo = catalog, player = player, aircraft = aircraft, groupName = ownerGroup }
+                end
+                local samePilot = Unit:IsAlive() and Unit:GetPlayerName() == player
+                self:__TroopsDeployed(1, samePilot and Group or nil, samePilot and Unit or nil, troops, catalog.CargoType)
+            end
+
+            local drop = para.dropGroup(unitName, { name = alias, units = units }, { onGroupLanded = landed })
+            if not drop then return false end
+            self.TroopCounter = slot
+            catalog._airborneTroops = (catalog._airborneTroops or 0) + 1
+            return true
+        end
+    end
+end
+
 -- Config flag (default in Foothold Config.lua): false = engineers cannot capture/upgrade zones.
 CaptureZoneWithEngineer = CaptureZoneWithEngineer or false
 
@@ -266,7 +317,7 @@ CTLD_DEFAULT_PRICE = 0
 Foothold_ctld:AddTroopsCargo("Squad 8",{"CTLD_TROOPS_ATS"},CTLD_CARGO.Enum.TROOPS,8,80,10)
 Foothold_ctld:AddTroopsCargo("Platoon 16",{"CTLD_TROOPS_Platon16"},CTLD_CARGO.Enum.TROOPS,16,80,10)
 Foothold_ctld:AddTroopsCargo("Platoon 32",{"CTLD_TROOPS_Platon1"},CTLD_CARGO.Enum.TROOPS,32,80,10)
-Foothold_ctld:AddTroopsCargo("Mortar Squad",{"CTLD_TROOPS_MRS"},CTLD_CARGO.Enum.TROOPS,6,80,10)
+Foothold_ctld:AddTroopsCargo("Mortar Squad",{"CTLD_TROOPS_MRS"},CTLD_CARGO.Enum.TROOPS,6,80,10,nil,true)
 Foothold_ctld:AddTroopsCargo("Engineer soldier",{"CTLD_TROOPS_Engineers"},CTLD_CARGO.Enum.ENGINEERS,1,80,10)
 if GlobalSettings.pvpEnabled ~= true then
 Foothold_ctld:AddTroopsCargo("Zone Spy",{"CTLD_TROOPS_SPY"},CTLD_CARGO.Enum.TROOPS,1,80,10,nil,true)
@@ -11973,7 +12024,13 @@ end
 function Foothold_ctld:OnAfterTroopsDeployed(From, Event, To, Group, Unit, Troops, Type, knownLoadedGroup, knownCargo)
     local pvpEnabled = GlobalSettings.pvpEnabled == true
     local restored = pvpEnabled and knownLoadedGroup ~= nil
-    if not Group and not restored then return end
+    local airdrop = Troops and Troops._footholdAirdrop
+    if airdrop then
+        Troops._footholdAirdrop = nil
+        if Unit and Unit:GetPlayerName() ~= airdrop.player then Group, Unit = nil, nil end
+    elseif not Group and not restored then
+        return
+    end
     if restored then assert(knownLoadedGroup.Group == Troops, "CTLD restored troop group mismatch") end
     local ownerSide = pvpEnabled and self.coalition or coalition.side.BLUE
 
@@ -11992,8 +12049,14 @@ function Foothold_ctld:OnAfterTroopsDeployed(From, Event, To, Group, Unit, Troop
         local troopGroupName = troopGroup:GetName()
         if restored and deployedTroops[troopGroupName] == troopGroup then return end
         local currentTime = restored and knownLoadedGroup.TimeStamp or timer.getTime()
-        local careerPlayerName = restored and knownLoadedGroup.PlayerName or (Unit and Unit.GetPlayerName and Unit:GetPlayerName() or nil)
-        local careerAircraftId = self:_resolveCareerAircraftId(Unit)
+        local careerPlayerName, careerAircraftId
+        if airdrop then
+            careerPlayerName = airdrop.player
+            careerAircraftId = bc:getCareerAircraftId(airdrop.aircraft)
+        else
+            careerPlayerName = restored and knownLoadedGroup.PlayerName or (Unit and Unit.GetPlayerName and Unit:GetPlayerName() or nil)
+            careerAircraftId = self:_resolveCareerAircraftId(Unit)
+        end
         local currentZones
         local careerDropRecorded = false
         local function recordAcceptedCareerDrop()
@@ -12010,7 +12073,7 @@ function Foothold_ctld:OnAfterTroopsDeployed(From, Event, To, Group, Unit, Troop
         if not restored then
             if Group and Group:IsAlive() then
                 playRandomSound(Group, "unload")
-            else
+            elseif not airdrop then
                 return
             end
         end
@@ -12026,24 +12089,29 @@ function Foothold_ctld:OnAfterTroopsDeployed(From, Event, To, Group, Unit, Troop
             cargoType = knownCargo.CargoType
             canCaptureZone = Demolition.CanCapture(cargoName, cargoTypeCanCaptureZone(cargoType))
         else
-        for _, cargoData in pairs(self.Cargo_Troops) do
-            if cargoData.Templates then
-                local templateName = type(cargoData.Templates) == "table" 
-                                     and cargoData.Templates[1] 
-                                     or cargoData.Templates
-                if string.find(troopGroupName, templateName, 1, true) then
-                    cargoName = cargoData:GetName()
-                    stock = cargoData:GetStock()
-                    cargoType = cargoData.CargoType
-                    canCaptureZone = Demolition.CanCapture(cargoName, cargoTypeCanCaptureZone(cargoType))
-                    if ownerSide == coalition.side.BLUE and canCaptureZone and isCtldBuildRewardPlayer(careerPlayerName)
-                        and (cargoName == "Squad 8" or cargoName == "Platoon 16" or cargoName == "Platoon 32") then
-                        surrenderSteps = cargoData:GetCratesNeeded() / 8
+            local cargoData = airdrop and airdrop.cargo
+            if not cargoData then
+                for _, candidate in pairs(self.Cargo_Troops) do
+                    local templates = candidate.Templates
+                    if templates then
+                        local templateName = type(templates) == "table" and templates[1] or templates
+                        if string.find(troopGroupName, templateName, 1, true) then
+                            cargoData = candidate
+                            break
+                        end
                     end
-                    break
                 end
             end
-        end
+            if cargoData then
+                cargoName = cargoData:GetName()
+                stock = cargoData:GetStock()
+                cargoType = cargoData.CargoType
+                canCaptureZone = Demolition.CanCapture(cargoName, cargoTypeCanCaptureZone(cargoType))
+                if ownerSide == coalition.side.BLUE and canCaptureZone and isCtldBuildRewardPlayer(careerPlayerName)
+                    and (cargoName == "Squad 8" or cargoName == "Platoon 16" or cargoName == "Platoon 32") then
+                    surrenderSteps = cargoData:GetCratesNeeded() / 8
+                end
+            end
         end
         local maxTimestamp = 0
         if not restored then
@@ -12098,7 +12166,7 @@ function Foothold_ctld:OnAfterTroopsDeployed(From, Event, To, Group, Unit, Troop
             trackedEntry.Demo = {
                 deployer = Group,
                 ownerPlayerName = careerPlayerName,
-                ownerGroupName = Group:GetName(),
+                ownerGroupName = airdrop and airdrop.groupName or Group:GetName(),
                 dropPoint = troopGroup:GetCoordinate():GetVec3(),
                 targetZoneName = nil,
                 status = "ingress",
@@ -12115,7 +12183,7 @@ function Foothold_ctld:OnAfterTroopsDeployed(From, Event, To, Group, Unit, Troop
                 trackedEntry,
                 Group,
                 careerPlayerName,
-                Group:GetName(),
+                airdrop and airdrop.groupName or Group:GetName(),
                 troopGroup:GetCoordinate():GetVec3()
             )
         end

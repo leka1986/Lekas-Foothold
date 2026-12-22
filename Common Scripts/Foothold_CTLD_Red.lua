@@ -87,6 +87,7 @@ Foothold_redCtld.VehicleMoveFormation = { AI.Task.VehicleFormation.VEE, AI.Task.
 
 Foothold_redCtld.UseC130LoadAndUnload = true
 Foothold_redCtld.returntroopstobase = false
+Foothold_redCtld.OnBeforeTroopsSpawned = Foothold_ctld.OnBeforeTroopsSpawned
 
 Foothold_redCtld:__Start(1)
 
@@ -799,14 +800,14 @@ Foothold_redCtld:AddTroopsCargo("Squad 8 AK47",{"CTLD_TROOPS_RED_Squad_8"},CTLD_
 
 Foothold_redCtld:AddCratesCargo("Scout BRDM 2",{"CTLD_CARGO_RED_Scout"},CTLD_CARGO.Enum.VEHICLE,2,500,standardCargoStock, "Support")
 Foothold_redCtld:AddCratesCargo("Ammo Truck",{"CTLD_CARGO_RED_AmmoTruck"},CTLD_CARGO.Enum.VEHICLE,2,500,standardCargoStock, "Support")
-Foothold_redCtld:AddCratesCargo("Arty SPH 253 Akatsia 8 NM",{"CTLD_CARGO_RED_ARTY_Akatsia"},CTLD_CARGO.Enum.VEHICLE,2,2500,artilleryCargoStock, "ARTY")
+Foothold_redCtld:AddCratesCargoNoMove("Arty SPH 253 Akatsia 8 NM",{"CTLD_CARGO_RED_ARTY_Akatsia"},CTLD_CARGO.Enum.VEHICLE,2,2500,artilleryCargoStock, "ARTY")
 Foothold_redCtld:AddCratesCargo("Truck with ZU-23",{"CTLD_CARGO_RED_ZU_23"},CTLD_CARGO.Enum.VEHICLE,2,1000,airDefenseCargoStock, "SAM/AAA")
 
 if Era ~= "Vietnam" then
-Foothold_redCtld:AddCratesCargo("Arty SPM 259 Nona 3 NM",{"CTLD_CARGO_RED_ARTY_Nona"},CTLD_CARGO.Enum.VEHICLE,2,2000,artilleryCargoStock, "ARTY")
+Foothold_redCtld:AddCratesCargoNoMove("Arty SPM 259 Nona 3 NM",{"CTLD_CARGO_RED_ARTY_Nona"},CTLD_CARGO.Enum.VEHICLE,2,2000,artilleryCargoStock, "ARTY")
 Foothold_redCtld:AddCratesCargo("ATGM AT-3 SAGGER",{"CTLD_CARGO_RED_AT_3"},CTLD_CARGO.Enum.VEHICLE,2,500,standardCargoStock, "ANTI TANK")
 Foothold_redCtld:AddCratesCargo("Kord 12.7 MM",{"CTLD_CARGO_RED_Kord"},CTLD_CARGO.Enum.VEHICLE,2,500,standardCargoStock, "LIGHT ARMOR")
-Foothold_redCtld:AddCratesCargo("MLRS LC 80 MM 2.2 NM",{"CTLD_CARGO_RED_ARTY_BBM1"},CTLD_CARGO.Enum.VEHICLE,2,2500,artilleryCargoStock, "ARTY")
+Foothold_redCtld:AddCratesCargoNoMove("MLRS LC 80 MM 2.2 NM",{"CTLD_CARGO_RED_ARTY_BBM1"},CTLD_CARGO.Enum.VEHICLE,2,2500,artilleryCargoStock, "ARTY")
 Foothold_redCtld:AddCratesCargo("MRAP M-ATV",{"CTLD_CARGO_RED_MRAP"},CTLD_CARGO.Enum.VEHICLE,2,1000,standardCargoStock, "LIGHT ARMOR")
 end
 

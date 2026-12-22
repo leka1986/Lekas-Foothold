@@ -21234,12 +21234,14 @@ function BattleCommander:addShopItem(coalition,id,ammount,prio,reqRank,category)
 
 		local foundUnit = false
 		local airborne = false
+		local hasFox3 = false
 		local score = 0
 		local minimumFuel = 1
 		for _, unit in ipairs(knownUnits or group:getUnits() or {}) do
 			if unit and unit:isExist() and unit:getLife() > 0 then
 				foundUnit = true
-				if unit:inAir() then airborne = true end
+				local inAir = unit:inAir()
+				if inAir then airborne = true end
 				if includeFuel == true then
 					minimumFuel = math.min(minimumFuel, math.max(0, tonumber(unit:getFuel()) or 0))
 				end
@@ -21253,13 +21255,18 @@ function BattleCommander:addShopItem(coalition,id,ammount,prio,reqRank,category)
 							and desc.missileCategory == Weapon.MissileCategory.AAM
 						then
 							score = score + math.min(12, count) * 12
+							if inAir and groupCommander.side == coalition.side.RED
+								and desc.guidance == Weapon.GuidanceType.RADAR_ACTIVE
+							then
+								hasFox3 = true
+							end
 						end
 					end
 				end
 			end
 		end
 		return foundUnit and airborne and score or 0,
-			includeFuel == true and foundUnit and minimumFuel or nil
+			includeFuel == true and foundUnit and minimumFuel or nil, hasFox3
 	end
 
 	function BattleCommander:_blueCapRetaskReady(groupCommander, group, knownUnits)
@@ -37314,6 +37321,7 @@ function BattleCommander:reindexCombatZones(includeSources, useAutoSuspendEnemyR
 	local activeTargetsSrc = self._activeAttackOrPatrolSources
 	local activeOriginsSrc = self._activeOriginSources
 	local committedTargets = {}
+	local airborneTargets
 	local idleNow = GlobalSettings.idleZoneSuspendEnabled and timer.getTime() or nil
 	local zones = self.zones
 	local autoSuspendBlue = GlobalSettings.autoSuspendNmBlue or 70
@@ -37377,7 +37385,14 @@ function BattleCommander:reindexCombatZones(includeSources, useAutoSuspendEnemyR
 						end
 						if (sideValid or footprint) and not returning and (live or directorReserved or (assignment and not assignment.completed
 							and director.operation and gc._directorOperationId == director.operation.id)) then
-							if sideValid then committedTargets[targetName] = true end
+							if sideValid then
+								committedTargets[targetName] = true
+								if idleNow and mission == 'attack' and gc.state == 'inair'
+									and (gc.type == 'air' or gc.type == 'carrier_air') and gc.unitCategory == Unit.Category.AIRPLANE then
+									airborneTargets = airborneTargets or {}
+									airborneTargets[tz] = true
+								end
+							end
 							local wakeTarget = footprint and footprint.target
 							if wakeTarget and (
 								(sideValid and wakeTarget == tz and footprint.targetSide == wakeTarget.side)
@@ -37496,7 +37511,7 @@ function BattleCommander:reindexCombatZones(includeSources, useAutoSuspendEnemyR
 			end
 		end
 	end
-	return enemyDistanceByZone, committedTargets
+	return enemyDistanceByZone, committedTargets, airborneTargets
 end
 
 
@@ -39767,7 +39782,7 @@ end
 				end
 			end
 		end
-		local reindexEnemyDistanceByZone, committedTargets = self:reindexCombatZones(false, true)
+		local reindexEnemyDistanceByZone, committedTargets, airborneTargets = self:reindexCombatZones(false, true)
 		reindexEnemyDistanceByZone = reindexEnemyDistanceByZone or {}
 		committedTargets = committedTargets or {}
 		local now = timer.getTime()
@@ -39787,6 +39802,7 @@ end
 		local activeSideZones = { [1] = {}, [2] = {} }
 		local activeNeutralZones = {}
 		local idleCandidates = {}
+		local anchorSet = {}
 		local idleEnabled = GlobalSettings.idleZoneSuspendEnabled == true
 		local blueDirector = idleEnabled and GlobalSettings.pvpEnabled ~= true and Director:getForSide(2)
 		local noBlueCombatAir = blueDirector and blueDirector:_configuredAirCapacity() == 0
@@ -39848,10 +39864,7 @@ end
 			end
 		end
 		local enemyDistanceCache = {}
-		local neutralDistanceCache = {}
 		local canReceiveCache = {}
-		local carrierConnectionCache = {}
-		local jtacHoldCache = {}
 		local neighborStateCache = {}
 		local jtacQueueTargets = {}
 		for _, dr in ipairs(jtacQueue or {}) do
@@ -39911,16 +39924,6 @@ end
 			if cached == false then return nil end
 			return cached
 		end
-		local function neutralDistance(zoneObj)
-			if not zoneObj or not zoneObj.zone then return nil end
-			local zoneName = zoneObj.zone
-			if neutralDistanceCache[zoneName] == nil then
-				neutralDistanceCache[zoneName] = activeListNeutralDistance(zoneObj) or false
-			end
-			local cached = neutralDistanceCache[zoneName]
-			if cached == false then return nil end
-			return cached
-		end
 		local function canReceiveSupply(zoneObj)
 			if not zoneObj or not zoneObj.zone then return false end
 			local zoneName = zoneObj.zone
@@ -39950,22 +39953,6 @@ end
 			end
 			return canReceiveCache[zoneName].canReceive == true
 		end
-		local function activeCarrierConnection(zoneObj)
-			if not zoneObj or not zoneObj.zone then return false end
-			local zoneName = zoneObj.zone
-			if carrierConnectionCache[zoneName] == nil then
-				carrierConnectionCache[zoneName] = self:_hasCarrierNavigationSuspendConnection(zoneName) == true
-			end
-			return carrierConnectionCache[zoneName] == true
-		end
-		local function activeJtac(zoneObj)
-			if not zoneObj or not zoneObj.zone then return false end
-			local zoneName = zoneObj.zone
-			if jtacHoldCache[zoneName] == nil then
-				jtacHoldCache[zoneName] = self:_hasActiveJtacOnZone(zoneName, jtacQueueTargets) == true
-			end
-			return jtacHoldCache[zoneName] == true
-		end
 		local function neighborState(zoneObj)
 			if not zoneObj or not zoneObj.zone then return false, false end
 			local zoneName = zoneObj.zone
@@ -39994,11 +39981,16 @@ end
 			end
 			return cached[1], cached[2]
 		end
-		local function filteredUpgradeCount(zoneObj)
-			if not zoneObj or not zoneObj.zone then return 0 end
-			local supplyStatus = canReceiveCache[zoneObj.zone]
-			return supplyStatus and supplyStatus.totalUpgrades
-				or zoneObj:_regularSupplyUpgradeCount()
+		local function builtCoversUpgrades(zoneObj, builtCount, totalUpgrades)
+			if not zoneObj or not zoneObj.zone then return builtCount >= 0 end
+			if totalUpgrades then return builtCount >= totalUpgrades end
+			-- Filtering can only remove snapshot slots unless PvP adds required industry cores.
+			if zoneObj.suspended and not zoneObj._idleSuspended and UseStatics and zoneObj.remainingUnitsSnapshot
+				and not (GlobalSettings.pvpEnabled == true and zoneObj.industryCores)
+				and builtCount >= Utils.getTableSize(zoneObj.remainingUnitsSnapshot) then
+				return true
+			end
+			return builtCount >= zoneObj:_regularSupplyUpgradeCount()
 		end
 		for _, z in ipairs(self.zones) do
 			z._suspendAllowSpawn = nil
@@ -40062,20 +40054,21 @@ end
 					local farpHold = dynamicFarpHold[z] == true
 					if dist or farpHold then
 						local hasOppositeNeighbor, hasNeutralNeighbor = neighborState(z)
-						local carrierConnection = activeCarrierConnection(z)
+						local carrierConnection = self:_hasCarrierNavigationSuspendConnection(z.zone) == true
 
 
 						local limit = suspendLimit(z)
-						local neutralDist = neutralDistance(z)
+						local neutralDist = activeListNeutralDistance(z)
 						local neutralHalfWake = (neutralDist and neutralDist <= (limit * neutralWakeFactor)) and true or false
 						local combat = self._activeAttackOrPatrol and self._activeAttackOrPatrol[z.zone]
 						local originActive = self._activeOrigin and self._activeOrigin[z.zone]
 						z._suspendAllowSpawn = originActive and true or nil
 						local canReceive = canReceiveSupply(z)
 						local supplyStatus = canReceiveCache[z.zone]
+						local totalUpgrades = supplyStatus and supplyStatus.totalUpgrades
 						local menuChanged, includeResupply = z:_refreshSupplyMenuCache(canReceive,
 							supplyStatus and supplyStatus.fullBlueGroupCount,
-							supplyStatus and supplyStatus.totalUpgrades)
+							totalUpgrades)
 						if menuChanged then
 							supplyMenuDirty = true
 							resupplyMenuDirty = resupplyMenuDirty or includeResupply
@@ -40084,7 +40077,7 @@ end
 						if canReceive then
 							incoming = incomingActiveSupply[z.zone] == true
 						end
-						local jtacHold = activeJtac(z)
+						local jtacHold = self:_hasActiveJtacOnZone(z.zone, jtacQueueTargets) == true
 						local proximityHold = z._proximityWakeUntil and z._proximityWakeUntil > now
 						local criticalObjectHold = next(z.criticalObjects or {}) ~= nil
 						local redReactivePressure = z.side == 1
@@ -40093,8 +40086,7 @@ end
 							and self._redReactivePressureByZone[z.zone] ~= nil
 						local builtCount = supplyStatus and supplyStatus.builtCount
 						if builtCount == nil then builtCount = Utils.getTableSize(z.built or {}) end
-						local totalUpgrades = filteredUpgradeCount(z)
-						local stableBuilt = builtCount >= totalUpgrades and not canReceive
+						local stableBuilt = builtCoversUpgrades(z, builtCount, totalUpgrades) and not canReceive
 						local builtPressure = combat or originActive or hasOppositeNeighbor or hasNeutralNeighbor or neutralHalfWake
 							or incoming or canReceive or jtacHold or proximityHold or carrierConnection
 							or criticalObjectHold or redReactivePressure or farpHold
@@ -40160,10 +40152,12 @@ end
 							end
 						end
 					end
+					if not toSuspendSet[z] then anchorSet[#anchorSet+1] = z end
 		end
 	end
 end
-		local neighborWakeMeters = (isNormandyMap() and 5 or 12)*NM
+		local normandy = isNormandyMap()
+		local neighborWakeMeters = (normandy and 5 or 12)*NM
 		if (not self._autoSuspendNearZoneCandidates) or self._autoSuspendNearZoneCandidateThreshold ~= neighborWakeMeters then
 			local candidates = {}
 			for _, zoneA in ipairs(self.zones) do
@@ -40177,6 +40171,9 @@ end
 							local d = row[znB]
 							if d and d <= neighborWakeMeters then
 								list[#list+1] = znB
+							elseif d and not normandy and d <= 30*NM then
+								list.air = list.air or {}
+								list.air[#list.air+1] = znB
 							end
 						end
 					end
@@ -40186,19 +40183,21 @@ end
 			self._autoSuspendNearZoneCandidates = candidates
 			self._autoSuspendNearZoneCandidateThreshold = neighborWakeMeters
 		end
-		local anchorSet = {}
-		for _, z in ipairs(self.zones) do
-			if z.active and z.side~=0 and not z.isHidden and not isCarrierZoneName(z.zone) then
-				if not toSuspendSet[z] then
-					anchorSet[#anchorSet+1] = z
-				end
-			end
-		end
 		local protectedByProximity = {}
 		local idleWakeSet = {}
 		for _, anchor in ipairs(anchorSet) do
 			local candidates = self._autoSuspendNearZoneCandidates and self._autoSuspendNearZoneCandidates[anchor.zone]
 			if candidates then
+				-- Only extend idle protection for this pass. Other flights and player holds remain independent.
+				local air = airborneTargets and airborneTargets[anchor] and candidates.air
+				if air then
+					for i=1,#air do
+						local z = self.indexedZones[air[i]]
+						if z and z.active and z.side==anchor.side and not z.isHidden and not isCarrierZoneName(z.zone) then
+							idleWakeSet[z] = true
+						end
+					end
+				end
 				for i=1,#candidates do
 					local z = self:getZoneByName(candidates[i])
 					if z and z.active and z.side==anchor.side and not z.isHidden and not isCarrierZoneName(z.zone) then
@@ -54869,8 +54868,8 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 		if side ~= coalition.side.RED and side ~= coalition.side.BLUE then return false end
 		if (side == coalition.side.BLUE or (GlobalSettings.pvpEnabled == true and side == coalition.side.RED and self.side == side))
 			and self.LogisticCenter == true then return true end
-		if not isCarrierZoneName(self.zone)
-			and supplyZonesSet and supplyZonesSet[self.zone] == true
+		if supplyZonesSet and supplyZonesSet[self.zone] == true
+			and not isCarrierZoneName(self.zone)
 		then
 			return true
 		end
@@ -94628,9 +94627,10 @@ do
 		if not controller then return nil end
 		-- A fighter taking off can be reserved as cover, but cannot clear the strike launch gate.
 		if groupCommander.state == 'inair' then
-			local capabilityScore, minimumFuel =
+			local capabilityScore, minimumFuel, hasFox3 =
 				bcObj:_capRetaskCapabilityScore(groupCommander, group, true, nil, requireAirMissile)
 			if capabilityScore <= 0 or (minimumFuel or 0) < 0.40 then return nil end
+			return group, controller, groupSize, hasFox3
 		end
 		return group, controller, groupSize
 	end
@@ -94665,15 +94665,15 @@ do
 		local coverage = self:_routineCapCoverageSnapshot(now)
 		local selected = nil
 		local selectedGroup = nil
-		local selectedController, selectedGroupSize
-		local group, controller, groupSize
+		local selectedController, selectedGroupSize, selectedHasFox3
+		local group, controller, groupSize, hasFox3
 		local attackCaps = coverage.attack.groups or {}
 		for _, groupCommander in ipairs(attackCaps) do
 			if groupCommander._capAssistRetaskedThisSortie ~= true
 				and (groupCommander._capActiveMission or groupCommander.mission) == 'attack'
 				and (groupCommander._capAssistRetaskedTargetzone or groupCommander.targetzone) ~= operation.targetZone
 				and (not selected or groupCommander.name < selected.name) then
-				group, controller, groupSize = self:_redPackageCapReady(groupCommander)
+				group, controller, groupSize, hasFox3 = self:_redPackageCapReady(groupCommander)
 				if group and self.battleCommander:_retaskDistanceAllowed(
 						groupCommander,
 						operation.targetZone
@@ -94681,7 +94681,7 @@ do
 					then
 					selected = groupCommander
 					selectedGroup = group
-					selectedController, selectedGroupSize = controller, groupSize
+					selectedController, selectedGroupSize, selectedHasFox3 = controller, groupSize, hasFox3
 				end
 			end
 		end
@@ -94693,6 +94693,7 @@ do
 			group = selectedGroup,
 			controller = selectedController,
 			groupSize = selectedGroupSize,
+			hasFox3 = selectedHasFox3,
 			station = station,
 			stationPoint = stationPoint,
 			safeDistanceNm = safeDistanceNm,
@@ -94923,14 +94924,44 @@ do
 		return filtered
 	end
 
+	function Director:_redPackageHasAirborneOpposition(targetZoneName)
+		local center = getZoneCenter(targetZoneName)
+		if not center then return false end
+		local bcObj = self.battleCommander
+		local radiusNm = GlobalSettings.capAssistCoverageNm or 30
+		for _, player in ipairs(bcObj:getPlayerSnapshot(coalition.side.BLUE).rows) do
+			if player.isAirplane and not CapCountIgnoreTypes[player.unitType]
+				and player.point and bcObj:_capAssistDistanceNm(player.point, center) <= radiusNm
+				and player.unit:isExist() and Utils.isInAir(player.unit)
+			then return true end
+		end
+		for _, gc in pairs(bcObj._airborneBlueCapByName) do
+			if gc.state == 'inair' and not bcObj:_capAssistHasReturnOrder(gc, false) then
+				local point, lead = self:_capGroupPoint(gc:_getDcsGroupCached())
+				if point and bcObj:_capAssistDistanceNm(point, center) <= radiusNm and lead:inAir() then
+					return true
+				end
+			end
+		end
+		return false
+	end
+
 	function Director:_redRoutePackageAttackCap(groupCommander, operation, routeDetails)
 		local orbitDistanceNm = tonumber(groupCommander._currentCapOrbitDistanceNm)
 			or math.random(30, 40)
+		-- Extend only this cover order. Return and restore use the original range.
+		local engageDistanceNm = orbitDistanceNm
+		if GlobalSettings.pvpEnabled ~= true and routeDetails.hasFox3
+			and operation.redPackageCapProtection == true and (operation.redPackageAirPressure or 0) > 0
+			and self:_redPackageHasAirborneOpposition(operation.targetZone)
+		then
+			engageDistanceNm = 60
+		end
 		local holdingPoint = groupCommander:_assignCapTask(
 			routeDetails.group,
 			routeDetails.stationPoint,
 			groupCommander.Altitude,
-			orbitDistanceNm,
+			engageDistanceNm,
 			groupCommander._landUnitID,
 			routeDetails.safeDistanceNm,
 			self.side, nil, false, nil, routeDetails.controller, routeDetails.groupSize)
@@ -117737,6 +117768,7 @@ function FootholdMantis:_GetSAMRange(groupName, group, isShip, DCSGroup, Units)
 
 	local samType = profile.Type
 	local range = profile.Range * 1000 * self.radiusscale[samType]
+	range = self:_GetSamTimingRange(profileName, range, profile)
 	if groupName:find("SHORAD", 1, true) then samType = MANTIS.SamType.POINT end
 	return range, profile.Height * 1000, samType, profile.Blindspot * 1000, profile.ARMCapacity or 0
 end
@@ -117788,6 +117820,7 @@ if ZoneCommander._samMfdRevealEnabled() then
 		end
 	end
 end
+FootholdMantis:SetUseSamTiming(true, 250)
 FootholdMantis:Start()
 if GlobalSettings.pvpEnabled == true then
 	local blueMantis = MANTIS:New("Foothold Blue MANTIS", "Blue SAM", { "BlueGCI", "Blue GCI", "Blue EWR" }, nil, "blue", true, AWACS_GROUPS[2])
@@ -117797,6 +117830,7 @@ if GlobalSettings.pvpEnabled == true then
 	blueMantis:SetAccousticDetectionOn(3000, nil, true, FootholdMantis.AccousticPlayerSnapshotProvider)
 	blueMantis:AddScootZones(ZoneTable_Mantis, 3, true, "Cone")
 	blueMantis:SetMaxActiveSAMs(3, 3, 3, 6, 6)
+	blueMantis:SetUseSamTiming(true, 250)
 	blueMantis:Start()
 	bc.blueMantis = blueMantis
 end
@@ -119259,6 +119293,7 @@ WEAPONSLIST.Items = {
     -- FUEL TANKS
         {1,3,43,3201},
         {1,3,43,3202},
+        {1,3,43,3203},
         'weapons.droptanks.1100L Tank',
         'weapons.droptanks.1100L Tank Empty',
         'weapons.droptanks.800L Tank',

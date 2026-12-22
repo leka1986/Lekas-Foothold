@@ -1743,8 +1743,8 @@ zones.khaimah:addGroups({
 	--GroupCommander:new({name='Khaimah-supply-Khasab', mission='supply', template='PlaneSupplyTemplate', targetzone='Khasab'}),
 	-- Surface missions
 	DirectorCapability:new({name='Khaimah-attack-Al Dahid', mission='attack', template='AttackConvoy', targetzone='Al Dahid', type='surface'}),
-	DirectorCapability:new({name='Khaimah-Supply-Qeshm', mission='supply', template='PlaneSupplyTemplate', targetzone='Qeshm Island'}),
-	DirectorCapability:new({name='Khaimah-Supply-Kish Intl', mission='supply', template='PlaneSupplyTemplate', targetzone='Kish intl'}),
+	--DirectorCapability:new({name='Khaimah-Supply-Qeshm', mission='supply', template='PlaneSupplyTemplate', targetzone='Qeshm Island'}),
+	DirectorCapability:new({name='Khaimah-Supply-Kish Intl', mission='supply', template='HeloSupplyTemplate', targetzone='Kish intl'}),
 })
 zones.fujairah:addGroups({
 	-- Supply missions
