@@ -4,7 +4,8 @@
 
 - Fixed mission downloads selecting a cached Config instead of your instance’s Config.
 - Added a review step to create a missing Normal or WW2 Config from the downloaded mission in your DCS Missions folder.
-- Changed selection lists, checkboxes and dialog buttons to use consistent colors and spacing.
+- Changed dialog buttons, lists, checkboxes and confirmation prompts to follow the selected theme and zoom level.
+- Fixed clipped labels and buttons when adding or renaming an instance, managing presets and restoring defaults.
 - Fixed overlapping dropdowns when choosing defaults for both Normal and WW2.
 
 **2.8.0**

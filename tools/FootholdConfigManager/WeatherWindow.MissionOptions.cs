@@ -69,7 +69,7 @@ internal sealed partial class WeatherWindow
         var f10Label = Label(() => ManagerLocalization.Translate("F10 View Options"));
         table.Controls.Add(f10Label, 0, row++);
         separatorRows.Add(row - 1);
-        var editExtended = new Button { Name = "MissionExtendedF10Edit", FlatStyle = FlatStyle.Flat, UseVisualStyleBackColor = false };
+        var editExtended = new MainForm.PreviewButton { Name = "MissionExtendedF10Edit", Padding = Padding.Empty };
         editExtended.Click += (_, _) => ShowExtendedF10Options();
         editExtended.MinimumSize = Size.Empty;
         editExtended.Size = new Size(S(32), S(28));
@@ -79,13 +79,13 @@ internal sealed partial class WeatherWindow
         var extendedTip = new ToolTip();
         BindLanguage(() => extendedTip.SetToolTip(editExtended, ManagerLocalization.Translate("Configure Extended F10")));
         editExtended.Disposed += (_, _) => extendedTip.Dispose();
-        editExtended.Paint += (_, args) =>
+        editExtended.PaintIcon = (graphics, color) =>
         {
             var scale = Math.Min(editExtended.ClientSize.Width / 32f, editExtended.ClientSize.Height / 28f);
-            var iconColor = !editExtended.Enabled ? SystemColors.GrayText
-                : BackColor.GetBrightness() < .5f ? editExtended.ForeColor : ((WeatherPreviewTabs)_workspaceTabs).Accent;
+            var iconColor = !editExtended.Enabled || BackColor.GetBrightness() < .5f
+                ? color : ((WeatherPreviewTabs)_workspaceTabs).Accent;
             using var pen = new Pen(iconColor, Math.Max(1, scale));
-            args.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
             Gear(12 * scale, 18 * scale, 8 * scale);
             Gear(23 * scale, 9 * scale, 5.5f * scale);
             void Gear(float x, float y, float radius)
@@ -97,8 +97,8 @@ internal sealed partial class WeatherWindow
                     var edge = index % 4 is 0 or 3 ? radius * .72f : radius;
                     points[index] = new PointF(x + (float)Math.Cos(angle) * edge, y + (float)Math.Sin(angle) * edge);
                 }
-                args.Graphics.DrawPolygon(pen, points);
-                args.Graphics.DrawEllipse(pen, x - radius * .32f, y - radius * .32f, radius * .64f, radius * .64f);
+                graphics.DrawPolygon(pen, points);
+                graphics.DrawEllipse(pen, x - radius * .32f, y - radius * .32f, radius * .64f, radius * .64f);
             }
         };
         void UpdateExtendedAvailability() => editExtended.Enabled = _missionOptions.F10View.Enforce && _missionOptions.F10View.Value == "optview_extended";

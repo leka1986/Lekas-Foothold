@@ -231,6 +231,9 @@ internal sealed partial class MainForm
                     : ManagerLocalization.Translate("Copy and Restart"), () => review.DialogResult = DialogResult.Yes);
                 var later = MakeButton(ManagerLocalization.Translate("Restart Later"), () => review.DialogResult = DialogResult.No);
                 var back = MakeButton(ManagerLocalization.Translate("Back"), () => review.DialogResult = DialogResult.Cancel);
+                back.Name = "DataFolderBack";
+                SizeNavigationButton(back, Font, _zoom / 100f);
+                back.Height = ActionHeight;
                 buttons.Controls.AddRange([restart, later, back]);
                 layout.Controls.Add(buttons);
                 review.Controls.Add(layout);
@@ -249,7 +252,7 @@ internal sealed partial class MainForm
         }
 
         private int ScaleSize(int pixels) => Math.Max(1, pixels * _zoom / 100);
-        private int ActionHeight => Math.Max(ScaleSize(36), Font.Height + ScaleSize(10));
+        private int ActionHeight => ManagerActionHeight(_zoom / 100f, Font);
 
         private TableLayoutPanel MakeColumn(int width, Padding padding = default)
         {
@@ -301,11 +304,11 @@ internal sealed partial class MainForm
 
         private Button MakeButton(string text, Action action)
         {
-            var button = new PreviewButton { Text = text, AutoSize = true, UseMnemonic = false };
+            var button = new PreviewButton { Text = text, UseMnemonic = false };
             button.Font = Font;
             button.Padding = new Padding(ScaleSize(10), 0, ScaleSize(10), 0);
             button.Margin = Padding.Empty;
-            button.MinimumSize = new Size(TextRenderer.MeasureText(text, Font).Width + ScaleSize(22), ActionHeight);
+            button.Size = new Size(TextRenderer.MeasureText(text, Font).Width + ScaleSize(22), ActionHeight);
             button.Click += (_, _) => action();
             StyleButton(button);
             return button;

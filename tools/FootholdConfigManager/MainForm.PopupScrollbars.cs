@@ -100,17 +100,42 @@ internal sealed partial class MainForm
             return _dialogControl && GetTrack(HorizontalHit).Bounds.Contains(point) ? HorizontalHit : 0;
         }
 
+        // Avoid scrollbar queries on single-line edits and use native tree and report scrolling.
+        private bool FrameOnly => _owner is TextBox { Multiline: false } or TextBox { ScrollBars: ScrollBars.None };
+
+        private bool HasFrame => _dialogControl && _owner is
+            TextBoxBase { BorderStyle: not BorderStyle.None } or ListBox { BorderStyle: not BorderStyle.None } or
+            TreeView { BorderStyle: not BorderStyle.None } or ListView { BorderStyle: not BorderStyle.None };
+
+        private void DrawInputFrame(Graphics graphics, NativeRect window)
+        {
+            var origin = new NativePoint();
+            ClientToScreen(Handle, ref origin);
+            int edge = origin.X - window.Left;
+            if (edge < 1) return;
+            var bounds = new Rectangle(0, 0, window.Right - window.Left, window.Bottom - window.Top);
+            var state = graphics.Save();
+            // The edit control owns its contents, selection and caret. Only paint the non-client edge.
+            graphics.ExcludeClip(Rectangle.Inflate(bounds, -edge, -edge));
+            using var back = new SolidBrush(_owner.Parent?.BackColor ?? MainBackground);
+            graphics.FillRectangle(back, bounds);
+            InputChrome.DrawFrame(graphics, bounds, _owner.BackColor,
+                _owner.Focused ? BrandColor : ControlBorderColor, _owner.DeviceDpi / 96f);
+            graphics.Restore(state);
+        }
+
         private bool Draw(IntPtr providedDc = default)
         {
             if (!GetWindowRect(Handle, out var window)) return false;
-            var vertical = GetTrack(VerticalHit, window);
-            var horizontal = _dialogControl ? GetTrack(HorizontalHit, window) : default;
-            if (!vertical.Visible && !horizontal.Visible) return false;
+            var vertical = FrameOnly ? default : GetTrack(VerticalHit, window);
+            var horizontal = _dialogControl && !FrameOnly ? GetTrack(HorizontalHit, window) : default;
+            if (!vertical.Visible && !horizontal.Visible && !HasFrame) return false;
             var dc = providedDc != IntPtr.Zero ? providedDc : GetWindowDC(Handle);
             if (dc == IntPtr.Zero) return false;
             try
             {
                 using var graphics = Graphics.FromHdc(dc);
+                if (HasFrame) DrawInputFrame(graphics, window);
                 DrawTrack(vertical);
                 DrawTrack(horizontal);
                 if (vertical.Visible && horizontal.Visible)
@@ -155,6 +180,27 @@ internal sealed partial class MainForm
                 case ScrollableControl container:
                     var offset = container.AutoScrollPosition;
                     container.AutoScrollPosition = track.Vertical ? new Point(-offset.X, position) : new Point(position, -offset.Y);
+                    break;
+                case TreeView tree when track.Vertical:
+                    // TreeView ignores synthetic thumb positions. Move through visible nodes only.
+                    var top = tree.TopNode;
+                    for (int i = range.Position; i != position && top is not null; i += Math.Sign(position - i))
+                        top = i < position ? top.NextVisibleNode : top.PrevVisibleNode;
+                    if (top is not null) tree.TopNode = top;
+                    break;
+                case ListView list:
+                    if (track.Vertical)
+                    {
+                        if (position < list.Items.Count) list.TopItem = list.Items[position];
+                    }
+                    else
+                        SendMessage(Handle, 0x1014, new IntPtr(position - range.Position), IntPtr.Zero); // LVM_SCROLL
+                    break;
+                case TextBox:
+                    if (track.Vertical)
+                        SendMessage(Handle, 0x00B6, IntPtr.Zero, new IntPtr(position - range.Position)); // EM_LINESCROLL
+                    else
+                        SendMessage(Handle, 0x0114, new IntPtr((Math.Min(position, ushort.MaxValue) << 16) | 4), IntPtr.Zero);
                     break;
                 case RichTextBox:
                     var point = new NativePoint();
@@ -202,6 +248,18 @@ internal sealed partial class MainForm
                 return;
             }
             if (SystemInformation.HighContrast) { base.WndProc(ref message); return; }
+            if (FrameOnly)
+            {
+                if (message.Msg == 0x0085 && HasFrame && _owner is TextBox && Draw())
+                {
+                    message.Result = IntPtr.Zero;
+                    return;
+                }
+                base.WndProc(ref message);
+                if (message.Msg is 0x0085 or 0x0007 or 0x0008 or 0x0005) Draw();
+                if (message.Msg == 0x0317 && message.WParam != IntPtr.Zero && ((long)message.LParam & 2) != 0) Draw(message.WParam);
+                return;
+            }
             switch (message.Msg)
             {
                 case 0x0085: // WM_NCPAINT: never flash the native white track first.
@@ -264,7 +322,7 @@ internal sealed partial class MainForm
                 case 0x0215: _dragging = 0; break; // WM_CAPTURECHANGED
             }
             base.WndProc(ref message);
-            if (message.Msg is 0x000F or 0x0114 or 0x0115 or 0x020A or 0x020E or 0x0100 or 0x0005) Draw();
+            if (message.Msg is 0x0007 or 0x0008 or 0x000F or 0x0114 or 0x0115 or 0x020A or 0x020E or 0x0100 or 0x0005) Draw();
             if (_owner is ListBox && message.Msg is 0x0197 or 0x0186 or 0x0180 or 0x0182 or 0x0184) Draw();
             if (message.Msg == 0x0317 && message.WParam != IntPtr.Zero && ((long)message.LParam & 2) != 0) Draw(message.WParam);
         }

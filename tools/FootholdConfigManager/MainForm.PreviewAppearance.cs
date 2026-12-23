@@ -72,7 +72,7 @@ internal sealed partial class MainForm
             ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill, Text = GetPreviewComments(), BorderStyle = BorderStyle.None };
         var close = MakeButton(ManagerLocalization.Translate("Close"), () => dialog.Close());
         close.Dock = DockStyle.Bottom;
-        close.Height = Zoomed(36);
+        close.Height = ManagerDialogActionHeight();
         dialog.Controls.Add(content);
         dialog.Controls.Add(close);
         dialog.CancelButton = close;
@@ -95,8 +95,10 @@ internal sealed partial class MainForm
     }
 
     // Keep Button's keyboard, accessibility and click contracts; only paint the preview surface.
-    private sealed class PreviewButton : Button
+    internal sealed class PreviewButton : Button
     {
+        internal Action<Graphics, Color>? PaintIcon { get; set; }
+
         public PreviewButton()
         {
             Padding = new Padding(28, 0, 8, 0);
@@ -194,7 +196,7 @@ internal sealed partial class MainForm
             var primaryFill = warehouseApply && IsDarkPalette() ? Color.FromArgb(39, 98, 152) : PrimaryActionColor;
             var updateNotice = HasUpdateNotice && Enabled;
             var highContrast = SystemInformation.HighContrast;
-            var backNavigation = Name is "MissionDownloadBack" or "MissionFilesBack" or "FilesUpdatesBack"
+            var backNavigation = Name is "MissionDownloadBack" or "MissionFilesBack" or "FilesUpdatesBack" or "DataFolderBack"
                 || Text == "Back" || Text.StartsWith("Back to ", StringComparison.Ordinal);
             var pageNavigation = backNavigation || Name is "MissionDownloadRefreshRelease" or "MissionDownloadChangelog" or "FilesUpdatesManagerAction";
             var outlined = (updateNotice || AccentOutline && Enabled) && !highContrast;
@@ -246,6 +248,12 @@ internal sealed partial class MainForm
                     : pageNavigation && drawFocusCue && Enabled && !highContrast ? 2
                     : primary || emphasized || outlined ? 1 : FlatAppearance.BorderSize);
                 e.Graphics.DrawPath(border, shape);
+            }
+            if (PaintIcon is not null)
+            {
+                PaintIcon(e.Graphics, textColor);
+                if (drawFocusCue) ControlPaint.DrawFocusRectangle(e.Graphics, Rectangle.Inflate(ClientRectangle, -4, -4), textColor, fillColor);
+                return;
             }
             if (updateNotice)
             {

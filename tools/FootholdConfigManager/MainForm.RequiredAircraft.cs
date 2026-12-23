@@ -145,14 +145,21 @@ internal sealed partial class MainForm
         var details = new ListView { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true,
             BackColor = EditorBackground, ForeColor = PrimaryTextColor, HeaderStyle = ColumnHeaderStyle.Nonclickable };
         details.Columns.Add(ManagerLocalization.Translate("Aircraft"), Zoomed(180)); details.Columns.Add(ManagerLocalization.Translate("Activated in"), Zoomed(160)); details.Columns.Add(ManagerLocalization.Translate("Required by AI"), Zoomed(230));
+        var reasonColumn = details.Columns[2];
+        var minimumReasonWidth = reasonColumn.Width;
+        details.ClientSizeChanged += (_, _) =>
+        {
+            var width = Math.Max(minimumReasonWidth, details.ClientSize.Width - details.Columns[0].Width - details.Columns[1].Width);
+            if (reasonColumn.Width != width) reasonColumn.Width = width;
+        };
         foreach (var change in confirmed)
             details.Items.Add(new ListViewItem(new[] { change.Value, change.Table.GuiLabel ?? change.Table.Key, change.Reason }));
-        var actions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, Padding = new Padding(0, Zoomed(14), 0, 0) };
+        var actions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, WrapContents = true, Padding = new Padding(0, Zoomed(14), 0, 0) };
         Button Action(string text, DialogResult result)
         {
-            var button = new Button { Text = text, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                Padding = new Padding(Zoomed(10), Zoomed(5), Zoomed(10), Zoomed(5)), DialogResult = result,
-                Margin = new Padding(Zoomed(7), 0, 0, 0) };
+            var button = MakeImportDialogButton(text);
+            button.DialogResult = result;
+            button.Margin = new Padding(Zoomed(7), 0, 0, 0);
             return button;
         }
         var cancel = Action(ManagerLocalization.Translate("Cancel"), DialogResult.Cancel);

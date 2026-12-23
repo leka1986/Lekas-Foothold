@@ -108,7 +108,7 @@ internal sealed partial class MainForm
         {
             button.Font = dialogFont;
             button.MinimumSize = Size.Empty;
-            button.Size = new Size(TextRenderer.MeasureText(button.Text, dialogFont).Width + DialogSize(24), DialogSize(32));
+            button.Size = new Size(TextRenderer.MeasureText(button.Text, dialogFont).Width + DialogSize(24), ManagerActionHeight(scale, dialogFont));
             button.MinimumSize = button.Size;
         }
         SizeAction(close); SizeAction(retry); SizeAction(copy);
@@ -317,8 +317,8 @@ internal sealed partial class MainForm
         foreach (var button in new[] { confirm, (Button)dialog.CancelButton! })
         {
             button.Font = dialog.Font; button.AutoSize = false; button.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            button.MinimumSize = new Size((int)Math.Round(80 * scale), (int)Math.Round(32 * scale));
-            button.Size = new Size(Math.Max((int)Math.Round(80 * scale), TextRenderer.MeasureText(button.Text, dialog.Font).Width + (int)Math.Round(36 * scale)), (int)Math.Round(32 * scale));
+            button.MinimumSize = new Size((int)Math.Round(80 * scale), ManagerActionHeight(scale, dialog.Font));
+            button.Size = new Size(Math.Max((int)Math.Round(80 * scale), TextRenderer.MeasureText(button.Text, dialog.Font).Width + (int)Math.Round(36 * scale)), ManagerActionHeight(scale, dialog.Font));
             button.Margin = new Padding((int)Math.Round(4 * scale), 0, 0, 0);
         }
         if (originalName is not null)
@@ -326,7 +326,7 @@ internal sealed partial class MainForm
             var original = MakeButton(ManagerLocalization.Translate("Use original mission name"), () => { name.Text = originalName; name.Focus(); });
             original.Name = "MissionDownloadUseOriginalName";
             original.Font = dialog.Font; original.Dock = DockStyle.None;
-            original.Size = new Size(TextRenderer.MeasureText(original.Text, dialog.Font).Width + (int)Math.Round(36 * scale), (int)Math.Round(32 * scale));
+            original.Size = new Size(TextRenderer.MeasureText(original.Text, dialog.Font).Width + (int)Math.Round(36 * scale), ManagerActionHeight(scale, dialog.Font));
             original.Margin = new Padding(0, 0, 0, (int)Math.Round(12 * scale));
             body.Controls.Add(original, 0, 2);
         }

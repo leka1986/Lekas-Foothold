@@ -1856,18 +1856,29 @@ internal sealed partial class MainForm : Form
     [DllImport("dwmapi.dll", ExactSpelling = true)]
     private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
 
-    private void ApplyTitleBarPalette()
+    private void ApplyTitleBarPalette() => SetManagerCaption(this);
+
+    private static void OnManagerHandleCreated(object? sender, EventArgs e) => SetManagerCaption((Form)sender!);
+
+    private static void SetManagerCaption(Form window)
     {
-        if (!IsHandleCreated || !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
+        if (!window.IsHandleCreated || window.FormBorderStyle == FormBorderStyle.None ||
+            !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 17763)) return;
+
+        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
+        {
+            var dark = !SystemInformation.HighContrast && IsDarkPalette() ? 1 : 0;
+            DwmSetWindowAttribute(window.Handle, OperatingSystem.IsWindowsVersionAtLeast(10, 0, 18985) ? 20 : 19, ref dark, sizeof(int));
             return;
+        }
 
         const int captionColorAttribute = 35;
         const int textColorAttribute = 36;
         const int systemDefault = -1;
         var caption = SystemInformation.HighContrast ? systemDefault : ColorTranslator.ToWin32(EditorBackground);
         var text = SystemInformation.HighContrast ? systemDefault : ColorTranslator.ToWin32(PrimaryTextColor);
-        DwmSetWindowAttribute(Handle, captionColorAttribute, ref caption, sizeof(int));
-        DwmSetWindowAttribute(Handle, textColorAttribute, ref text, sizeof(int));
+        DwmSetWindowAttribute(window.Handle, captionColorAttribute, ref caption, sizeof(int));
+        DwmSetWindowAttribute(window.Handle, textColorAttribute, ref text, sizeof(int));
     }
 
     private void StyleToolbarMenus()
@@ -1958,6 +1969,12 @@ internal sealed partial class MainForm : Form
     {
         switch (control)
         {
+            case Form window when window is not MainForm:
+                window.HandleCreated -= OnManagerHandleCreated;
+                window.HandleCreated += OnManagerHandleCreated;
+                SetManagerCaption(window);
+                break;
+
             case ConfigSearchSurface searchSurface:
                 searchSurface.ApplyPalette(InputBackground, ControlBorderColor, BrandColor, HelpTextColor, HeaderBackground);
                 break;
@@ -1982,8 +1999,16 @@ internal sealed partial class MainForm : Form
                 }
                 break;
 
+            case TreeView tree:
+                tree.BackColor = EditorBackground;
+                tree.ForeColor = PrimaryTextColor;
+                StyleManagerTreeChecks(tree);
+                PopupScrollbarWindow.AttachToDialogControl(tree);
+                break;
+
             case ListView listView:
                 StyleListView(listView);
+                PopupScrollbarWindow.AttachToDialogControl(listView);
                 break;
 
             case SmoothDataGridView picker when picker.Parent is WarehouseCard:
@@ -2873,10 +2898,7 @@ internal sealed partial class MainForm : Form
         return Math.Max(Zoomed(minimum), TextRenderer.MeasureText(text, Font).Width + Zoomed(44));
     }
 
-    private int DialogButtonHeight()
-    {
-        return Math.Max(Zoomed(30), Font.Height + Zoomed(12));
-    }
+    private int DialogButtonHeight() => ManagerDialogActionHeight();
 
     private Size FittedDialogClientSize(int preferredWidth, int preferredHeight, int minimumWidth = 360, int minimumHeight = 220)
     {
@@ -2898,16 +2920,19 @@ internal sealed partial class MainForm : Form
 
     private void SizeDialogButton(Button button, int minimumWidth = 96)
     {
-        button.Width = DialogButtonWidth(button.Text, minimumWidth);
-        button.Height = DialogButtonHeight();
-        button.MinimumSize = new Size(button.Width, button.Height);
+        var margin = button.Margin;
+        SizeManagerDialogButton(button, minimumWidth);
+        button.Margin = margin;
     }
 
-    private int ManagerDialogActionHeight() =>
-        Math.Max(Zoomed(40), GetConfigValueFont(2.1f).Height + Zoomed(12));
+    internal static int ManagerActionHeight(float scale, Font font) =>
+        Math.Max((int)Math.Round(32 * scale), font.Height + (int)Math.Round(8 * scale));
+
+    private int ManagerDialogActionHeight() => ManagerActionHeight(_uiZoomPercent / 100f, GetConfigValueFont(.6f));
 
     private void SizeManagerDialogButton(Button button, int minimumWidth = 96)
     {
+        button.Font = GetConfigValueFont(.6f);
         button.MinimumSize = Size.Empty;
         SizeTopToolbarButton(button, minimumWidth, ManagerDialogActionHeight());
         button.MinimumSize = button.Size;
@@ -2915,7 +2940,7 @@ internal sealed partial class MainForm : Form
 
     private Button MakeImportDialogButton(string text, int minimumWidth = 96)
     {
-        var button = new PreviewButton { Text = text, AutoEllipsis = true, Font = GetConfigValueFont(.6f) };
+        var button = new PreviewButton { Text = text, AutoEllipsis = true };
         SizeManagerDialogButton(button, minimumWidth);
         StyleButton(button);
         button.EnabledChanged += (_, _) => StyleButton(button);
@@ -3000,8 +3025,51 @@ internal sealed partial class MainForm : Form
         if (detail is not null) AddRow(detail);
     }
 
+    // Older dialogs were measured with the shell's smaller base font. Fit once before display.
+    private void FitManagerDialog(Form dialog)
+    {
+        // Reserve the rendered height of each action strip, including its padding and margins.
+        foreach (var table in dialog.Controls.OfType<TableLayoutPanel>())
+        foreach (var strip in table.Controls.OfType<FlowLayoutPanel>())
+        {
+            if (strip.FlowDirection != FlowDirection.RightToLeft || !strip.Controls.OfType<Button>().Any()) continue;
+            var index = table.GetRow(strip);
+            if (index < 0 || index >= table.RowStyles.Count || table.RowStyles[index].SizeType != SizeType.Absolute) continue;
+            strip.WrapContents = true;
+            strip.AutoSize = true;
+            table.RowStyles[index].SizeType = SizeType.AutoSize;
+        }
+        if (dialog.AutoScaleMode != AutoScaleMode.Inherit || !ReferenceEquals(dialog.Font, Font)) return;
+        var body = GetConfigValueFont(.6f);
+        var scale = body.SizeInPoints / Font.SizeInPoints;
+        var area = Screen.FromControl(this).WorkingArea;
+        var size = dialog.ClientSize;
+        dialog.Font = body;
+        dialog.ClientSize = new Size(Math.Min((int)Math.Ceiling(size.Width * scale), area.Width - Zoomed(40)),
+            Math.Min((int)Math.Ceiling(size.Height * scale), area.Height - Zoomed(80)));
+
+        // Compact input prompts have direct children in tab order. Table layouts own their own rows.
+        if (dialog.AcceptButton is not Button accept || dialog.CancelButton is not Button cancel ||
+            !dialog.Controls.OfType<Control>().Any(c => c is TextBox { Multiline: false } or ComboBox)) return;
+        var gap = Zoomed(10);
+        var inset = Zoomed(16);
+        var y = inset;
+        foreach (Control child in dialog.Controls)
+        {
+            if (child is not (Label or TextBox or ComboBox)) continue;
+            child.Location = new Point(inset, y);
+            if (child is not Label) child.Width = dialog.ClientSize.Width - inset * 2;
+            y = child.Bottom + (child is Label ? gap / 2 : gap);
+        }
+        y += gap;
+        cancel.Location = new Point(dialog.ClientSize.Width - inset - cancel.Width, y);
+        accept.Location = new Point(cancel.Left - gap - accept.Width, y);
+        dialog.ClientSize = new Size(dialog.ClientSize.Width, cancel.Bottom + inset);
+    }
+
     private void ApplyDialogChrome(Form dialog)
     {
+        FitManagerDialog(dialog);
         dialog.Icon = Icon;
         dialog.BackColor = MainBackground;
         dialog.ForeColor = PrimaryTextColor;
@@ -3658,15 +3726,15 @@ internal sealed partial class MainForm : Form
         buttons.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
         panel.Controls.Add(buttons, 0, 4);
 
-        var closeButton = new Button { Text = ManagerLocalization.Translate("Close"), DialogResult = DialogResult.OK };
-        var applyButton = new Button { Text = ManagerLocalization.Translate("Apply desanitize") };
-        var checkButton = new Button { Text = ManagerLocalization.Translate("Check again") };
-        var selectButton = new Button { Text = ManagerLocalization.Translate("Select file") };
-        var openButton = new Button { Text = ManagerLocalization.Translate("Open location") };
+        var closeButton = new PreviewButton { Text = ManagerLocalization.Translate("Close"), DialogResult = DialogResult.OK };
+        var applyButton = new PreviewButton { Text = ManagerLocalization.Translate("Apply desanitize") };
+        var checkButton = new PreviewButton { Text = ManagerLocalization.Translate("Check again") };
+        var selectButton = new PreviewButton { Text = ManagerLocalization.Translate("Select file") };
+        var openButton = new PreviewButton { Text = ManagerLocalization.Translate("Open location") };
         foreach (var button in new[] { closeButton, applyButton, checkButton, selectButton, openButton })
         {
             SizeDialogButton(button, button == applyButton ? 132 : 112);
-            button.Dock = DockStyle.Fill;
+            button.Anchor = AnchorStyles.Left | AnchorStyles.Right;
             button.Margin = new Padding(Zoomed(3), Zoomed(2), Zoomed(3), Zoomed(2));
             StyleButton(button);
             EnableButtonInteractiveChrome(button);
@@ -3799,7 +3867,7 @@ internal sealed partial class MainForm : Form
         buttonPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         buttonPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
-        var closeButton = new Button
+        var closeButton = new PreviewButton
         {
             Text = ManagerLocalization.Translate("Close"),
             DialogResult = DialogResult.OK
@@ -3881,7 +3949,7 @@ internal sealed partial class MainForm : Form
         buttonPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         buttonPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
-        var closeButton = new Button
+        var closeButton = new PreviewButton
         {
             Text = ManagerLocalization.Translate("Close"),
             DialogResult = DialogResult.OK
@@ -3960,7 +4028,7 @@ internal sealed partial class MainForm : Form
 
     private Button MakeStatusZoomButton(string text, Action action, string helpText)
     {
-        var button = new Button
+        var button = new PreviewButton
         {
             Text = text,
             Dock = DockStyle.Fill,
@@ -4284,13 +4352,35 @@ internal sealed partial class MainForm : Form
         return bitmap;
     }
 
+    private static void StyleManagerTreeChecks(TreeView tree)
+    {
+        if (!tree.CheckBoxes || tree.StateImageList is not null || SystemInformation.HighContrast) return;
+
+        // Keep native keyboard, accessibility and AfterCheck behavior. Cache the two states per tree.
+        var side = WeatherCheckBox.GlyphSize(tree);
+        var images = new ImageList { ImageSize = new Size(side + 4, side + 4), ColorDepth = ColorDepth.Depth32Bit };
+        tree.Disposed += (_, _) => images.Dispose();
+        _ = images.Handle;
+        foreach (var value in new[] { false, true })
+        {
+            using var bitmap = new Bitmap(images.ImageSize.Width, images.ImageSize.Height);
+            using (var graphics = Graphics.FromImage(bitmap))
+                WeatherCheckBox.PaintGlyph(tree, graphics, new Rectangle(2, 2, side, side), value, false, false, false);
+            images.Images.Add(bitmap);
+        }
+        tree.ItemHeight = Math.Max(tree.ItemHeight, side + 8);
+        tree.StateImageList = images;
+    }
+
     private static void StyleInput(Control control)
     {
         control.BackColor = control is ListBox || IsDarkPalette() && control is ServerMessageTextBox
             ? EditorBackground : InputBackground;
         control.ForeColor = PrimaryTextColor;
         InputChrome.Apply(control);
-        if (control is ListBox and not CategoryNavigationListBox)
+        // Borderless controls already have a frame supplied by their parent.
+        if (control is ListBox and not CategoryNavigationListBox ||
+            control is TextBoxBase { BorderStyle: not BorderStyle.None } && control.Parent is not (UpDownBase or DataGridView))
             PopupScrollbarWindow.AttachToDialogControl(control);
         if (control is ComboBox comboBox)
         {
@@ -4826,7 +4916,7 @@ internal sealed partial class MainForm : Form
         };
         dialog.Controls.Add(passwordBox);
 
-        var okButton = new Button
+        var okButton = new PreviewButton
         {
             Text = ManagerLocalization.Translate("OK"),
             DialogResult = DialogResult.OK,
@@ -4834,7 +4924,7 @@ internal sealed partial class MainForm : Form
         };
         dialog.Controls.Add(okButton);
 
-        var cancelButton = new Button
+        var cancelButton = new PreviewButton
         {
             Text = ManagerLocalization.Translate("Cancel"),
             DialogResult = DialogResult.Cancel,
@@ -6266,19 +6356,14 @@ internal sealed partial class MainForm : Form
             MaximizeBox = true,
             ClientSize = FittedDialogClientSize(820, 540, 700, 460),
             MinimumSize = FittedDialogMinimumSize(700, 460, 700, 460),
-            Font = new Font("Segoe UI", (BaseFontSize + 1.25F) * _uiZoomPercent / UiZoomBaselinePercent),
+            Font = GetConfigValueFont(.6f),
             BackColor = MainBackground,
             ForeColor = PrimaryTextColor,
             AutoScroll = true
         };
 
-        var setupButtonHeight = Math.Max(Zoomed(40), dialog.Font.Height + Zoomed(16));
-        void SizeSetupButton(Button button, int minimumWidth = 108)
-        {
-            button.Font = dialog.Font;
-            button.Width = Math.Max(Zoomed(minimumWidth), TextRenderer.MeasureText(button.Text, dialog.Font).Width + Zoomed(44));
-            button.Height = setupButtonHeight;
-        }
+        var setupButtonHeight = ManagerDialogActionHeight();
+        void SizeSetupButton(Button button, int minimumWidth = 108) => SizeDialogButton(button, minimumWidth);
 
         var root = new TableLayoutPanel
         {
@@ -6346,7 +6431,7 @@ internal sealed partial class MainForm : Form
             Margin = new Padding(0),
             BackColor = MainBackground
         };
-        var browseMizButton = new Button { Text = ManagerLocalization.Translate("Choose MIZ...") };
+        var browseMizButton = new PreviewButton { Text = ManagerLocalization.Translate("Choose MIZ...") };
         SizeSetupButton(browseMizButton, 160);
         chooseMizRow.Controls.Add(browseMizButton);
         mizPanel.Controls.Add(chooseMizRow, 0, 1);
@@ -6362,8 +6447,8 @@ internal sealed partial class MainForm : Form
             Dock = DockStyle.Fill,
             ReadOnly = true,
             Multiline = true,
-            WordWrap = false,
-            ScrollBars = ScrollBars.Horizontal,
+            WordWrap = true,
+            ScrollBars = ScrollBars.Vertical,
             Font = dialog.Font
         };
         mizPanel.Controls.Add(selectedMizBox, 0, 3);
@@ -6399,14 +6484,14 @@ internal sealed partial class MainForm : Form
             Padding = new Padding(0, Zoomed(8), 0, 0),
             BackColor = MainBackground
         };
-        var installButton = new Button
+        var installButton = new PreviewButton
         {
             Text = ManagerLocalization.Translate("Install and open"),
             DialogResult = DialogResult.OK,
             Enabled = false,
             Visible = false
         };
-        var nextButton = new Button
+        var nextButton = new PreviewButton
         {
             Text = ManagerLocalization.Translate("Next"),
             Enabled = false
@@ -6416,7 +6501,7 @@ internal sealed partial class MainForm : Form
             Text = ManagerLocalization.Translate("Back"),
             Visible = false
         };
-        var exitButton = new Button
+        var exitButton = new PreviewButton
         {
             Text = ManagerLocalization.Translate("Open Manager"),
             DialogResult = DialogResult.Cancel
@@ -6610,7 +6695,7 @@ internal sealed partial class MainForm : Form
             ForeColor = PrimaryTextColor
         }, 0, 0);
 
-        browseButton = new Button
+        browseButton = new PreviewButton
         {
             Text = ManagerLocalization.Translate("Browse..."),
             Dock = DockStyle.Fill
@@ -6813,12 +6898,12 @@ internal sealed partial class MainForm : Form
             Height = DialogButtonHeight() + Zoomed(18),
             Padding = new Padding(Zoomed(8))
         };
-        var okButton = new Button
+        var okButton = new PreviewButton
         {
             Text = ManagerLocalization.Translate("Open"),
             DialogResult = DialogResult.OK
         };
-        var cancelButton = new Button
+        var cancelButton = new PreviewButton
         {
             Text = ManagerLocalization.Translate("Cancel"),
             DialogResult = DialogResult.Cancel
@@ -6826,7 +6911,7 @@ internal sealed partial class MainForm : Form
         SizeDialogButton(okButton);
         SizeDialogButton(cancelButton);
         buttons.Controls.Add(okButton);
-        var addAllButton = new Button
+        var addAllButton = new PreviewButton
         {
             Text = ManagerLocalization.Translate("Add All ({0})", paths.Count.ToString(CultureInfo.InvariantCulture))
         };
@@ -7333,12 +7418,12 @@ internal sealed partial class MainForm : Form
             Padding = new Padding(0, Zoomed(10), 0, 0),
             BackColor = MainBackground
         };
-        var cancelButton = new Button { Text = ManagerLocalization.Translate("Cancel"), DialogResult = DialogResult.Cancel };
+        var cancelButton = new PreviewButton { Text = ManagerLocalization.Translate("Cancel"), DialogResult = DialogResult.Cancel };
         SizeDialogButton(cancelButton);
         cancelButton.Margin = new Padding(Zoomed(3));
         buttons.Controls.Add(cancelButton);
 
-        var removeButton = new Button { Text = ManagerLocalization.Translate("Remove instance") };
+        var removeButton = new PreviewButton { Text = ManagerLocalization.Translate("Remove instance") };
         SizeDialogButton(removeButton, 130);
         removeButton.Margin = new Padding(Zoomed(3));
         StyleButton(removeButton);
@@ -7350,7 +7435,7 @@ internal sealed partial class MainForm : Form
         };
         buttons.Controls.Add(removeButton);
 
-        var selectButton = new Button { Text = ManagerLocalization.Translate("Select new file") };
+        var selectButton = new PreviewButton { Text = ManagerLocalization.Translate("Select new file") };
         SizeDialogButton(selectButton, 125);
         selectButton.Margin = new Padding(Zoomed(3));
         StyleButton(selectButton);
@@ -7373,7 +7458,7 @@ internal sealed partial class MainForm : Form
         };
         buttons.Controls.Add(selectButton);
 
-        var installMizButton = new Button { Text = ManagerLocalization.Translate("Install from MIZ...") };
+        var installMizButton = new PreviewButton { Text = ManagerLocalization.Translate("Install from MIZ...") };
         SizeDialogButton(installMizButton, 135);
         installMizButton.Margin = new Padding(Zoomed(3));
         StyleButton(installMizButton);
@@ -7398,7 +7483,7 @@ internal sealed partial class MainForm : Form
 
         if (alternatives.Count > 0)
         {
-            var switchButton = new Button { Text = ManagerLocalization.Translate("Switch to selected") };
+            var switchButton = new PreviewButton { Text = ManagerLocalization.Translate("Switch to selected") };
             SizeDialogButton(switchButton, 135);
             switchButton.Margin = new Padding(Zoomed(3));
             StyleButton(switchButton);
@@ -7416,6 +7501,10 @@ internal sealed partial class MainForm : Form
             list!.DoubleClick += (_, _) => switchButton.PerformClick();
         }
 
+        // A missing instance can have five actions, including a sibling Config.
+        buttons.WrapContents = true;
+        buttons.AutoSize = true;
+        panel.RowStyles[panel.RowCount - 1].SizeType = SizeType.AutoSize;
         panel.Controls.Add(buttons, 0, alternatives.Count > 0 ? 2 : 1);
         dialog.CancelButton = cancelButton;
         ApplyDialogChrome(dialog);
@@ -7647,7 +7736,7 @@ internal sealed partial class MainForm : Form
             FormBorderStyle = FormBorderStyle.FixedDialog,
             MinimizeBox = false,
             MaximizeBox = false,
-            ClientSize = FittedDialogClientSize(720, 300, 600, 260),
+            ClientSize = FittedDialogClientSize(780, 340, 600, 290),
             Font = Font,
             BackColor = MainBackground,
             ForeColor = PrimaryTextColor
@@ -7676,7 +7765,7 @@ internal sealed partial class MainForm : Form
             ForeColor = PrimaryTextColor
         }, 0, 0);
 
-        var configButton = new Button { Text = ManagerLocalization.Translate("Choose config file…") };
+        var configButton = new PreviewButton { Text = ManagerLocalization.Translate("Choose config file…") };
         SizeDialogButton(configButton, 180);
         var configChoice = BuildInstanceSourceChoice(
             "Existing config file",
@@ -7684,7 +7773,7 @@ internal sealed partial class MainForm : Form
             configButton);
         root.Controls.Add(configChoice, 0, 1);
 
-        var folderButton = new Button
+        var folderButton = new PreviewButton
         {
             Text = ManagerLocalization.Translate("Choose folder…"),
             Enabled = _document is not null
@@ -7704,7 +7793,7 @@ internal sealed partial class MainForm : Form
             Padding = new Padding(0, Zoomed(8), 0, 0),
             BackColor = MainBackground
         };
-        var cancelButton = new Button { Text = ManagerLocalization.Translate("Cancel"), DialogResult = DialogResult.Cancel };
+        var cancelButton = new PreviewButton { Text = ManagerLocalization.Translate("Cancel"), DialogResult = DialogResult.Cancel };
         SizeDialogButton(cancelButton);
         buttons.Controls.Add(cancelButton);
         root.Controls.Add(buttons, 0, 3);
@@ -7774,7 +7863,7 @@ internal sealed partial class MainForm : Form
             Text = title + Environment.NewLine + description,
             Dock = DockStyle.Fill,
             TextAlign = ContentAlignment.MiddleLeft,
-            AutoEllipsis = true,
+            AutoSize = true,
             ForeColor = PrimaryTextColor
         };
         button.Anchor = AnchorStyles.Right;
@@ -7852,8 +7941,8 @@ internal sealed partial class MainForm : Form
             Padding = new Padding(0, Zoomed(8), 0, 0),
             BackColor = MainBackground
         };
-        var cancelButton = new Button { Text = ManagerLocalization.Translate("Cancel"), DialogResult = DialogResult.Cancel };
-        var addButton = new Button { Text = ManagerLocalization.Translate("Add instance"), DialogResult = DialogResult.OK };
+        var cancelButton = new PreviewButton { Text = ManagerLocalization.Translate("Cancel"), DialogResult = DialogResult.Cancel };
+        var addButton = new PreviewButton { Text = ManagerLocalization.Translate("Add instance"), DialogResult = DialogResult.OK };
         SizeDialogButton(cancelButton);
         SizeDialogButton(addButton, 120);
         buttons.Controls.Add(cancelButton);
@@ -8547,7 +8636,7 @@ internal sealed partial class MainForm : Form
             BackColor = EditorBackground,
             ForeColor = PrimaryTextColor
         };
-        content.Controls.Add(presetList, 0, 0);
+        content.Controls.Add(FrameManagerList(presetList), 0, 0);
 
         var actions = new FlowLayoutPanel
         {
@@ -8562,7 +8651,7 @@ internal sealed partial class MainForm : Form
 
         Button AddActionButton(string text, EventHandler handler)
         {
-            var button = new Button
+            var button = new PreviewButton
             {
                 Text = text,
                 Anchor = AnchorStyles.Left | AnchorStyles.Right,
@@ -8741,7 +8830,7 @@ internal sealed partial class MainForm : Form
             Padding = new Padding(0, Zoomed(10), 0, 0),
             BackColor = MainBackground
         };
-        var closeButton = new Button
+        var closeButton = new PreviewButton
         {
             Text = ManagerLocalization.Translate("Close"),
             DialogResult = DialogResult.Cancel
@@ -8886,12 +8975,12 @@ internal sealed partial class MainForm : Form
             Padding = new Padding(0, Zoomed(10), 0, 0),
             BackColor = MainBackground
         };
-        var importButton = new Button
+        var importButton = new PreviewButton
         {
             Text = ManagerLocalization.Translate("Import"),
             DialogResult = DialogResult.OK
         };
-        var cancelButton = new Button
+        var cancelButton = new PreviewButton
         {
             Text = ManagerLocalization.Translate("Cancel"),
             DialogResult = DialogResult.Cancel
@@ -9373,7 +9462,7 @@ internal sealed partial class MainForm : Form
             Padding = new Padding(0, Zoomed(8), 0, 0),
             BackColor = MainBackground
         };
-        var closeButton = new Button
+        var closeButton = new PreviewButton
         {
             Text = ManagerLocalization.Translate("Close"),
             DialogResult = DialogResult.OK
@@ -9542,12 +9631,12 @@ internal sealed partial class MainForm : Form
             WrapContents = false,
             Padding = new Padding(0, Zoomed(8), 0, 0)
         };
-        var copyButton = new Button
+        var copyButton = new PreviewButton
         {
             Text = ManagerLocalization.Translate("Copy"),
             DialogResult = DialogResult.OK
         };
-        var cancelButton = new Button
+        var cancelButton = new PreviewButton
         {
             Text = ManagerLocalization.Translate("Cancel"),
             DialogResult = DialogResult.Cancel
@@ -9902,7 +9991,7 @@ internal sealed partial class MainForm : Form
                         targetRow.Controls.Add(targetSummaryLabel, 2, 0);
 
                         var targetButtonText = plan.CanCreateMissingConfig ? "Create config" : plan.IsExpanded ? "Hide details" : "Details";
-                        var detailsButton = new Button
+                        var detailsButton = new PreviewButton
                         {
                             Text = targetButtonText,
                             Enabled = plan.CanCreateMissingConfig || plan.Changes.Count > 0 || plan.LoadError is not null,
@@ -10056,7 +10145,7 @@ internal sealed partial class MainForm : Form
                             categorySummaryLabels[(plan, group.CategoryName)] = categorySummaryLabel;
                             detailPanel.Controls.Add(categorySummaryLabel, 2, detailRow);
 
-                            var expandCategoryButton = new Button
+                            var expandCategoryButton = new PreviewButton
                             {
                                 Text = isCategoryExpanded ? "−" : "+",
                                 Dock = DockStyle.Fill,
@@ -10136,7 +10225,7 @@ internal sealed partial class MainForm : Form
                                     ForeColor = HelpTextColor
                                 };
                                 detailPanel.Controls.Add(summaryLabel, 2, detailRow);
-                                var inspectButton = new Button
+                                var inspectButton = new PreviewButton
                                 {
                                     Text = "?",
                                     Dock = DockStyle.Fill,
@@ -15853,13 +15942,13 @@ internal sealed partial class MainForm : Form
         };
         dialog.Controls.Add(textBox);
 
-        var okButton = new Button
+        var okButton = new PreviewButton
         {
             Text = ManagerLocalization.Translate(confirmText),
             DialogResult = DialogResult.OK,
             Location = new Point(Zoomed(246), Zoomed(78))
         };
-        var cancelButton = new Button
+        var cancelButton = new PreviewButton
         {
             Text = ManagerLocalization.Translate("Cancel"),
             DialogResult = DialogResult.Cancel,
@@ -15931,13 +16020,13 @@ internal sealed partial class MainForm : Form
         StyleInput(callsignBox);
         dialog.Controls.Add(callsignBox);
 
-        var addButton = new Button
+        var addButton = new PreviewButton
         {
             Text = ManagerLocalization.Translate("Add"),
             DialogResult = DialogResult.OK,
             Location = new Point(Zoomed(286), Zoomed(132))
         };
-        var cancelButton = new Button
+        var cancelButton = new PreviewButton
         {
             Text = ManagerLocalization.Translate("Cancel"),
             DialogResult = DialogResult.Cancel,
@@ -16010,14 +16099,14 @@ internal sealed partial class MainForm : Form
         StyleInput(textBox);
         dialog.Controls.Add(textBox);
 
-        var saveButton = new Button
+        var saveButton = new PreviewButton
         {
             Text = ManagerLocalization.Translate("Save"),
             DialogResult = DialogResult.OK,
             Anchor = AnchorStyles.Bottom | AnchorStyles.Right,
             Location = new Point(Zoomed(466), Zoomed(378))
         };
-        var cancelButton = new Button
+        var cancelButton = new PreviewButton
         {
             Text = ManagerLocalization.Translate("Cancel"),
             DialogResult = DialogResult.Cancel,
@@ -18223,13 +18312,13 @@ internal sealed partial class MainForm : Form
         comboBox.SelectedIndex = 0;
         dialog.Controls.Add(comboBox);
 
-        var okButton = new Button
+        var okButton = new PreviewButton
         {
             Text = ManagerLocalization.Translate("Move"),
             DialogResult = DialogResult.OK,
             Location = new Point(Zoomed(246), Zoomed(78))
         };
-        var cancelButton = new Button
+        var cancelButton = new PreviewButton
         {
             Text = ManagerLocalization.Translate("Cancel"),
             DialogResult = DialogResult.Cancel,
@@ -18322,12 +18411,12 @@ internal sealed partial class MainForm : Form
             Height = DialogButtonHeight() + Zoomed(18),
             Padding = new Padding(Zoomed(8))
         };
-        var addButton = new Button
+        var addButton = new PreviewButton
         {
             Text = ManagerLocalization.Translate("Add"),
             DialogResult = DialogResult.OK
         };
-        var cancelButton = new Button
+        var cancelButton = new PreviewButton
         {
             Text = ManagerLocalization.Translate("Cancel"),
             DialogResult = DialogResult.Cancel
@@ -20890,8 +20979,8 @@ internal sealed partial class MainForm : Form
             Padding = new Padding(0, Zoomed(10), 0, 0),
             BackColor = MainBackground
         };
-        var useButton = new Button { Text = ManagerLocalization.Translate("Use selected"), DialogResult = DialogResult.OK };
-        var cancelButton = new Button { Text = ManagerLocalization.Translate("Cancel"), DialogResult = DialogResult.Cancel };
+        var useButton = new PreviewButton { Text = ManagerLocalization.Translate("Use selected"), DialogResult = DialogResult.OK };
+        var cancelButton = new PreviewButton { Text = ManagerLocalization.Translate("Cancel"), DialogResult = DialogResult.Cancel };
         SizeDialogButton(useButton);
         SizeDialogButton(cancelButton);
         buttons.Controls.Add(useButton);
@@ -21746,9 +21835,9 @@ internal sealed partial class MainForm : Form
             BackColor = MainBackground
         };
         panel.RowStyles.Add(new RowStyle(SizeType.Absolute, Zoomed(34)));
-        panel.RowStyles.Add(new RowStyle(SizeType.Absolute, Zoomed(38)));
+        panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         panel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        panel.RowStyles.Add(new RowStyle(SizeType.Absolute, Zoomed(58)));
+        panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         dialog.Controls.Add(panel);
 
         panel.Controls.Add(new Label
@@ -21768,13 +21857,15 @@ internal sealed partial class MainForm : Form
             BackColor = MainBackground,
             Margin = new Padding(0)
         };
-        sourceRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Zoomed(110)));
+        sourceRow.AutoSize = true;
+        sourceRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         sourceRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         sourceRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         sourceRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         sourceRow.Controls.Add(new Label
         {
             Text = ManagerLocalization.Translate("Default source"),
+            AutoSize = true,
             Dock = DockStyle.Fill,
             TextAlign = ContentAlignment.MiddleLeft,
             BackColor = MainBackground,
@@ -21787,8 +21878,8 @@ internal sealed partial class MainForm : Form
         };
         StyleInput(sourceBox);
         sourceRow.Controls.Add(sourceBox, 1, 0);
-        var browseSourceButton = new Button { Text = ManagerLocalization.Translate("Browse...") };
-        var removeSourceButton = new Button { Text = ManagerLocalization.Translate("Remove"), Enabled = false };
+        var browseSourceButton = new PreviewButton { Text = ManagerLocalization.Translate("Browse...") };
+        var removeSourceButton = new PreviewButton { Text = ManagerLocalization.Translate("Remove"), Enabled = false };
         SizeDialogButton(browseSourceButton, 90);
         SizeDialogButton(removeSourceButton, 90);
         sourceRow.Controls.Add(browseSourceButton, 2, 0);
@@ -21809,16 +21900,19 @@ internal sealed partial class MainForm : Form
         var bottom = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            RowCount = 1,
-            ColumnCount = 2,
+            RowCount = 2,
+            ColumnCount = 1,
+            AutoSize = true,
             BackColor = MainBackground,
             Margin = new Padding(0),
             Padding = new Padding(0, Zoomed(8), 0, 0)
         };
         bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        bottom.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        bottom.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        bottom.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         var status = new Label
         {
+            AutoSize = true,
             Dock = DockStyle.Fill,
             TextAlign = ContentAlignment.MiddleLeft,
             BackColor = MainBackground,
@@ -21833,11 +21927,11 @@ internal sealed partial class MainForm : Form
             WrapContents = false,
             BackColor = MainBackground
         };
-        var restoreButton = new Button { Text = ManagerLocalization.Translate("Restore Selected"), DialogResult = DialogResult.OK, Enabled = false };
-        var cancelButton = new Button { Text = ManagerLocalization.Translate("Cancel"), DialogResult = DialogResult.Cancel };
-        var tickChangedButton = new Button { Text = ManagerLocalization.Translate("Tick changed only"), Enabled = false };
-        var untickAllButton = new Button { Text = ManagerLocalization.Translate("Untick all") };
-        var tickAllButton = new Button { Text = ManagerLocalization.Translate("Tick all") };
+        var restoreButton = new PreviewButton { Text = ManagerLocalization.Translate("Restore Selected"), DialogResult = DialogResult.OK, Enabled = false };
+        var cancelButton = new PreviewButton { Text = ManagerLocalization.Translate("Cancel"), DialogResult = DialogResult.Cancel };
+        var tickChangedButton = new PreviewButton { Text = ManagerLocalization.Translate("Tick changed only"), Enabled = false };
+        var untickAllButton = new PreviewButton { Text = ManagerLocalization.Translate("Untick all") };
+        var tickAllButton = new PreviewButton { Text = ManagerLocalization.Translate("Tick all") };
         SizeDialogButton(restoreButton, 150);
         SizeDialogButton(cancelButton);
         SizeDialogButton(tickChangedButton, 150);
@@ -21848,7 +21942,10 @@ internal sealed partial class MainForm : Form
         buttons.Controls.Add(tickChangedButton);
         buttons.Controls.Add(untickAllButton);
         buttons.Controls.Add(tickAllButton);
-        bottom.Controls.Add(buttons, 1, 0);
+        // A wrapping strip in a nested auto-sized row otherwise reserves one row per button.
+        var actionWidth = buttons.GetPreferredSize(Size.Empty).Width + buttons.Margin.Horizontal;
+        bottom.ClientSizeChanged += (_, _) => buttons.WrapContents = bottom.ClientSize.Width < actionWidth;
+        bottom.Controls.Add(buttons, 0, 1);
         panel.Controls.Add(bottom, 0, 3);
 
         var sources = defaults.ToList();
@@ -22374,8 +22471,8 @@ internal sealed partial class MainForm : Form
             Padding = new Padding(0, Zoomed(8), 0, 0),
             BackColor = MainBackground
         };
-        var restoreButton = new Button { Text = ManagerLocalization.Translate("Restore"), DialogResult = DialogResult.OK };
-        var cancelButton = new Button { Text = ManagerLocalization.Translate("Cancel"), DialogResult = DialogResult.Cancel };
+        var restoreButton = new PreviewButton { Text = ManagerLocalization.Translate("Restore"), DialogResult = DialogResult.OK };
+        var cancelButton = new PreviewButton { Text = ManagerLocalization.Translate("Cancel"), DialogResult = DialogResult.Cancel };
         SizeDialogButton(restoreButton);
         SizeDialogButton(cancelButton);
         buttons.Controls.Add(restoreButton);
@@ -24060,12 +24157,12 @@ internal sealed partial class MainForm : Form
             Dock = DockStyle.Fill,
             FlowDirection = FlowDirection.RightToLeft
         };
-        var importButton = new Button
+        var importButton = new PreviewButton
         {
             Text = confirmText,
             DialogResult = DialogResult.OK
         };
-        var cancelButton = new Button
+        var cancelButton = new PreviewButton
         {
             Text = ManagerLocalization.Translate("Cancel"),
             DialogResult = DialogResult.Cancel

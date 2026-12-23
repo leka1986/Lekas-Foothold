@@ -31,8 +31,9 @@ internal sealed partial class WeatherWindow : Form
         button.AutoSize = false;
         button.Dock = DockStyle.None;
         button.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-        button.MinimumSize = new Size(S(80), S(32));
-        button.Size = new Size(Math.Max(S(80), TextRenderer.MeasureText(text, Font).Width + S(36)), S(32));
+        var height = MainForm.ManagerActionHeight(_uiScale, Font);
+        button.MinimumSize = new Size(S(80), height);
+        button.Size = new Size(Math.Max(S(80), TextRenderer.MeasureText(text, Font).Width + S(36)), height);
         button.Margin = new Padding(S(4), 0, 0, 0);
         return button;
     }
