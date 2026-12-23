@@ -7,6 +7,10 @@
 - Changed dialog buttons, lists, checkboxes and confirmation prompts to follow the selected theme and zoom level.
 - Fixed clipped labels and buttons when adding or renaming an instance, managing presets and restoring defaults.
 - Fixed overlapping dropdowns when choosing defaults for both Normal and WW2.
+- Fixed an error when closing the column width and removed row menus.
+- Fixed the window extending off screen when moved to a smaller display.
+- Fixed clipped buttons in Copy to instances and Comments when display scaling changes.
+- Fixed the alignment of custom weapon fields with their Add buttons.
 
 **2.8.0**
 

@@ -1635,6 +1635,7 @@ internal sealed partial class MainForm : Form
         BackColor = MainBackground;
         ForeColor = PrimaryTextColor;
         ApplyInitialWindowBounds();
+        TrackMainWorkingArea();
 
         BuildUi();
         ApplyThemeToShell();
@@ -1889,6 +1890,14 @@ internal sealed partial class MainForm : Form
         StyleToolbarMenu(_manageInstanceMenu, rowHeight);
         StyleToolbarMenu(_zoomLabel.ContextMenuStrip, rowHeight);
         StyleToolbarMenu(_languageButton?.ContextMenuStrip, rowHeight, fitToText: true);
+    }
+
+    private ContextMenuStrip CreateTransientGridMenu()
+    {
+        var menu = new ContextMenuStrip { ShowImageMargin = false };
+        // WinForms still uses the menu handle after Closed returns.
+        menu.Closed += (_, _) => BeginInvoke((Action)menu.Dispose);
+        return menu;
     }
 
     private void StyleToolbarMenu(ContextMenuStrip? menu, int toolbarRowHeight = 0, bool fitToText = false)
@@ -3190,6 +3199,31 @@ internal sealed partial class MainForm : Form
 
         MinimumSize = GetMainMinimumSize(primaryArea);
         Bounds = CenterBoundsInWorkingArea(ClampMainWindowSize(new Size(1400, 900), primaryArea), primaryArea);
+    }
+
+    private void TrackMainWorkingArea()
+    {
+        var currentArea = Screen.FromRectangle(Bounds).WorkingArea;
+        var moving = false;
+        ResizeBegin += (_, _) => moving = true;
+        ResizeEnd += (_, _) =>
+        {
+            moving = false;
+            FitAfterMove();
+        };
+        // Keyboard moves can change displays without a sizing loop.
+        LocationChanged += (_, _) => { if (!moving) FitAfterMove(); };
+
+        void FitAfterMove()
+        {
+            if (!Visible || WindowState != FormWindowState.Normal) return;
+            var area = Screen.FromRectangle(Bounds).WorkingArea;
+            if (area == currentArea) return;
+            currentArea = area;
+            MinimumSize = GetMainMinimumSize(area);
+            if (!area.Contains(Bounds))
+                Bounds = FitBoundsToWorkingArea(new Rectangle(Location, ClampMainWindowSize(Size, area)), area);
+        }
     }
 
     private static Rectangle? FindWorkingAreaForBounds(Rectangle bounds)
@@ -9914,7 +9948,8 @@ internal sealed partial class MainForm : Form
                     }
                     else
                     {
-                        var detailsColumnWidth = DialogButtonWidth("Hide details", 128);
+                        var detailsColumnWidth = Math.Max(DialogButtonWidth("Hide details", 128),
+                            DialogButtonWidth("Create config", 128)) + Zoomed(4);
                         targetRow = new TableLayoutPanel
                         {
                             AutoSize = true,
@@ -9996,9 +10031,9 @@ internal sealed partial class MainForm : Form
                             Text = targetButtonText,
                             Enabled = plan.CanCreateMissingConfig || plan.Changes.Count > 0 || plan.LoadError is not null,
                             Dock = DockStyle.Fill,
-                            Margin = new Padding(Zoomed(4), 0, 0, 0),
-                            MinimumSize = new Size(detailsColumnWidth - Zoomed(4), DialogButtonHeight())
+                            Margin = new Padding(Zoomed(4), 0, 0, 0)
                         };
+                        SizeDialogButton(detailsButton, 128);
                         detailsButton.Click += async (_, _) =>
                         {
                             if (plan.CanCreateMissingConfig)

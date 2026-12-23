@@ -72,7 +72,7 @@ internal sealed partial class MainForm
             ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill, Text = GetPreviewComments(), BorderStyle = BorderStyle.None };
         var close = MakeButton(ManagerLocalization.Translate("Close"), () => dialog.Close());
         close.Dock = DockStyle.Bottom;
-        close.Height = ManagerDialogActionHeight();
+        SizeDialogButton(close);
         dialog.Controls.Add(content);
         dialog.Controls.Add(close);
         dialog.CancelButton = close;

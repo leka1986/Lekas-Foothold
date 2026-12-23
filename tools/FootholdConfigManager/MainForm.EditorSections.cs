@@ -421,9 +421,8 @@ internal sealed partial class MainForm
             grid.ColumnHeaderMouseClick += (_, e) =>
             {
                 if (e.Button != MouseButtons.Right) return;
-                var menu = new ContextMenuStrip { ShowImageMargin = false };
+                var menu = CreateTransientGridMenu();
                 menu.Items.Add(ManagerLocalization.Translate("Reset column widths"), null, (_, _) => ResetEditorGridColumnWidths(grid));
-                menu.Closed += (_, _) => menu.Dispose();
                 StyleToolbarMenu(menu);
                 menu.Show(grid, grid.PointToClient(Cursor.Position));
             };

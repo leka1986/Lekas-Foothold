@@ -170,9 +170,8 @@ internal sealed partial class MainForm
         };
         removed.LinkClicked += (_, _) =>
         {
-            var menu = new ContextMenuStrip { ShowImageMargin = false };
+            var menu = CreateTransientGridMenu();
             foreach (var name in grid.RemovedGridRows) menu.Items.Add(new ToolStripLabel(name));
-            menu.Closed += (_, _) => menu.Dispose();
             StyleToolbarMenu(menu);
             menu.Show(removed, new Point(0, removed.Height));
         };

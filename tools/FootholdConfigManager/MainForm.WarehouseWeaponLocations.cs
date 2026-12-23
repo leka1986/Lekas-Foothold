@@ -296,6 +296,7 @@ internal sealed partial class MainForm
         custom.Controls.Add(customFrame);
         var addCustom = ActionButton(ManagerLocalization.Translate("Add"));
         addCustom.MinimumSize = new Size(addCustom.MinimumSize.Width, customFrame.Height);
+        MatchCustomInputHeight(customFrame, addCustom);
         custom.Controls.Add(addCustom);
         var showCustom = ActionButton(ManagerLocalization.Translate("+ Add custom weapon"), () =>
         {
@@ -1538,6 +1539,12 @@ internal sealed partial class MainForm
         protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
     }
 
+    private static void MatchCustomInputHeight(ConfigSearchSurface frame, Button add)
+    {
+        frame.Height = add.PreferredSize.Height;
+        add.SizeChanged += (_, _) => frame.Height = add.Height;
+    }
+
     private PreviewButton MakeWarehouseActionButton(string label, Action? action = null, bool equipmentAction = false)
     {
         var button = new PreviewButton
@@ -1912,11 +1919,7 @@ internal sealed partial class MainForm
         }, equipmentAction: inAircraftWeapons);
         var add = MakeWarehouseActionButton(ManagerLocalization.Translate("Add"), AddCustom, equipmentAction: inAircraftWeapons);
         add.MinimumSize = new Size(add.MinimumSize.Width, Math.Max(add.MinimumSize.Height, customFrame.Height));
-        if (inAircraftWeapons && !weapons)
-        {
-            customFrame.Height = add.PreferredSize.Height;
-            add.SizeChanged += (_, _) => customFrame.Height = add.Height;
-        }
+        if (inAircraftWeapons) MatchCustomInputHeight(customFrame, add);
         custom.Controls.Add(customFrame);
         custom.Controls.Add(add);
         DataGridView selectedGrid = grid;
