@@ -1,4 +1,4 @@
-# Foothold Config Manager 2.8.0
+# Foothold Config Manager 2.8.1
 
 This is the Windows desktop Manager source. The project builds the User edition by default. Run these commands from the repository root with the .NET 8 SDK on Windows.
 

@@ -152,8 +152,8 @@ internal sealed partial class MainForm
         {
             var button = new Button { Text = text, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 Padding = new Padding(Zoomed(10), Zoomed(5), Zoomed(10), Zoomed(5)), DialogResult = result,
-                BackColor = ButtonBackground, ForeColor = PrimaryTextColor, FlatStyle = FlatStyle.Flat, Margin = new Padding(Zoomed(7), 0, 0, 0) };
-            button.FlatAppearance.BorderColor = BorderColor;return button;
+                Margin = new Padding(Zoomed(7), 0, 0, 0) };
+            return button;
         }
         var cancel = Action(ManagerLocalization.Translate("Cancel"), DialogResult.Cancel);
         var save = Action(ManagerLocalization.Translate("Save these changes"), DialogResult.Yes);
@@ -161,6 +161,7 @@ internal sealed partial class MainForm
         actions.Controls.AddRange(new Control[] { cancel, save, review });
         layout.Controls.Add(title, 0, 0); layout.Controls.Add(details, 0, 1); layout.Controls.Add(actions, 0, 2);
         dialog.Controls.Add(layout); dialog.AcceptButton = save; dialog.CancelButton = cancel;
+        ApplyDialogChrome(dialog);
         var result = dialog.ShowDialog(this);
         if (result == DialogResult.Retry)
         {

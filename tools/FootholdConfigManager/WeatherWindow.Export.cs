@@ -52,7 +52,7 @@ internal sealed partial class WeatherWindow
         var ok = Button(ManagerLocalization.Translate("Save copy"), () => Complete(false), "WeatherExportNameOk");
         var keepBoth = Button(ManagerLocalization.Translate("Keep both"), () => Complete(true), "WeatherExportKeepBoth");
         var chooseName = Button(ManagerLocalization.Translate("Choose another name"), () => { name.Focus(); name.SelectAll(); }, "WeatherExportChooseName");
-        var install = new CheckBox { Name = "WeatherExportInstallInstance", Text = ManagerLocalization.Translate("Install in selected instance’s Missions folder"),
+        var install = new WeatherCheckBox { Name = "WeatherExportInstallInstance", Text = ManagerLocalization.Translate("Install in selected instance’s Missions folder"),
             AutoSize = true, Enabled = instanceAvailable, MaximumSize = new Size(S(620), 0), Margin = new Padding(0, S(8), 0, S(4)) };
         install.Checked = instanceAvailable && context.ExistingChoice is { } previous
             && Path.GetFullPath(previous.Directory).Equals(Path.GetFullPath(instanceDirectory!), StringComparison.OrdinalIgnoreCase);

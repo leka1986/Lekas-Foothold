@@ -435,13 +435,7 @@ internal sealed partial class MainForm
                         "{0} · map, warehouse IDs and referenced units/groups checked. Whole warehouse file will be copied.", copy.Theatre),
                 MaximumSize = new Size(Zoomed(760), 0), ForeColor = HelpTextColor, Margin = new Padding(0, 0, 0, Zoomed(10)) };
             detail.Tag = detail.Text;
-            StyleInput(choice);
-            StyleConfigDropdown(choice);
-            foreach (var control in new Control[] { title, choice, detail })
-            {
-                content.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-                content.Controls.Add(control, 0, content.RowCount++);
-            }
+            AddManagerChoiceRows(content, title, choice, detail);
             result[group.Key] = choice;
         }
         return result;

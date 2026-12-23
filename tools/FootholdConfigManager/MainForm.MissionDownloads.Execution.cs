@@ -17,6 +17,7 @@ internal sealed partial class MainForm
         public required IReadOnlyDictionary<string, string> DestinationConfigPaths { get; init; }
         public required IReadOnlyDictionary<string, byte[]> DestinationConfigBytes { get; init; }
         public required IReadOnlyDictionary<string, string> ZipOutputs { get; init; }
+        public required IReadOnlySet<string> NewSavesFolders { get; init; }
         public bool CreationApproved { get; set; }
         public bool ReplacementApproved { get; set; }
         public IReadOnlyDictionary<long, string?>? RevisedWarehouseSources { get; set; }
@@ -77,6 +78,12 @@ internal sealed partial class MainForm
                 token.ThrowIfCancellationRequested();
                 try
                 {
+                    foreach (var plan in group.Plans.Where(plan => plan.CreateMissing))
+                    {
+                        var folder = Path.GetDirectoryName(plan.Current.Path)!;
+                        if (reviewed.NewSavesFolders.Contains(folder) && Directory.Exists(Path.GetDirectoryName(folder)))
+                            Directory.CreateDirectory(folder);
+                    }
                     var committed = await CommitInstanceImportPlans(group.Plans, group.CleanSource,
                         group.ConfigSourcePath, null, progress, token, recordRelease: false);
                     updated.AddRange(committed.Updated);
@@ -303,6 +310,7 @@ internal sealed partial class MainForm
                 }
 
             var imports = new List<MissionImportGroup>();
+            var newSavesFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (frozen.UpdateConfig && !frozen.ZipOnly)
             {
                 var targets = frozen.ConfigTargets.Select(target => target with { Path = Path.GetFullPath(target.Path) })
@@ -341,8 +349,16 @@ internal sealed partial class MainForm
                     {
                         token.ThrowIfCancellationRequested();
                         RequireOutsideStage(target.Path);
-                        if (!Directory.Exists(Path.GetDirectoryName(target.Path)))
-                            throw new DirectoryNotFoundException(ManagerLocalization.Translate("The selected Config folder is unavailable: {0}", target.Path));
+                        if (!IsMissionConfigTarget(target.Path))
+                            throw new InvalidDataException(ManagerLocalization.Translate("Select an instance Config instead of stored mission defaults."));
+                        var folder = Path.GetDirectoryName(target.Path)!;
+                        if (!Directory.Exists(folder))
+                        {
+                            if (!folder.Equals(DownloadConfigSavesFolder(folder), StringComparison.OrdinalIgnoreCase)
+                                || !Directory.Exists(Path.GetDirectoryName(folder)) || File.Exists(folder))
+                                throw new DirectoryNotFoundException(ManagerLocalization.Translate("The selected Config folder is unavailable: {0}", target.Path));
+                            newSavesFolders.Add(folder);
+                        }
                         progress.Report(new LoadingProgress(ManagerLocalization.Translate("Preparing {0} · {1}…", target.Name, variant)));
                         ConfigDocument current;
                         var missing = !File.Exists(target.Path);
@@ -489,7 +505,7 @@ internal sealed partial class MainForm
                 }
             token.ThrowIfCancellationRequested();
             return new ReviewedMissionDownload { Selection = frozen, Outputs = Array.AsReadOnly(outputs),
-                Imports = Array.AsReadOnly(imports.ToArray()), Identities = identities,
+                Imports = Array.AsReadOnly(imports.ToArray()), Identities = identities, NewSavesFolders = newSavesFolders,
                 DestinationConfigPaths = destinationPaths, DestinationConfigBytes = destinationBytes, ZipOutputs = zipOutputs };
 
             (ConfigDocument Document, byte[] Bytes) LoadCurrent(string path)

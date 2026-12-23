@@ -19,14 +19,20 @@ internal sealed partial class MainForm
         internal PopupScrollbarWindow(ComboBox owner) => _owner = owner;
         internal PopupScrollbarWindow(ListBox owner) => _owner = owner;
 
-        // The dialog owns the scrollable control, including any handle it recreates.
-        internal static void AttachToDialogControl(Control control)
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Control, PopupScrollbarWindow> DialogBars = new();
+
+        // Frames and palette refreshes can visit the same list. Attach only once per control.
+        internal static void AttachToDialogControl(Control control) =>
+            DialogBars.GetValue(control, AttachDialogBar);
+
+        private static PopupScrollbarWindow AttachDialogBar(Control control)
         {
             var presenter = new PopupScrollbarWindow(control);
             control.HandleCreated += (_, _) => presenter.Attach();
             control.HandleDestroyed += (_, _) => { presenter.EndDrag(); presenter.ReleaseHandle(); };
             control.Disposed += (_, _) => presenter.Dispose();
             if (control.IsHandleCreated) presenter.Attach();
+            return presenter;
         }
 
         private PopupScrollbarWindow(Control owner)

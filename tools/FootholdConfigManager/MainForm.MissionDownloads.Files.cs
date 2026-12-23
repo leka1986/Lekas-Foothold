@@ -543,7 +543,7 @@ internal sealed partial class MainForm
                 if (row.GroupId == "external" || row.GroupId.StartsWith("source-folder:", StringComparison.Ordinal) || owners.Length != 1)
                 { configOutcomes["for " + path] = ("skipped", ManagerLocalization.Translate("no unambiguous instance owner.")); continue; }
                 var owner = owners[0].Profile;
-                if (string.IsNullOrEmpty(owner.ConfigPath))
+                if (!IsMissionConfigTarget(owner.ConfigPath))
                 { configOutcomes["for " + path] = ("skipped", ManagerLocalization.Translate("no instance Config selected.")); continue; }
                 targets.Add((path, new MissionConfigTarget(owner.Name, owner.ConfigPath)));
                 configOutcomes.TryAdd(Path.GetFullPath(owner.ConfigPath), (string.Empty, string.Empty));

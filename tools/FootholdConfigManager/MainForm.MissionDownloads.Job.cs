@@ -23,8 +23,9 @@ internal sealed partial class MainForm
         var registerServer = !zipOnly && CanOfferDownloadServerRegistration && _missionDownloadRegisterServer?.Checked == true;
         var destination = (_missionDestination!.SelectedItem as InstanceItem)?.Profile;
         if (!zipOnly && destination is null) return;
+        var hasConfig = IsMissionConfigTarget(destination?.ConfigPath);
         var instances = SelectedMissionConfigTargets.Select(item => item.Profile).ToArray();
-        if (!zipOnly && _missionUpdateConfig!.Checked && instances.Length == 0)
+        if (!zipOnly && hasConfig && _missionUpdateConfig!.Checked && instances.Length == 0)
         { MessageBox.Show(this, ManagerLocalization.Translate("Select the instances whose Config files should be updated."), ManagerLocalization.Translate("Download missions")); return; }
         HideCurrentGridSelectionHighlights();
         if (!zipOnly && (_missionUpdateConfig!.Checked || _missionUseProfiles!.Checked || _missionApplyOptions!.Checked) && HasChanges())
@@ -52,9 +53,31 @@ internal sealed partial class MainForm
         var missionDirectory = destination is null ? "" : RuntimeSettings.ResolveMissionsDirectory(destination) ?? "";
         var frozenDestination = destination is null ? new ServerProfileSettings { Name = "Downloads" }
             : new ServerProfileSettings { Id = destination.Id, Name = destination.Name,
-                ConfigPath = destination.ConfigPath, MissionDirectory = missionDirectory };
+                ConfigPath = hasConfig ? destination.ConfigPath : "", MissionDirectory = missionDirectory };
         try { if (!zipOnly) missionDirectory = CaptureCustomMissionOutputDirectory() ?? missionDirectory; }
         catch (InvalidDataException error) { _missionDownloadSummary!.Text = error.Message; return; }
+        string? savesFolder = null;
+        if (updateConfig && !hasConfig)
+        {
+            // A custom output directory does not establish which DCS instance owns the Config.
+            if (!_missionCustomFolderEnabled) savesFolder = DownloadConfigSavesFolder(missionDirectory);
+            if (savesFolder is null)
+            {
+                using var folder = new FolderBrowserDialog
+                {
+                    Description = ManagerLocalization.Translate("Choose the DCS Missions folder for the Config to review or create."),
+                    SelectedPath = RuntimeSettings.GetBestInitialDirectory()
+                };
+                if (folder.ShowDialog(this) != DialogResult.OK) return;
+                savesFolder = DownloadConfigSavesFolder(folder.SelectedPath);
+                if (savesFolder is null)
+                {
+                    MessageBox.Show(this, ManagerLocalization.Translate("Select a DCS Missions folder or its Saves folder."),
+                        ManagerLocalization.Translate("Download missions"));
+                    return;
+                }
+            }
+        }
         var registrationTargets = registerServer ? CaptureDownloadServerRegistrationTargets() : [];
         _missionDownloadBusy = true;
         _missionDownloadsPanel!.Enabled = false;
@@ -81,10 +104,10 @@ internal sealed partial class MainForm
                 IReadOnlyDictionary<string, MissionConfigSource> sources = new Dictionary<string, MissionConfigSource>();
                 if (updateConfig)
                 {
-                    var choices = MissionConfigTargetChoices(templates, instances);
+                    var choices = MissionConfigTargetChoices(templates, instances, savesFolder);
                     if (choices.Length == 0) throw new InvalidDataException(ManagerLocalization.Translate("The selected missions contain no Config defaults to update."));
                     targets = choices.Where(choice => choice.Selected).Select(choice => choice.Target).ToArray();
-                    if (targets.Count == 0)
+                    if (targets.Count == 0 && savesFolder is null)
                         throw new InvalidDataException(ManagerLocalization.Translate(
                             "These mission defaults do not match the selected instances’ current Normal/WW2 Config. Select an instance using the matching Config, or turn Update Config after download off."));
                     var candidates = targets.Select(target => Path.GetFileName(target.Path)).Distinct(StringComparer.OrdinalIgnoreCase)
@@ -93,7 +116,7 @@ internal sealed partial class MainForm
                         sources = candidates.ToDictionary(pair => pair.Key, pair => pair.Value[0], StringComparer.OrdinalIgnoreCase);
                     else
                     {
-                        using var dialog = CreateMissionConfigDialog(templates, instances);
+                        using var dialog = CreateMissionConfigDialog(templates, choices);
                         using var modal = _loadingScreen?.SuspendForModal(dialog);
                         if (dialog.ShowDialog(this) != DialogResult.OK) return;
                         targets = dialog.Controls.Find("MissionDownloadConfigPaths", true).OfType<CheckedListBox>().Single()
@@ -102,6 +125,7 @@ internal sealed partial class MainForm
                             .Where(choice => choice.Enabled).ToDictionary(choice => (string)choice.Tag!,
                                 choice => (MissionConfigSource)choice.SelectedItem!, StringComparer.OrdinalIgnoreCase);
                     }
+                    if (savesFolder is not null) frozenDestination.ConfigPath = targets[0].Path;
                 }
                 var selection = new MissionDownloadSelection { Release = release, Assets = assets, Prepared = prepared, Templates = templates,
                     Destination = frozenDestination, MissionDirectory = missionDirectory,
@@ -125,12 +149,15 @@ internal sealed partial class MainForm
                             token.ThrowIfCancellationRequested();
                             return ((string OutputPath, MissionCollisionPolicy Policy, MissionPathIdentity Identity)?)dialog.Tag;
                         })) break;
-                        candidate.CreationApproved = true;
-                        candidate.ReplacementApproved = true;
-                        reviewed = candidate;
-                        break;
+                        if (savesFolder is null && candidate.Creations.Count == 0)
+                        {
+                            candidate.CreationApproved = true;
+                            candidate.ReplacementApproved = true;
+                            reviewed = candidate;
+                            break;
+                        }
                     }
-                    if (collision != MissionCollisionPolicy.AskReplace)
+                    else if (collision != MissionCollisionPolicy.AskReplace)
                     {
                         candidate.CreationApproved = true;
                         candidate.ReplacementApproved = false;

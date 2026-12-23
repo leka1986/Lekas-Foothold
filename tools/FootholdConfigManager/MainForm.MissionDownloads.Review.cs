@@ -19,12 +19,11 @@ internal sealed partial class MainForm
         body.Dock = DockStyle.Fill;
         root.Controls.Add(body, 0, 0);
         var actions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, WrapContents = true };
-        confirm = MakeButton(action, () => { }); confirm.Name = "MissionDownloadConfirm"; confirm.DialogResult = DialogResult.OK;
-        var cancel = MakeButton(ManagerLocalization.Translate("Cancel"), () => { }); cancel.DialogResult = DialogResult.Cancel;
+        confirm = MakeImportDialogButton(action, 110); confirm.Name = "MissionDownloadConfirm"; confirm.DialogResult = DialogResult.OK;
+        var cancel = MakeImportDialogButton(ManagerLocalization.Translate("Cancel"), 110); cancel.DialogResult = DialogResult.Cancel;
         foreach (var button in new[] { confirm, cancel })
         {
             button.Dock = DockStyle.None;
-            SizeDialogButton(button, 110);
             button.Margin = new Padding(Zoomed(8), Zoomed(10), 0, 0);
             actions.Controls.Add(button);
         }
@@ -108,6 +107,7 @@ internal sealed partial class MainForm
         void SizeAction(Button button)
         {
             button.Font = dialogFont;
+            button.MinimumSize = Size.Empty;
             button.Size = new Size(TextRenderer.MeasureText(button.Text, dialogFont).Width + DialogSize(24), DialogSize(32));
             button.MinimumSize = button.Size;
         }
@@ -401,11 +401,10 @@ internal sealed partial class MainForm
         dialog.ClientSize = new Size(Math.Min(dialog.ClientSize.Width, Zoomed(640)), Math.Min(dialog.ClientSize.Height, Zoomed(260)));
         overwrite.Name = "MissionDownloadOverwrite";
         overwrite.Enabled = !warehouseSource;
-        var rename = MakeButton(ManagerLocalization.Translate("Change name"), () => { });
+        var rename = MakeImportDialogButton(ManagerLocalization.Translate("Change name"), 110);
         rename.Name = "MissionDownloadRename";
         rename.DialogResult = DialogResult.Retry;
         rename.Dock = DockStyle.None;
-        SizeDialogButton(rename, 110);
         rename.Margin = overwrite.Margin;
         overwrite.Parent!.Controls.Add(rename);
         overwrite.Parent.Controls.SetChildIndex(rename, 1);
@@ -422,25 +421,40 @@ internal sealed partial class MainForm
         body.RowStyles.Add(new RowStyle(SizeType.AutoSize)); body.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         body.Controls.Add(new Label { Text = ManagerLocalization.Translate("Choose the actual missions to install. ZIPs with several missions require an explicit selection."),
             AutoSize = true, Dock = DockStyle.Top, MaximumSize = new Size(Zoomed(780), 0), Margin = new Padding(0, 0, 0, Zoomed(12)) }, 0, 0);
-        var choices = new CheckedListBox { Name = "MissionDownloadTemplates", CheckOnClick = true, IntegralHeight = false,
-            HorizontalScrollbar = true, Dock = DockStyle.Fill };
+        var choices = new ManagerCheckedListBox { Name = "MissionDownloadTemplates", Font = ConfigCellValueFont };
         foreach (var asset in assets)
         {
             var templates = prepared.Packages[asset.Id].Templates;
             foreach (var template in templates) choices.Items.Add(new MissionTemplateItem(template), templates.Count == 1);
         }
-        body.Controls.Add(choices, 0, 1);
+        body.Controls.Add(FrameManagerList(choices), 0, 1);
         var dialog = CreateMissionDownloadDialog(ManagerLocalization.Translate("Choose missions from the release"), ManagerLocalization.Translate("Continue"), body, out var confirm);
         confirm.Enabled = choices.CheckedItems.Count > 0;
         choices.ItemCheck += (_, e) => confirm.Enabled = choices.CheckedItems.Count + (e.NewValue == CheckState.Checked ? 1 : -1) > 0;
         return dialog;
     }
 
-    private static (MissionConfigTarget Target, bool Selected)[] MissionConfigTargetChoices(
-        IReadOnlyList<PreparedMissionTemplate> templates, IReadOnlyList<ServerProfileSettings> instances)
+    private static string? DownloadConfigSavesFolder(string? directory)
     {
-        var variants = templates.SelectMany(t => t.ConfigMembers).Select(m => m.Variant).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        return instances.SelectMany(instance => variants.Select(variant =>
+        if (string.IsNullOrWhiteSpace(directory) || !Path.IsPathFullyQualified(directory)) return null;
+        var folder = new DirectoryInfo(directory);
+        if (folder.Name.Equals("Saves", StringComparison.OrdinalIgnoreCase)) folder = folder.Parent;
+        if (folder is null || !folder.Name.Equals("Missions", StringComparison.OrdinalIgnoreCase)) return null;
+        var saves = ResolveNewInstanceSavesDirectory(folder.FullName);
+        return IsMissionConfigTarget(Path.Combine(saves, RuntimeSettings.DefaultConfigFileName)) ? saves : null;
+    }
+
+    private static (MissionConfigTarget Target, bool Selected)[] MissionConfigTargetChoices(
+        IReadOnlyList<PreparedMissionTemplate> templates, IReadOnlyList<ServerProfileSettings> instances, string? savesFolder = null)
+    {
+        var variants = templates.SelectMany(t => t.ConfigMembers).Select(m => m.Variant)
+            .Where(IsSupportedConfigFileName).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        if (savesFolder is not null)
+        {
+            var instanceName = new DirectoryInfo(savesFolder).Parent?.Parent?.Name ?? savesFolder;
+            return variants.Select(variant => (new MissionConfigTarget(instanceName, Path.Combine(savesFolder, variant)), variants.Length == 1)).ToArray();
+        }
+        return instances.Where(instance => IsMissionConfigTarget(instance.ConfigPath)).SelectMany(instance => variants.Select(variant =>
         {
             var path = ResolveMatchingCopyTargetPath(instance.ConfigPath, variant);
             return (new MissionConfigTarget(instance.Name, path), PathsEqual(path, instance.ConfigPath));
@@ -451,7 +465,8 @@ internal sealed partial class MainForm
         => templates.SelectMany(t => t.ConfigMembers.Where(m => m.Variant.Equals(variant, StringComparison.OrdinalIgnoreCase))
             .Select(m => new MissionConfigSource(t, m))).GroupBy(s => s.Member.Sha256, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToArray();
 
-    private Form CreateMissionConfigDialog(IReadOnlyList<PreparedMissionTemplate> templates, IReadOnlyList<ServerProfileSettings> instances)
+    private Form CreateMissionConfigDialog(IReadOnlyList<PreparedMissionTemplate> templates,
+        IReadOnlyList<(MissionConfigTarget Target, bool Selected)> choices)
     {
         var body = new TableLayoutPanel { ColumnCount = 1, RowCount = 3 };
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -459,25 +474,25 @@ internal sealed partial class MainForm
         body.RowStyles.Add(new RowStyle(SizeType.Percent, 48));
         body.Controls.Add(new Label { AutoSize = true, Dock = DockStyle.Top, MaximumSize = new Size(Zoomed(780), 0),
             Text = ManagerLocalization.Translate("Choose the Config target or defaults source needed to continue. Each instance keeps its current values.") }, 0, 0);
-        var targets = new CheckedListBox { Name = "MissionDownloadConfigPaths", Dock = DockStyle.Fill, CheckOnClick = true,
-            HorizontalScrollbar = true, IntegralHeight = false, Margin = new Padding(0, Zoomed(12), 0, Zoomed(12)) };
-        var variants = templates.SelectMany(t => t.ConfigMembers).Select(m => m.Variant).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        foreach (var choice in MissionConfigTargetChoices(templates, instances))
+        var targets = new ManagerCheckedListBox { Name = "MissionDownloadConfigPaths", Font = ConfigCellValueFont };
+        var variants = choices.Select(c => Path.GetFileName(c.Target.Path)).Distinct(StringComparer.OrdinalIgnoreCase);
+        foreach (var choice in choices)
             targets.Items.Add(choice.Target, choice.Selected);
-        body.Controls.Add(targets, 0, 1);
+        var targetFrame = FrameManagerList(targets);
+        targetFrame.Margin = new Padding(0, Zoomed(12), 0, Zoomed(12));
+        body.Controls.Add(targetFrame, 0, 1);
         var sources = new TableLayoutPanel { Name = "MissionDownloadConfigSources", Dock = DockStyle.Fill, AutoScroll = true, ColumnCount = 1 };
         sources.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         foreach (var variant in variants)
         {
             var label = new Label { Text = ManagerLocalization.Translate("Defaults source · {0}", variant), AutoSize = true, Dock = DockStyle.Top };
-            sources.Controls.Add(label);
             var choice = new WeatherChoiceBox { Name = "MissionConfigSource-" + variant, Tag = variant, Dock = DockStyle.Top,
                 DropDownStyle = ComboBoxStyle.DropDownList };
             var candidates = MissionConfigSourceChoices(templates, variant);
             choice.Items.AddRange(candidates.Cast<object>().ToArray());
             if (candidates.Length == 1) choice.SelectedIndex = 0;
-            sources.Controls.Add(choice);
-            StyleInput(choice); StyleConfigDropdown(choice);
+            choice.Margin = new Padding(0, Zoomed(4), 0, Zoomed(12));
+            AddManagerChoiceRows(sources, label, choice);
         }
         body.Controls.Add(sources, 0, 2);
         var dialog = CreateMissionDownloadDialog(ManagerLocalization.Translate("Choose Config targets and defaults"), ManagerLocalization.Translate("Continue"), body, out var confirm);
@@ -487,7 +502,8 @@ internal sealed partial class MainForm
                 i == index ? newState == CheckState.Checked : targets.GetItemChecked(i)).ToArray();
             foreach (var choice in sources.Controls.OfType<ComboBox>())
                 choice.Enabled = selected.Any(t => Path.GetFileName(t.Path).Equals((string)choice.Tag!, StringComparison.OrdinalIgnoreCase));
-            confirm.Enabled = selected.Length > 0 && sources.Controls.OfType<ComboBox>().Where(c => c.Enabled).All(c => c.SelectedItem is MissionConfigSource);
+            confirm.Enabled = selected.Length > 0 && selected.All(target => sources.Controls.OfType<ComboBox>().Any(c =>
+                c.Enabled && c.SelectedItem is MissionConfigSource && Path.GetFileName(target.Path).Equals((string)c.Tag!, StringComparison.OrdinalIgnoreCase)));
         }
         targets.ItemCheck += (_, e) => Refresh(e.NewValue, e.Index);
         foreach (var choice in sources.Controls.OfType<ComboBox>()) choice.SelectedIndexChanged += (_, _) => Refresh();
@@ -526,9 +542,9 @@ internal sealed partial class MainForm
             body.Controls.Add(scroll, 0, 1);
         }
         else body.Controls.Add(details, 0, 1);
-        var create = new CheckBox { Name = "MissionDownloadApproveCreation", AutoSize = true, Dock = DockStyle.Top,
+        var create = new WeatherCheckBox { Name = "MissionDownloadApproveCreation", AutoSize = true, Dock = DockStyle.Top,
             Text = ManagerLocalization.Translate("Create the {0} listed new Config file(s)", reviewed.Creations.Count), Visible = reviewed.Creations.Count > 0 };
-        var replace = new CheckBox { Name = "MissionDownloadApproveReplacement", AutoSize = true, Dock = DockStyle.Top,
+        var replace = new WeatherCheckBox { Name = "MissionDownloadApproveReplacement", AutoSize = true, Dock = DockStyle.Top,
             Text = ManagerLocalization.Translate("Back up and replace the {0} existing file(s)", reviewed.Replacements.Count), Visible = reviewed.Replacements.Count > 0 };
         body.Controls.Add(create, 0, 2); body.Controls.Add(replace, 0, 3);
         var dialog = CreateMissionDownloadDialog(ManagerLocalization.Translate("Review mission installation"), reviewed.Selection.ZipOnly
@@ -539,12 +555,11 @@ internal sealed partial class MainForm
             reviewed.ReplacementApproved = reviewed.Replacements.Count == 0 || replace.Checked;
             confirm.Enabled = reviewed.CreationApproved && reviewed.ReplacementApproved && reviewed.RevisedWarehouseSources is null;
         }
-        var recheck = MakeButton(ManagerLocalization.Translate("Check sources again"), () => { });
+        var recheck = MakeImportDialogButton(ManagerLocalization.Translate("Check sources again"), 145);
         recheck.Name = "MissionWarehouseReviewRecheck";
         recheck.DialogResult = DialogResult.Retry;
         recheck.Dock = DockStyle.None;
         recheck.Visible = false;
-        SizeDialogButton(recheck, 145);
         recheck.Margin = new Padding(Zoomed(8), Zoomed(10), 0, 0);
         confirm.Parent!.Controls.Add(recheck);
         foreach (var choice in warehouseChoices.Values)

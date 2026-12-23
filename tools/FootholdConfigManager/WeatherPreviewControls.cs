@@ -175,23 +175,38 @@ internal sealed class WeatherCheckBox : CheckBox
     public override Size GetPreferredSize(Size proposedSize)
     {
         var text = string.IsNullOrEmpty(Text) ? Size.Empty : TextRenderer.MeasureText(Text, Font, Size.Empty, TextFormatFlags.NoPrefix);
-        return new Size(GlyphSize(this) + (text.Width > 0 ? text.Width + 6 : 4), Math.Max(GlyphSize(this), text.Height) + 4);
+        return new Size(Padding.Horizontal + GlyphSize(this) + (text.Width > 0 ? text.Width + 6 : 4),
+            Padding.Vertical + Math.Max(GlyphSize(this), text.Height) + 4);
     }
-    protected override void OnPaint(PaintEventArgs e) => PaintToggle(this, e.Graphics, Checked, false, CheckAlign, _hot, _pressed, DisabledTextColor, ShowFocusCues);
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        if (SystemInformation.HighContrast) base.OnPaint(e);
+        else PaintToggle(this, e.Graphics, Checked, false, CheckAlign, _hot, _pressed, DisabledTextColor, ShowFocusCues);
+    }
 
-    private static int GlyphSize(Control c) => Math.Max((int)Math.Round(14 * c.DeviceDpi / 96f), c.Font.Height - 1);
+    internal static int GlyphSize(Control c) => Math.Max((int)Math.Round(14 * c.DeviceDpi / 96f), c.Font.Height - 1);
     internal static void PaintToggle(Control c, Graphics graphics, bool selected, bool radio, ContentAlignment align, bool hot, bool pressed, Color disabledText, bool showFocus)
     {
         graphics.Clear(c.BackColor);
         graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        var size = Math.Min(Math.Min(c.Width - c.Padding.Horizontal - 2, c.Height - c.Padding.Vertical - 2), GlyphSize(c));
+        if (size < 2) return;
+        var right = align is ContentAlignment.TopRight or ContentAlignment.MiddleRight or ContentAlignment.BottomRight;
+        var x = right ? c.Width - c.Padding.Right - size - 1 : align == ContentAlignment.MiddleCenter ? (c.Width - size) / 2 : c.Padding.Left + 1;
+        var box = new Rectangle(x, c.Padding.Top + (c.Height - c.Padding.Vertical - size) / 2, size, size);
+        PaintGlyph(c, graphics, box, selected, radio, hot, pressed);
+        var textBounds = new Rectangle(right ? c.Padding.Left : box.Right + 6, c.Padding.Top,
+            Math.Max(0, c.Width - c.Padding.Horizontal - size - 7), c.Height - c.Padding.Vertical);
+        TextRenderer.DrawText(graphics, c.Text, c.Font, textBounds, c.Enabled ? c.ForeColor : disabledText, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+        if (c.Focused && showFocus) ControlPaint.DrawFocusRectangle(graphics, Rectangle.Inflate(c.ClientRectangle, -1, -1), c.ForeColor, c.BackColor);
+    }
+
+    internal static void PaintGlyph(Control c, Graphics graphics, Rectangle box, bool selected, bool radio, bool hot, bool pressed)
+    {
+        var size = box.Width;
         var dark = c.BackColor.GetBrightness() < .5f;
         var accent = dark ? Color.FromArgb(86, 156, 214) : Color.FromArgb(30, 120, 167);
         var outline = dark ? Color.FromArgb(145, 160, 177) : Color.FromArgb(100, 119, 136);
-        var size = Math.Min(Math.Min(c.Width - 2, c.Height - 2), GlyphSize(c));
-        if (size < 2) return;
-        var right = align is ContentAlignment.TopRight or ContentAlignment.MiddleRight or ContentAlignment.BottomRight;
-        var x = right ? c.Width - size - 1 : align == ContentAlignment.MiddleCenter ? (c.Width - size) / 2 : 1;
-        var box = new Rectangle(x, (c.Height - size) / 2, size, size);
         var showHover = c.Enabled && hot;
         var fill = selected ? (c.Enabled ? hot ? pressed ? ControlPaint.Dark(accent, .1f) : ControlPaint.Light(accent, .2f) : accent : outline) : hot && c.Enabled ? ControlPaint.Light(c.BackColor, pressed ? .2f : .1f) : c.BackColor;
         if (radio)
@@ -211,9 +226,6 @@ internal sealed class WeatherCheckBox : CheckBox
                 else graphics.DrawLines(tick, new[] { new PointF(box.Left + size * .24f, box.Top + size * .51f), new PointF(box.Left + size * .43f, box.Top + size * .72f), new PointF(box.Left + size * .79f, box.Top + size * .27f) });
             }
         }
-        var textBounds = new Rectangle(right ? 0 : box.Right + 6, 0, Math.Max(0, c.Width - size - 7), c.Height);
-        TextRenderer.DrawText(graphics, c.Text, c.Font, textBounds, c.Enabled ? c.ForeColor : disabledText, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
-        if (c.Focused && showFocus) ControlPaint.DrawFocusRectangle(graphics, Rectangle.Inflate(c.ClientRectangle, -1, -1), c.ForeColor, c.BackColor);
     }
 }
 

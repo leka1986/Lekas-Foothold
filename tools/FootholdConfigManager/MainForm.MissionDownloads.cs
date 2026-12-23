@@ -474,16 +474,26 @@ internal sealed partial class MainForm
         {
             var background = Checked ? SelectionBackground : MainBackground;
             e.Graphics.Clear(background);
-            var state = Enabled
-                ? Checked ? System.Windows.Forms.VisualStyles.CheckBoxState.CheckedNormal : System.Windows.Forms.VisualStyles.CheckBoxState.UncheckedNormal
-                : Checked ? System.Windows.Forms.VisualStyles.CheckBoxState.CheckedDisabled : System.Windows.Forms.VisualStyles.CheckBoxState.UncheckedDisabled;
-            var glyph = CheckBoxRenderer.GetGlyphSize(e.Graphics, state);
             var padding = Math.Max(8, Font.Height / 2);
-            CheckBoxRenderer.DrawCheckBox(e.Graphics, new Point(padding, (Height - glyph.Height) / 2), state);
+            var glyphWidth = WeatherCheckBox.GlyphSize(this);
+            if (SystemInformation.HighContrast)
+            {
+                var state = Enabled
+                    ? Checked ? System.Windows.Forms.VisualStyles.CheckBoxState.CheckedNormal : System.Windows.Forms.VisualStyles.CheckBoxState.UncheckedNormal
+                    : Checked ? System.Windows.Forms.VisualStyles.CheckBoxState.CheckedDisabled : System.Windows.Forms.VisualStyles.CheckBoxState.UncheckedDisabled;
+                var glyph = CheckBoxRenderer.GetGlyphSize(e.Graphics, state);
+                glyphWidth = glyph.Width;
+                CheckBoxRenderer.DrawCheckBox(e.Graphics, new Point(padding, (Height - glyph.Height) / 2), state);
+            }
+            else
+            {
+                var box = new Rectangle(padding, (Height - glyphWidth) / 2, glyphWidth, glyphWidth);
+                WeatherCheckBox.PaintGlyph(this, e.Graphics, box, Checked, false, false, false);
+            }
             var titleFont = TitleFont ?? Font;
             var detailFont = DetailFont ?? Font;
             var sizeWidth = TextRenderer.MeasureText(SizeText, detailFont).Width + padding;
-            var x = padding * 2 + glyph.Width;
+            var x = padding * 2 + glyphWidth;
             var textWidth = Math.Max(1, Width - x - sizeWidth - padding);
             var top = Math.Max(0, (Height - titleFont.Height - detailFont.Height * (CompletionText.Length == 0 ? 1 : 2) - 2) / 2);
             var textColor = Checked ? SelectionText : PrimaryTextColor;
@@ -512,8 +522,18 @@ internal sealed partial class MainForm
         }
     }
 
+    private static bool IsMissionConfigTarget(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path)
+            || !IsSupportedConfigFileName(Path.GetFileName(path))) return false;
+        // A stored MIZ snapshot is a source for restoring defaults, never an instance to update.
+        return !Path.GetFullPath(path).Split(Path.DirectorySeparatorChar)
+            .Contains("MizDefaults", StringComparer.OrdinalIgnoreCase);
+    }
+
     private void AddMissionConfigTarget(InstanceItem item, bool selected)
     {
+        if (!IsMissionConfigTarget(item.Profile.ConfigPath)) return;
         var check = new WeatherCheckBox { Name = "MissionDownloadTarget-" + item.Profile.Id, Text = item.Profile.Name,
             Tag = item, Checked = selected, AutoSize = true, Dock = DockStyle.Top, DisabledTextColor = HelpTextColor };
         check.CheckedChanged += (_, _) =>
@@ -1047,7 +1067,7 @@ internal sealed partial class MainForm
             RefreshMissionDownloadProgress(destination);
             RefreshServerRegistrationChoices();
             var zipOnly = _missionZipOnly?.Checked == true;
-            var hasConfig = !string.IsNullOrWhiteSpace(destination?.ConfigPath ?? _document?.Path);
+            var hasConfig = IsMissionConfigTarget(destination?.ConfigPath);
             if (!zipOnly && !hasConfig)
             {
                 _missionDownloadsRendering = true;
@@ -1055,7 +1075,6 @@ internal sealed partial class MainForm
                 {
                     if (_missionUseProfiles is not null) _missionUseProfiles.Checked = false;
                     if (_missionApplyOptions is not null) _missionApplyOptions.Checked = false;
-                    if (_missionUpdateConfig is not null) _missionUpdateConfig.Checked = false;
                 }
                 finally { _missionDownloadsRendering = false; }
             }
@@ -1066,7 +1085,7 @@ internal sealed partial class MainForm
             if (_missionAddProfile is not null) _missionAddProfile.Enabled = !zipOnly && _missionUseProfiles?.Checked == true && _missionProfileChoices.Count < 5;
             if (_missionUseProfiles is not null) _missionUseProfiles.Enabled = !zipOnly && hasConfig;
             if (_missionApplyOptions is not null) _missionApplyOptions.Enabled = !zipOnly && hasConfig;
-            if (_missionUpdateConfig is not null) _missionUpdateConfig.Enabled = !zipOnly && hasConfig;
+            if (_missionUpdateConfig is not null) _missionUpdateConfig.Enabled = !zipOnly && destination is not null;
             var showTargets = !zipOnly && hasConfig && _missionUpdateConfig?.Checked == true;
             if (_missionTargets is not null) { _missionTargets.Enabled = showTargets; _missionTargets.Visible = showTargets && _missionTargetsExpanded; }
             if (_missionChooseTargets is not null)
@@ -1096,7 +1115,7 @@ internal sealed partial class MainForm
                         : ManagerLocalization.Translate("One mission per selected template."))
                     + Environment.NewLine + ManagerLocalization.Translate("If a mission filename exists, choose Overwrite, Rename, or Cancel.")
                     + (!zipOnly && !hasConfig ? Environment.NewLine + ManagerLocalization.Translate(
-                        "Open a Config to use saved profiles, Mission options, or Config updates.") : ""));
+                        "Select Update Config after download to review a Config in Missions\\Saves. Open an instance Config to use profiles or Mission options.") : ""));
             }
             ApplyMissionWarehousePrepareGate();
             RefreshMissionReleaseActions();

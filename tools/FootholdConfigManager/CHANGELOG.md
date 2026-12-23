@@ -1,4 +1,11 @@
-# Foothold Config Manager 2.8.0
+# Foothold Config Manager 2.8.1
+
+**2.8.1**
+
+- Fixed mission downloads selecting a cached Config instead of your instance’s Config.
+- Added a review step to create a missing Normal or WW2 Config from the downloaded mission in your DCS Missions folder.
+- Changed selection lists, checkboxes and dialog buttons to use consistent colors and spacing.
+- Fixed overlapping dropdowns when choosing defaults for both Normal and WW2.
 
 **2.8.0**
 

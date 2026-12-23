@@ -1501,8 +1501,8 @@ internal sealed partial class MainForm : Form
     private readonly TextBox _searchBox = new();
     private readonly TextBox _rawSearchBox = new();
     private readonly ComboBox _sectionFilter = new WheelSafeComboBox();
-    private readonly CheckBox _changedOnly = new();
-    private readonly CheckBox _showAdvanced = new();
+    private readonly CheckBox _changedOnly = new WeatherCheckBox();
+    private readonly CheckBox _showAdvanced = new WeatherCheckBox();
     private readonly ComboBox _presetBox = new WheelSafeComboBox();
     private readonly DataGridView _grid = new SmoothDataGridView();
     private readonly TextBox _keyBox = new();
@@ -1510,7 +1510,7 @@ internal sealed partial class MainForm : Form
     private readonly TextBox _descriptionBox = new();
     private readonly TextBox _valueBox = new();
     private readonly ComboBox _choiceBox = new WheelSafeComboBox();
-    private readonly CheckBox _boolBox = new();
+    private readonly CheckBox _boolBox = new WeatherCheckBox();
     private readonly TableLayoutPanel _multiplierPanel = new();
     private readonly NumericUpDown _redMultiplier = new WheelSafeNumericUpDown();
     private readonly NumericUpDown _blueMultiplier = new WheelSafeNumericUpDown();
@@ -2008,6 +2008,7 @@ internal sealed partial class MainForm : Form
                 break;
 
             case CheckBox checkBox:
+                if (checkBox is WeatherCheckBox themed) themed.DisabledTextColor = HelpTextColor;
                 checkBox.BackColor = MainBackground;
                 checkBox.ForeColor = PrimaryTextColor;
                 break;
@@ -2921,6 +2922,43 @@ internal sealed partial class MainForm : Form
         return button;
     }
 
+    // Keep native checked items, keyboard navigation and accessibility. Only paint the row.
+    private sealed class ManagerCheckedListBox : CheckedListBox
+    {
+        internal ManagerCheckedListBox()
+        {
+            CheckOnClick = true;
+            IntegralHeight = false;
+            HorizontalScrollbar = true;
+            Dock = DockStyle.Fill;
+            BackColor = EditorBackground;
+            ForeColor = PrimaryTextColor;
+        }
+
+        protected override void OnDrawItem(DrawItemEventArgs e)
+        {
+            if (SystemInformation.HighContrast || e.Index < 0 || e.Index >= Items.Count)
+            {
+                base.OnDrawItem(e);
+                return;
+            }
+
+            var selected = (e.State & DrawItemState.Selected) != 0;
+            var background = selected ? SelectionBackground : BackColor;
+            var foreground = !Enabled ? HelpTextColor : selected ? SelectionText : ForeColor;
+            using var brush = new SolidBrush(background);
+            e.Graphics.FillRectangle(brush, e.Bounds);
+            var size = Math.Min(WeatherCheckBox.GlyphSize(this), e.Bounds.Height - 2);
+            var box = new Rectangle(e.Bounds.X + 2, e.Bounds.Y + (e.Bounds.Height - size) / 2, size, size);
+            WeatherCheckBox.PaintGlyph(this, e.Graphics, box, GetItemChecked(e.Index), false, false, false);
+            var text = Rectangle.FromLTRB(box.Right + 5, e.Bounds.Top, e.Bounds.Right, e.Bounds.Bottom);
+            TextRenderer.DrawText(e.Graphics, GetItemText(Items[e.Index]), Font, text, foreground,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+            if ((e.State & DrawItemState.Focus) != 0 && ShowFocusCues)
+                ControlPaint.DrawFocusRectangle(e.Graphics, e.Bounds, foreground, background);
+        }
+    }
+
     private Panel FrameManagerList(ListBox list)
     {
         list.Dock = DockStyle.Fill;
@@ -2943,6 +2981,23 @@ internal sealed partial class MainForm : Form
         }
 
         return width;
+    }
+
+    private void AddManagerChoiceRows(TableLayoutPanel panel, Label title, ComboBox choice, Label? detail = null)
+    {
+        choice.AccessibleName = title.Text;
+        StyleInput(choice);
+        StyleConfigDropdown(choice);
+        // Measure the dropdown after the zoomed font and native item height have been applied.
+        choice.MinimumSize = new Size(0, choice.PreferredHeight);
+        void AddRow(Control control)
+        {
+            panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            panel.Controls.Add(control, 0, panel.RowCount++);
+        }
+        AddRow(title);
+        AddRow(choice);
+        if (detail is not null) AddRow(detail);
     }
 
     private void ApplyDialogChrome(Form dialog)
@@ -3932,7 +3987,8 @@ internal sealed partial class MainForm : Form
     {
         button.UseVisualStyleBackColor = false;
         button.BackColor = ButtonBackground;
-        button.ForeColor = button.Enabled ? PrimaryTextColor : HelpTextColor;
+        // Disabled captions are painted by PreviewButton or Windows. Keep the active color for re-enable.
+        button.ForeColor = PrimaryTextColor;
         button.FlatStyle = FlatStyle.Flat;
         button.FlatAppearance.BorderColor = ControlBorderColor;
         button.FlatAppearance.MouseOverBackColor = HeaderBackground;
@@ -4234,6 +4290,8 @@ internal sealed partial class MainForm : Form
             ? EditorBackground : InputBackground;
         control.ForeColor = PrimaryTextColor;
         InputChrome.Apply(control);
+        if (control is ListBox and not CategoryNavigationListBox)
+            PopupScrollbarWindow.AttachToDialogControl(control);
         if (control is ComboBox comboBox)
         {
             comboBox.DrawItem -= DrawComboBoxItem;
@@ -4242,7 +4300,7 @@ internal sealed partial class MainForm : Form
                 wheelSafeCombo.OutlineColor = Color.Empty;
             }
             var dark = IsDarkPalette();
-            if (dark || comboBox is InstanceToolbarComboBox)
+            if (dark || comboBox is InstanceToolbarComboBox or WeatherChoiceBox)
             {
                 comboBox.FlatStyle = dark ? FlatStyle.Flat : FlatStyle.Standard;
                 comboBox.DrawMode = DrawMode.OwnerDrawFixed;
@@ -4791,6 +4849,7 @@ internal sealed partial class MainForm : Form
         dialog.AcceptButton = okButton;
         dialog.CancelButton = cancelButton;
         dialog.Shown += (_, _) => passwordBox.Focus();
+        ApplyDialogChrome(dialog);
         return dialog.ShowDialog(this) == DialogResult.OK ? passwordBox.Text : null;
     }
 
@@ -6503,7 +6562,6 @@ internal sealed partial class MainForm : Form
         UpdateSelection();
         ShowStep(1);
         dialog.CancelButton = exitButton;
-        ApplyThemeToControl(dialog, restyleButtons: true);
         ApplyDialogChrome(dialog);
         return dialog.ShowDialog(this) == DialogResult.OK &&
                selectedSourcePath is not null &&
@@ -6786,7 +6844,7 @@ internal sealed partial class MainForm : Form
         dialog.AcceptButton = okButton;
         dialog.CancelButton = cancelButton;
         list.DoubleClick += (_, _) => dialog.DialogResult = DialogResult.OK;
-        ApplyThemeToControl(dialog, restyleButtons: true);
+        ApplyDialogChrome(dialog);
         var result = dialog.ShowDialog(this);
         return result == DialogResult.OK && list.SelectedIndex >= 0
             ? (paths[list.SelectedIndex], addAll)
@@ -7360,7 +7418,7 @@ internal sealed partial class MainForm : Form
 
         panel.Controls.Add(buttons, 0, alternatives.Count > 0 ? 2 : 1);
         dialog.CancelButton = cancelButton;
-        ApplyThemeToControl(dialog, restyleButtons: true);
+        ApplyDialogChrome(dialog);
 
         return dialog.ShowDialog(this) == DialogResult.OK
             ? result
@@ -9781,7 +9839,7 @@ internal sealed partial class MainForm : Form
                         targetRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
                         targetRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, detailsColumnWidth));
 
-                        var targetCheck = new CheckBox
+                        var targetCheck = new WeatherCheckBox
                         {
                             ThreeState = true,
                             AutoCheck = false,
@@ -9941,7 +9999,7 @@ internal sealed partial class MainForm : Form
                         {
                             var groupChanges = group.Changes;
                             var isCategoryExpanded = !categoryExpandedStates.TryGetValue((plan, group.CategoryName), out var expanded) || expanded;
-                            var categoryCheck = new CheckBox
+                            var categoryCheck = new WeatherCheckBox
                             {
                                 ThreeState = true,
                                 AutoCheck = false,
@@ -10023,7 +10081,7 @@ internal sealed partial class MainForm : Form
 
                             foreach (var change in groupChanges)
                             {
-                                var changeCheck = new CheckBox
+                                var changeCheck = new WeatherCheckBox
                                 {
                                     Checked = plan.SelectedChangeIds.Contains(change.Id),
                                     Enabled = true,
@@ -15821,6 +15879,7 @@ internal sealed partial class MainForm : Form
             textBox.Focus();
             textBox.SelectAll();
         };
+        ApplyDialogChrome(dialog);
         return dialog.ShowDialog(owner ?? this) == DialogResult.OK ? textBox.Text : null;
     }
 
@@ -15888,8 +15947,6 @@ internal sealed partial class MainForm : Form
         SizeDialogButton(cancelButton);
         cancelButton.Location = new Point(dialog.ClientSize.Width - cancelButton.Width - Zoomed(12), Zoomed(132));
         addButton.Location = new Point(cancelButton.Left - addButton.Width - Zoomed(10), Zoomed(132));
-        StyleButton(addButton);
-        StyleButton(cancelButton);
         dialog.Controls.Add(addButton);
         dialog.Controls.Add(cancelButton);
 
@@ -15900,7 +15957,7 @@ internal sealed partial class MainForm : Form
             callsignBox.Focus();
             callsignBox.SelectAll();
         };
-
+        ApplyDialogChrome(dialog);
         if (dialog.ShowDialog(this) != DialogResult.OK)
         {
             return null;
@@ -15971,8 +16028,6 @@ internal sealed partial class MainForm : Form
         SizeDialogButton(cancelButton);
         cancelButton.Location = new Point(dialog.ClientSize.Width - cancelButton.Width - Zoomed(12), dialog.ClientSize.Height - cancelButton.Height - Zoomed(12));
         saveButton.Location = new Point(cancelButton.Left - saveButton.Width - Zoomed(10), cancelButton.Top);
-        StyleButton(saveButton);
-        StyleButton(cancelButton);
         dialog.Controls.Add(saveButton);
         dialog.Controls.Add(cancelButton);
 
@@ -15983,6 +16038,7 @@ internal sealed partial class MainForm : Form
             textBox.Focus();
             textBox.SelectAll();
         };
+        ApplyDialogChrome(dialog);
         return dialog.ShowDialog(this) == DialogResult.OK ? textBox.Text : null;
     }
 
@@ -17329,7 +17385,7 @@ internal sealed partial class MainForm : Form
             DropDownStyle = ComboBoxStyle.DropDownList
         };
 
-        var showTableRowsBox = new CheckBox
+        var showTableRowsBox = new WeatherCheckBox
         {
             Text = ManagerLocalization.Translate("Show table rows"),
             Dock = DockStyle.Top,
@@ -17367,7 +17423,7 @@ internal sealed partial class MainForm : Form
         var footerVersionBox = MakeDesignerTextBox(singleLine: true);
         footerVersionBox.Text = ManagerBuildInfo.TryParseReleaseVersion(_document?.Metadata.FooterVersion, out _)
             ? _document!.Metadata.FooterVersion : ManagerBuildInfo.VersionText;
-        var advancedToggleVisibleBox = new CheckBox
+        var advancedToggleVisibleBox = new WeatherCheckBox
         {
             Text = ManagerLocalization.Translate("Show Advanced checkbox in normal GUI"),
             Dock = DockStyle.Top,
@@ -17375,7 +17431,7 @@ internal sealed partial class MainForm : Form
             Checked = _document?.Metadata.AdvancedToggleVisible ?? true,
             Padding = new Padding(0, 6, 0, 0)
         };
-        var rawValuesVisibleBox = new CheckBox
+        var rawValuesVisibleBox = new WeatherCheckBox
         {
             Text = ManagerLocalization.Translate("Show Raw Values category when Advanced is enabled"),
             Dock = DockStyle.Top,
@@ -18187,6 +18243,7 @@ internal sealed partial class MainForm : Form
         dialog.Controls.Add(cancelButton);
         dialog.AcceptButton = okButton;
         dialog.CancelButton = cancelButton;
+        ApplyDialogChrome(dialog);
         return dialog.ShowDialog(this) == DialogResult.OK ? comboBox.Text : null;
     }
 
@@ -18284,6 +18341,7 @@ internal sealed partial class MainForm : Form
         dialog.AcceptButton = addButton;
         dialog.CancelButton = cancelButton;
         list.DoubleClick += (_, _) => dialog.DialogResult = DialogResult.OK;
+        ApplyDialogChrome(dialog);
         return dialog.ShowDialog(this) == DialogResult.OK ? list.SelectedItem as DesignerItem : null;
     }
 
@@ -19963,7 +20021,7 @@ internal sealed partial class MainForm : Form
         switch (field.Kind)
         {
             case ConfigTupleFieldKind.Boolean:
-                var checkBox = new CheckBox
+                var checkBox = new WeatherCheckBox
                 {
                     Dock = DockStyle.Fill,
                     Checked = value.Equals("true", StringComparison.OrdinalIgnoreCase)
@@ -20843,7 +20901,7 @@ internal sealed partial class MainForm : Form
         dialog.AcceptButton = useButton;
         dialog.CancelButton = cancelButton;
         list.DoubleClick += (_, _) => dialog.DialogResult = DialogResult.OK;
-        ApplyThemeToControl(dialog, restyleButtons: true);
+        ApplyDialogChrome(dialog);
 
         return dialog.ShowDialog(this) == DialogResult.OK && list.SelectedIndex >= 0
             ? configFileNames[list.SelectedIndex]
@@ -21722,7 +21780,7 @@ internal sealed partial class MainForm : Form
             BackColor = MainBackground,
             ForeColor = PrimaryTextColor
         }, 0, 0);
-        var sourceBox = new ComboBox
+        var sourceBox = new WeatherChoiceBox
         {
             Dock = DockStyle.Fill,
             DropDownStyle = ComboBoxStyle.DropDownList
@@ -24020,6 +24078,7 @@ internal sealed partial class MainForm : Form
 
         dialog.AcceptButton = importButton;
         dialog.CancelButton = cancelButton;
+        ApplyDialogChrome(dialog);
         return dialog.ShowDialog(this) == DialogResult.OK;
     }
 
@@ -24455,7 +24514,7 @@ internal sealed partial class MainForm : Form
                     }
                 }
 
-                parentCheck = new CheckBox
+                parentCheck = new WeatherCheckBox
                 {
                     ThreeState = true,
                     AutoCheck = false,
@@ -24480,7 +24539,7 @@ internal sealed partial class MainForm : Form
                 foreach (var group in choiceGroups)
                 {
                     var groupChoices = group.Choices;
-                    var categoryCheck = new CheckBox
+                    var categoryCheck = new WeatherCheckBox
                     {
                         ThreeState = true,
                         AutoCheck = false,
@@ -24508,7 +24567,7 @@ internal sealed partial class MainForm : Form
 
                     foreach (var choice in groupChoices)
                     {
-                        var changeCheck = new CheckBox { Checked = choice.Selected, Tag = choice };
+                        var changeCheck = new WeatherCheckBox { Checked = choice.Selected, Tag = choice };
                         changeCheck.CheckedChanged += (_, _) =>
                         {
                             if (updatingSelectionUi)
@@ -24656,15 +24715,7 @@ internal sealed partial class MainForm : Form
                 BackColor = MainBackground,
                 ForeColor = PrimaryTextColor
             }, 0, 0);
-            presetTargetList = new CheckedListBox
-            {
-                Dock = DockStyle.Fill,
-                CheckOnClick = true,
-                IntegralHeight = false,
-                HorizontalScrollbar = true,
-                BackColor = EditorBackground,
-                ForeColor = PrimaryTextColor
-            };
+            presetTargetList = new ManagerCheckedListBox();
             foreach (var target in presetTargets)
             {
                 presetTargetList.Items.Add(target.Preset.Name, target.Selected);

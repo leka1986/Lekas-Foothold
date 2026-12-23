@@ -870,7 +870,7 @@ internal sealed partial class MainForm
                 header.Controls.Add(back, 1, 0);
                 view.Controls.Add(header, 0, 0);
 
-                var row = new CheckBox
+                var row = new WeatherCheckBox
                 {
                     Name = "WarehouseReviewedWeapon:" + table.Key,
                     AccessibleName = WeaponLabel(id), Text = WeaponLabel(id), Checked = true,

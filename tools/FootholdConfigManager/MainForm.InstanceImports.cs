@@ -276,9 +276,8 @@ internal sealed partial class MainForm
         actions.Controls.Add(clear);
         layout.Controls.Add(actions, 0, 1);
 
-        var list = new CheckedListBox
+        var list = new ManagerCheckedListBox
         {
-            Dock = DockStyle.Fill, CheckOnClick = true, IntegralHeight = false, HorizontalScrollbar = true,
             AccessibleName = ManagerLocalization.Translate("Instances to update")
         };
         for (var index = 0; index < scope.Targets.Count; index++)
