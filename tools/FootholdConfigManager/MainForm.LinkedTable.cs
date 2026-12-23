@@ -100,7 +100,7 @@ internal sealed partial class MainForm
             var field = linked.Fields[i];
             var caption = ManagerLocalization.Translate(field.Name);
             if (field.Kind == ConfigTupleFieldKind.Boolean)
-                grid.Columns.Add(new DataGridViewCheckBoxColumn { Name = "linked" + i, HeaderText = caption });
+                grid.Columns.Add(new DataGridViewCheckBoxColumn { CellTemplate = new GridCheckBoxCell(), Name = "linked" + i, HeaderText = caption });
             else grid.Columns.Add("linked" + i, caption);
             ConfigureFixedColumn(grid.Columns["linked" + i], field.Kind == ConfigTupleFieldKind.Boolean ? 85 : 95);
             if (field.Kind == ConfigTupleFieldKind.Number) grid.Columns["linked" + i].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleLeft;

@@ -1134,22 +1134,28 @@ internal sealed partial class MainForm
     private static string EquipmentMatchCount(int count) => count == 1
         ? ManagerLocalization.Translate("1 match") : ManagerLocalization.Translate("{0} matches", count);
 
+    private (Font Font, int Height) EquipmentRowMetrics(bool flightTemplate = false)
+    {
+        var font = GetGridFont(flightTemplate ? .6f : 1.6f);
+        return (font, Math.Max(Zoomed(30), font.Height + Zoomed(7)));
+    }
+
     private SmoothDataGridView MakeEquipmentChoiceGrid(string name, string label,
         Func<DataGridView, int, string?>? statusText = null, bool virtualMode = false,
         Func<DataGridView, int, string?>? dcsId = null, Func<DataGridView, int, string?>? pendingStatus = null,
         Func<int, bool>? flightTemplateCanToggle = null, Func<int, bool>? flightTemplateIsSelected = null)
     {
-        var rowFont = GetConfigValueFont(flightTemplateCanToggle is null ? 1.6f : .6f);
-        var badgeFont = pendingStatus is null ? rowFont : GetConfigValueFont(-1f, FontStyle.Bold);
+        var (rowFont, rowHeight) = EquipmentRowMetrics(flightTemplateCanToggle is not null);
+        var badgeFont = pendingStatus is null ? rowFont : GetGridFont(-1f, FontStyle.Bold);
         var annotationGap = Zoomed(6);
         var badgePadding = Zoomed(4);
-        var rowHeight = Math.Max(Zoomed(30), rowFont.Height + Zoomed(7));
         var activatedCaption = statusText is null ? "" : ManagerLocalization.Translate("Activated for AI");
         var usedCaption = statusText is null ? "" : ManagerLocalization.Translate("Used by AI");
         var newCaption = statusText is null ? "" : ManagerLocalization.Translate("New");
         var addedCaption = pendingStatus is null ? "" : ManagerLocalization.Translate("ADDED");
         var removedCaption = pendingStatus is null ? "" : ManagerLocalization.Translate("REMOVED");
-        var checkboxSize = Zoomed(13);
+        var checkboxSize = GridCheckboxSize;
+        var checkWidth = Math.Max(Zoomed(24), checkboxSize + Zoomed(10));
         var checkboxStroke = Zoomed(2);
         var badgeRadius = Zoomed(3);
         var badgeHeightPadding = Zoomed(2);
@@ -1164,6 +1170,7 @@ internal sealed partial class MainForm
         var list = new SmoothDataGridView
         {
             HoverOutlineRadius = Zoomed(4),
+            CheckboxSize = checkboxSize,
             EquipmentRowId = dcsId ?? statusText,
             EquipmentRowChange = pendingStatus,
             Name = name, AccessibleName = label, Dock = DockStyle.Top, Margin = Padding.Empty,
@@ -1174,10 +1181,11 @@ internal sealed partial class MainForm
             DefaultCellStyle = { Font = rowFont },
             SelectionMode = DataGridViewSelectionMode.FullRowSelect
         };
-        list.Columns.Add(new DataGridViewCheckBoxColumn
+        var selectedColumn = new DataGridViewCheckBoxColumn
         {
-            HeaderText = ManagerLocalization.Translate("Selected"), Width = Zoomed(24), MinimumWidth = Zoomed(24), FlatStyle = FlatStyle.Flat
-        });
+            HeaderText = ManagerLocalization.Translate("Selected"), Width = checkWidth, MinimumWidth = checkWidth, FlatStyle = FlatStyle.Flat
+        };
+        list.Columns.Add(selectedColumn);
         list.Columns.Add(new DataGridViewTextBoxColumn
         {
             HeaderText = label, AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill,
@@ -1224,7 +1232,10 @@ internal sealed partial class MainForm
             graphics.DrawLine(border, bounds.Left, bounds.Bottom - 1, bounds.Right, bounds.Bottom - 1);
             if (e.ColumnIndex == 0)
             {
-                PaintEquipmentCheckbox(graphics, bounds, checkboxSize, checkboxStroke, isChecked, border);
+                if (selectedColumn.FlatStyle == FlatStyle.Standard)
+                    list.PaintGridCheckbox(e, isChecked, !list.Enabled);
+                else
+                    PaintEquipmentCheckbox(graphics, bounds, checkboxSize, checkboxStroke, isChecked, border);
             }
             else
             {
@@ -1901,6 +1912,11 @@ internal sealed partial class MainForm
         }, equipmentAction: inAircraftWeapons);
         var add = MakeWarehouseActionButton(ManagerLocalization.Translate("Add"), AddCustom, equipmentAction: inAircraftWeapons);
         add.MinimumSize = new Size(add.MinimumSize.Width, Math.Max(add.MinimumSize.Height, customFrame.Height));
+        if (inAircraftWeapons && !weapons)
+        {
+            customFrame.Height = add.PreferredSize.Height;
+            add.SizeChanged += (_, _) => customFrame.Height = add.Height;
+        }
         custom.Controls.Add(customFrame);
         custom.Controls.Add(add);
         DataGridView selectedGrid = grid;

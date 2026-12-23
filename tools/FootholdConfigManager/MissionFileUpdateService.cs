@@ -11,6 +11,9 @@ internal sealed record FileUpdateInspection(string Path, string GroupId, string 
     public bool IsCurrentVersion { get; init; }
     public MissionPathIdentity? SourceIdentity { get; init; }
     internal int? EmbeddedConfigChanges { get; init; }
+    internal int CustomizedAircraft { get; init; }
+    internal int CustomizedAI { get; init; }
+    internal IReadOnlyList<string> AircraftSettings { get; init; } = [];
     internal IReadOnlyList<string> CustomScripts { get; init; } = [];
     internal string CustomScriptWarning
     {
@@ -413,7 +416,8 @@ internal sealed class MissionFileUpdateService : IDisposable
         IReadOnlyList<string> selectedPaths, Func<PreparedConfigMember, byte[], string, byte[]> merge,
         IProgress<MissionFilesApplyItem> progress, CancellationToken token, string? outputDirectory,
         IReadOnlyDictionary<string, string>? outputNames, bool allowCurrentReinstallation = false,
-        IReadOnlySet<MissionPathIdentity>? replaceEmbeddedConfigs = null)
+        IReadOnlySet<MissionPathIdentity>? replaceEmbeddedConfigs = null,
+        IReadOnlySet<MissionPathIdentity>? keepAircraftSettings = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_busy) throw new InvalidOperationException("A files-only operation is already running.");
@@ -422,6 +426,8 @@ internal sealed class MissionFileUpdateService : IDisposable
         {
             if (!preparation.Compatible.TryGetValue(path, out var row) || !_rows.TryGetValue(path, out var cached)
                 || !ReferenceEquals(row, cached.Facts)) throw new InvalidDataException("The selected row is not owned by this preparation: " + path);
+            if (row.Copy?.AircraftSettings.Count > 0 && keepAircraftSettings?.Contains(row.Identity) != true)
+                throw new InvalidDataException("Confirm the new aircraft settings in " + path);
             if (row.Copy?.EmbeddedConfigChanges is not null && replaceEmbeddedConfigs?.Contains(row.Identity) != true)
                 throw new InvalidDataException("Confirm replacement of the modified embedded Config in " + path);
             if (row.IsCurrentVersion && !allowCurrentReinstallation)
@@ -896,6 +902,8 @@ internal sealed class MissionFileUpdateService : IDisposable
                     };
                     view = checking with { State = FileUpdateInspectionState.Compatible, ProposedOutputName = output,
                         EmbeddedConfigChanges = edits.EmbeddedConfigChanges, CustomScripts = edits.CustomScripts,
+                        AircraftSettings = edits.AircraftSettings, CustomizedAircraft = edits.CustomizedAircraft,
+                        CustomizedAI = edits.CustomizedAI,
                         Reason = $"{identity.Map} · {identity.Version} → {plan.Target.TargetScriptVersion} · verified mission copy" };
                     row = prepared;
                     _rows[source.Path] = (source.Length, source.LastWriteTimeUtc, view, row);

@@ -716,8 +716,8 @@ internal sealed partial class MainForm
             pane.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             pane.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             pane.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            var rowFont = _owner.GetConfigValueFont(.6f);
-            var headingFont = _owner.GetConfigValueFont(.6f, FontStyle.Bold);
+            var rowFont = _owner.GetGridFont(.6f);
+            var headingFont = _owner.GetGridFont(.6f, FontStyle.Bold);
             var enabledCaption = ManagerLocalization.Translate("Enabled");
             var templateCaption = ManagerLocalization.Translate("Template");
             var checkColumnWidth = TextRenderer.MeasureText(enabledCaption, headingFont, Size.Empty, TextFormatFlags.NoPadding).Width + _owner.Zoomed(22);

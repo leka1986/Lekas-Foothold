@@ -9,7 +9,12 @@ internal sealed partial class MainForm
 
     private Font ConfigDropdownFont => GetConfigValueFont(1f + ValueFontPointsAtZoom(_uiZoomPercent / 100f));
     private Font ConfigCellValueFont => GetConfigValueFont(ValueFontPointsAtZoom(_uiZoomPercent / 100f));
-    private Font ConfigGridHeaderFont => GetConfigValueFont(ValueFontPointsAtZoom(_uiZoomPercent / 100f), FontStyle.Bold);
+    private Font GetGridFont(float extraPoints, FontStyle style = FontStyle.Regular) =>
+        GetConfigValueFont(extraPoints + 1f, style);
+
+    private Font GridValueFont => GetGridFont(ValueFontPointsAtZoom(_uiZoomPercent / 100f));
+    private Font GridChoiceFont => GetGridFont(1f + ValueFontPointsAtZoom(_uiZoomPercent / 100f));
+    private Font ConfigGridHeaderFont => GetGridFont(ValueFontPointsAtZoom(_uiZoomPercent / 100f), FontStyle.Bold);
 
     private Font ConfigSettingLabelFont => GetConfigValueFont(2.1f, FontStyle.Bold);
     private Font ConfigSectionHeadingFont => GetConfigSectionFont(FontStyle.Bold);
@@ -28,8 +33,9 @@ internal sealed partial class MainForm
 
     private void StyleConfigDropdown(ComboBox combo)
     {
-        combo.Font = combo is DataGridViewComboBoxEditingControl && ContainingEditorSection(combo) is not null
-            ? GetConfigValueFont(1.35f) : ConfigDropdownFont;
+        combo.Font = combo is DataGridViewComboBoxEditingControl
+            ? ContainingEditorSection(combo) is not null ? GetGridFont(1.35f) : GridChoiceFont
+            : ConfigDropdownFont;
         combo.DrawMode = DrawMode.OwnerDrawFixed;
         combo.DrawItem -= DrawComboBoxItem;
         combo.DrawItem += DrawComboBoxItem;
@@ -47,7 +53,7 @@ internal sealed partial class MainForm
     private static void StyleConfigChoiceCell(DataGridViewComboBoxCell cell, MainForm owner, Font? knownFont = null)
     {
         var font = knownFont ?? (cell.DataGridView is { } grid && ContainingEditorSection(grid) is not null
-            ? owner.GetConfigValueFont(1.35f) : owner.ConfigDropdownFont);
+            ? owner.GetGridFont(1.35f) : owner.GridChoiceFont);
         cell.Style.Font = font;
         cell.OwningRow.MinimumHeight = Math.Max(cell.OwningRow.MinimumHeight, font.Height + 6);
     }

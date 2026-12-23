@@ -346,7 +346,7 @@ internal sealed class MissionLayout
         return (moved,planes,vehicles,changedZones+next.zones.Count-old.zones.Count);
     }
 
-    private static bool Same(object? a, object? b, Dictionary<string,string>? keys=null)
+    internal static bool Same(object? a, object? b, Dictionary<string,string>? keys=null)
     {
         if (a is Table left && b is Table right)
             return left.Count==right.Count && left.All(p=>Same(p.Value,right.GetValueOrDefault(p.Key),keys));

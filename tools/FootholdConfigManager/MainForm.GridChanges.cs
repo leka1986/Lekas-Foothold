@@ -161,7 +161,7 @@ internal sealed partial class MainForm
 
     private void ConfigurePendingGrid(SmoothDataGridView grid, FlowLayoutPanel actions)
     {
-        grid.ConfigureGridChangeBadges(GetConfigValueFont(-1f, FontStyle.Bold));
+        grid.ConfigureGridChangeBadges(GetGridFont(-1f, FontStyle.Bold));
         var removed = new LinkLabel
         {
             Name = "RemovedGridRows", Visible = false, AutoSize = true, Font = GetConfigValueFont(-1f, FontStyle.Bold),

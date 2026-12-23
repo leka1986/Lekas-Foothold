@@ -1,4 +1,12 @@
-# Foothold Config Manager 2.7.9
+# Foothold Config Manager 2.8.0
+
+**2.8.0**
+
+- Added a review option to keep compatible player and AI aircraft customizations during verified mission updates.
+- Fixed updates blocked by a newly added `AllowJHMCS` setting on otherwise unchanged aircraft.
+- Added a searchable aircraft list and custom IDs for CAP, Red CAS and Blue CAS, including empty WW2 lists.
+- Changed Difficulty advanced tables to use a consistent layout with Add and Remove below the grid.
+- Changed grids to use larger text and checkboxes. Click anywhere in an editable checkbox cell to toggle it.
 
 **2.7.9**
 

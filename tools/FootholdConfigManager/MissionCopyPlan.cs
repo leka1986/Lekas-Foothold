@@ -27,6 +27,19 @@ internal sealed partial class MissionCopyPlan(Transition rule)
     private readonly Dictionary<string,string> _hashes = new(StringComparer.Ordinal);
     private readonly Dictionary<string,string> _refs = new(StringComparer.Ordinal);
     private Dictionary<(object,object),object[]> _statics = new();
+    private sealed record AircraftSlot(bool AI, Table Original, Table Target, int Origin);
+    private static readonly string[] AircraftKeys = ["livery_id","onboard_num","hardpoint_racks","AddPropAircraft"];
+
+    private static Table AircraftFields(Table unit)
+    {
+        var fields = new Table { Start = unit.Start, Fields = unit.Fields };
+        foreach (var key in AircraftKeys)
+            if (unit.TryGetValue(key,out var value)) fields[key] = value;
+        if (unit.TryGetValue("payload",out var payload)) fields["payload"] = payload;
+        return fields;
+    }
+
+    private readonly Dictionary<long,AircraftSlot> _aircraftSlots = new();
     private long _lastRule;
     private byte[] _originalConfig = [];
     internal long LayoutBytes => _originalConfig.LongLength + (rule.Layout == null ? 0 : _replaced.Sum(x=>2L*x.Block.Length));
@@ -119,6 +132,15 @@ internal sealed partial class MissionCopyPlan(Transition rule)
         var a = Parse(source,"mission",token);
         var b = Parse(target,"mission",token);
         plan._lastRule = a.Table("trigrules").Keys.Cast<long>().DefaultIfEmpty().Max();
+        // Group transfers can change the path to an aircraft. Match by ID and protect both releases' fields.
+        var existing = AircraftUnits(a).ToDictionary(x => x.Id,x => x.Unit);
+        var start = b.Table("coalition").Start;
+        foreach (var (id,unit) in AircraftUnits(b))
+        {
+            if (!existing.TryGetValue(id,out var old)) continue;
+            bool ai = old.GetValueOrDefault("skill") is not ("Client" or "Player");
+            plan._aircraftSlots.Add(id,new(ai,AircraftFields(old),AircraftFields(unit),start));
+        }
         var theatre = a.Text("theatre");
         plan.Target = new(rule.Family,theatre,rule.Source.MissionDigest,rule.Target.Tag[1..],rule.Target.MissionDigest,
             "","",replacements,[]);
@@ -146,6 +168,161 @@ internal sealed partial class MissionCopyPlan(Transition rule)
         plan.Compare(a,b,Table.Utf8.GetString(target.Captures["mission"]),token);
         plan.CheckIds(a,token);
         return plan;
+    }
+
+    private static IEnumerable<(long Id, Table Unit)> AircraftUnits(Table doc)
+    {
+        foreach (var side in doc.Table("coalition").Tables)
+        foreach (var country in side.Table("country").Tables)
+        foreach (var kind in new[] {"plane","helicopter"})
+        {
+            if (!country.ContainsKey(kind) || !country.Table(kind).ContainsKey("group")) continue;
+            foreach (var group in country.Table(kind).Table("group").Tables)
+            foreach (var unit in group.Table("units").Tables)
+                yield return (unit.Id("unitId"),unit);
+        }
+    }
+
+    private static bool LoadoutChanges(Table original, Table payload, HashSet<string> categories)
+    {
+        bool changed = false;
+        foreach (var key in original.Keys.Union(payload.Keys))
+        {
+            var value = payload.GetValueOrDefault(key);
+            if (MissionLayout.Same(original.GetValueOrDefault(key),value)) continue;
+            changed = true;
+            if (key is "pylons")
+            {
+                Require(value is Table pylons && pylons.All(p => p.Key is long index && index > 0
+                    && p.Value is Table store && store.Keys.All(k => k is "CLSID" or "settings")
+                    && store.GetValueOrDefault("CLSID") is string
+                    && (!store.ContainsKey("settings") || store["settings"] is Table)), "Invalid aircraft pylons.");
+            }
+            else if (key is "fuel" && value is string fuel)
+                Require(Regex.IsMatch(fuel,@"\A[0-9]+(?:\.[0-9]+)?\z"),"Invalid aircraft fuel.");
+            else
+                Require(value is (long and >= 0L) or (double and >= 0d),"Invalid aircraft payload value.");
+            categories.Add(key switch {
+                "pylons" or "gun" or "ammo_type" => "Weapon loadouts",
+                "chaff" or "flare" => "Countermeasures",
+                "fuel" => "Fuel",
+                _ => throw new InvalidDataException("Unsupported local payload change.")
+            });
+        }
+        return changed;
+    }
+
+    private static readonly Regex ProtectedOption = new(
+        "callsign|frequency|radio|datalink|link16|stn_l16|sadl|tn_idm|tacnet|tacan|ilschannel|persistentaircraftkey|iff|ky28|unitid|groupid",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    private static void CheckOption(string key, object? value, object? old, object? target)
+    {
+        Require(key.Length > 0 && !ProtectedOption.IsMatch(key),"Changed aircraft identity, radio or datalink setting.");
+        Require(value is null or string or bool or long or double,"Invalid aircraft option.");
+        if (key == "AllowJHMCS")
+            Require(old == null && target == null && value is bool,"Invalid AllowJHMCS change.");
+        else if (old != null && value != null)
+            Require(old.GetType() == value.GetType() || (old is long or double && value is long or double),
+                "Changed aircraft option type.");
+    }
+
+    private sealed class AircraftChanges(string raw)
+    {
+        internal readonly Dictionary<(int Start,int End,string Key),string> Edits = new();
+        internal readonly HashSet<string> Categories = new(StringComparer.Ordinal);
+        internal readonly SortedSet<string> Flags = new(StringComparer.Ordinal);
+        internal int Count, AI;
+
+        internal bool Take(Table table, string key, Table reference, Table target, int origin, AircraftChanges? expected)
+        {
+            int i = target.Start + 1, j = i;
+            if (target.Fields != null && target.Fields.TryGetValue(key,out var span)) (i,j) = (span.Start,span.End);
+            var edit = (i-origin,j-origin,key);
+            var value = table.GetValueOrDefault(key);
+            var prior = reference.GetValueOrDefault(key);
+            if (expected != null ? !expected.Edits.ContainsKey(edit) : Equals(value,prior)) return false;
+            var literal = "";
+            if (value != null)
+            {
+                var field = table.Fields![key];
+                literal = "[\"" + key + "\"]=" + raw[field.Left..field.Right] + ",";
+            }
+            Require(Edits.TryAdd(edit,literal),"Duplicate aircraft edit.");
+            if (prior == null) table.Remove(key);
+            else table[key] = prior;
+            return true;
+        }
+    }
+
+    private AircraftChanges TakeAircraft(Table doc, string raw, AircraftChanges? expected = null)
+    {
+        // Normalize the disposable comparison tree and verify each literal again after patching.
+        var changes = new AircraftChanges(raw);
+        foreach (var (id,unit) in AircraftUnits(doc))
+        {
+            if (!_aircraftSlots.TryGetValue(id,out var slot)) continue;
+            var baseline = expected == null ? slot.Original : slot.Target;
+            bool changed = false;
+            foreach (var key in AircraftKeys)
+            {
+                var value = unit.GetValueOrDefault(key);
+                if (key == "AddPropAircraft" && value is Table props && baseline.GetValueOrDefault(key) is Table prior)
+                {
+                    var original = slot.Original.Table(key);
+                    var incoming = slot.Target.Table(key);
+                    // Only patch locally changed options so new author defaults still take effect.
+                    foreach (var name in props.Keys.Union(prior.Keys).OfType<string>().ToArray())
+                    {
+                        var option = props.GetValueOrDefault(name);
+                        if (!changes.Take(props,name,prior,incoming,slot.Origin,expected)) continue;
+                        CheckOption(name,option,original.GetValueOrDefault(name),incoming.GetValueOrDefault(name));
+                        if (name == "AllowJHMCS") continue;
+                        if (!original.ContainsKey(name) && !incoming.ContainsKey(name) && option is bool flag)
+                            changes.Flags.Add(name + (flag ? " = true" : " = false"));
+                        else changes.Categories.Add("Aircraft options");
+                        changed = true;
+                    }
+                    continue;
+                }
+                if (!changes.Take(unit,key,baseline,slot.Target,slot.Origin,expected)) continue;
+                if (key == "AddPropAircraft")
+                {
+                    Require(value is Table && !baseline.ContainsKey(key),"Missing or invalid aircraft options.");
+                    foreach (var entry in (Table)value!)
+                        CheckOption(entry.Key as string ?? "",entry.Value,null,null);
+                }
+                else Require(key == "hardpoint_racks" ? value is null or bool : value is null or string,
+                    "Invalid aircraft customization.");
+                changes.Categories.Add(key switch {
+                    "livery_id" => "Custom liveries", "onboard_num" => "Onboard numbers",
+                    "hardpoint_racks" => "Weapon loadouts", _ => "Aircraft options"
+                });
+                changed = true;
+            }
+            if (slot.Original.GetValueOrDefault("payload") is Table originalPayload
+                && slot.Target.GetValueOrDefault("payload") is Table targetPayload
+                && unit.GetValueOrDefault("payload") is Table payload
+                && LoadoutChanges(originalPayload,payload,changes.Categories))
+            {
+                var edit = (targetPayload.Start-slot.Origin,targetPayload.End-slot.Origin,"payload");
+                Require(changes.Edits.TryAdd(edit,raw[payload.Start..payload.End]),"Duplicate aircraft payload.");
+                unit["payload"] = originalPayload;
+                changed = true;
+            }
+            if (changed)
+            {
+                changes.Count++;
+                if (slot.AI) changes.AI++;
+            }
+        }
+        if (changes.Categories.Contains("Fuel") && changes.Categories.Contains("Countermeasures"))
+        {
+            changes.Categories.Remove("Fuel");
+            changes.Categories.Remove("Countermeasures");
+            changes.Categories.Add("Fuel and countermeasures");
+        }
+        return changes;
     }
 
     private void Compare(Table a, Table b, string target, CancellationToken token)
@@ -342,13 +519,16 @@ internal sealed partial class MissionCopyPlan(Transition rule)
                 !archive.Members.Any(m => m.Name.Equals(Root+Moose,StringComparison.OrdinalIgnoreCase)),"MOOSE filename conflict.");
             CheckReferences(sourcePath,previous,token);
         }
-        var doc = Parse(archive,"mission",token);
+        Require(archive.Captures.ContainsKey("mission"),"Missing mission or resource map.");
+        var mission = Table.Utf8.GetString(archive.Captures["mission"]);
+        var doc = Table.Parse(mission,"mission",token);
         foreach (var field in new[]{"pictureFileNameServer","pictureFileNameB","pictureFileNameR","pictureFileNameN"})
             if (doc.ContainsKey(field))
                 foreach (string key in doc.Table(field).Values)
                     Require(Image(resources.Text(key)) && archive.Members.Any(m=>m.Name==Root+resources.Text(key)),
                         "Missing briefing image.");
         if (rule.Layout != null) CheckPlayer(doc,archive,token);
+        var aircraft = TakeAircraft(doc,mission);
         Require(Fingerprint(BaseDocument(doc,extra)) == _before,"Local groups, triggers or zones differ from the source.");
         CheckIds(doc,token);
         var edits = new List<Edit>();
@@ -356,7 +536,14 @@ internal sealed partial class MissionCopyPlan(Transition rule)
         foreach (var op in _replaced)
         {
             var local = doc.At(op.Path);
-            edits.Add(new(local.Start,local.End,op.Block));
+            var block = op.Block;
+            if (op.Path is ["coalition"] && aircraft.Edits.Count > 0)
+            {
+                var overrides = aircraft.Edits.OrderBy(e=>e.Key.Start).ThenBy(e=>e.Key.End)
+                    .ThenBy(e=>e.Key.Key,StringComparer.Ordinal).Select(e => new Edit(e.Key.Start,e.Key.End,e.Value));
+                block = MissionCopyEdits.Splice(block,overrides);
+            }
+            edits.Add(new(local.Start,local.End,block));
         }
         foreach (var op in _added)
         {
@@ -367,13 +554,23 @@ internal sealed partial class MissionCopyPlan(Transition rule)
         var patch = new MissionCopyEdits(this,mapping,edits.OrderBy(e=>e.Start).ToArray())
         {
             EmbeddedConfigChanges = configChanges,
+            CustomizedAircraft = aircraft.Categories.Count > 0 ? aircraft.Count : 0,
+            CustomizedAI = aircraft.Categories.Count > 0 ? aircraft.AI : 0,
+            AircraftSettings = new[] { "Custom liveries","Onboard numbers","Weapon loadouts","Aircraft options",
+                "Fuel","Countermeasures","Fuel and countermeasures" }
+                .Where(aircraft.Categories.Contains).Concat(aircraft.Flags).ToArray(),
             CustomScripts = extra.Select(k => resources.Text(k)).Order(StringComparer.Ordinal).ToArray()
         };
         if (edits.Count > 0)
         {
             var result = patch.Apply(archive.Captures["mission"]);
-            var finished=Table.Parse(Table.Utf8.GetString(result),"mission",token);
+            var updated = Table.Utf8.GetString(result);
+            var finished = Table.Parse(updated,"mission",token);
             Require(highest==0 || finished.Id("maxDictId")>=highest,"Resource counter mismatch.");
+            var saved = TakeAircraft(finished,updated,aircraft);
+            Require(saved.Edits.Count == aircraft.Edits.Count
+                && aircraft.Edits.All(x => saved.Edits.GetValueOrDefault(x.Key) == x.Value),
+                "Aircraft settings mismatch.");
             Require(Fingerprint(BaseDocument(finished,extra)) == _after,
                 "Updated mission did not match the target.");
             patch = patch with { ResultHash = FilePatchEnvelope.Digest(result) };
@@ -413,19 +610,23 @@ internal sealed record MissionCopyEdits(MissionCopyPlan Plan,byte[]? Mapping,Mis
 {
     internal string? ResultHash { get; init; }
     internal int? EmbeddedConfigChanges { get; init; }
+    internal int CustomizedAircraft { get; init; }
+    internal int CustomizedAI { get; init; }
+    internal IReadOnlyList<string> AircraftSettings { get; init; } = [];
     internal IReadOnlyList<string> CustomScripts { get; init; } = [];
-    internal byte[] Apply(byte[] bytes)
+    internal byte[] Apply(byte[] bytes) => Table.Utf8.GetBytes(Splice(Table.Utf8.GetString(bytes),Changes));
+
+    internal static string Splice(string text,IEnumerable<MissionCopyPlan.Edit> edits)
     {
-        var text = Table.Utf8.GetString(bytes);
         var output = new StringBuilder(text.Length);
         int start = 0;
-        foreach (var edit in Changes)
+        foreach (var edit in edits)
         {
-            Require(start <= edit.Start && edit.End <= text.Length,"Overlapping mission edits.");
+            Require(start <= edit.Start && edit.Start <= edit.End && edit.End <= text.Length,"Overlapping mission edits.");
             output.Append(text,start,edit.Start-start).Append(edit.Block);
             start = edit.End;
         }
         output.Append(text,start,text.Length-start);
-        return Table.Utf8.GetBytes(output.ToString());
+        return output.ToString();
     }
 }

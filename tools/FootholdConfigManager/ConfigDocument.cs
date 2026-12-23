@@ -913,6 +913,8 @@ internal sealed partial class ConfigDocument
     private readonly Dictionary<string, string> _guiTableDisabledWhen = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _guiInstallPolicies = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _topLevelGuiInstallPolicies = new(StringComparer.Ordinal);
+    internal static readonly string[] IgnoredAircraftKeys = ["CapCountIgnoreTypes", "RedCasCountIgnoreTypes", "BlueCasCountIgnoreTypes"];
+    internal Dictionary<string, ConfigEntry> IgnoredAircraftTemplates { get; } = new(StringComparer.Ordinal);
     private readonly Dictionary<string, HashSet<string>?> _savedStringListValues = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Dictionary<string, string>> _savedGridEntries = new(StringComparer.Ordinal);
     private readonly Dictionary<ConfigStageTable, HashSet<ConfigStageRow>> _savedStageRows = new();
@@ -3121,6 +3123,10 @@ internal sealed partial class ConfigDocument
             .ToList();
         if (tableEntries.Count == 0)
         {
+            if (IgnoredAircraftTemplates.ContainsKey(parentKey) && TryFindTableBlock(parentKey, out var start, out var end) &&
+                end > start && _lines.GetRange(start + 1, end - start - 1).All(line =>
+                    string.IsNullOrWhiteSpace(line) || line.TrimStart().StartsWith("--", StringComparison.Ordinal)))
+                return end;
             throw new InvalidOperationException("Cannot add a row to an empty or unsupported table yet.");
         }
 
@@ -3734,6 +3740,7 @@ internal sealed partial class ConfigDocument
         _guiTableDisabledWhen.Clear();
         _guiInstallPolicies.Clear();
         _topLevelGuiInstallPolicies.Clear();
+        IgnoredAircraftTemplates.Clear();
         _requiredValueSets.Clear();
         _tupleChoiceSpecs.Clear();
         _tupleChoiceDefaults.Clear();
@@ -3879,6 +3886,16 @@ internal sealed partial class ConfigDocument
                 var guiTesting = tableParent?.GuiTesting == true ||
                     string.Equals(ReadGuiAttribute(guiComments, "testing"), "true", StringComparison.OrdinalIgnoreCase);
                 var description = BuildDescription(pendingComments, split.inlineComment, CollectFollowingComments(i + 1));
+                // WW2 starts with empty ignore tables. Keep a row template outside the saved entries.
+                if (tablePath.Count == 0 && Array.IndexOf(IgnoredAircraftKeys, key) >= 0)
+                {
+                    IgnoredAircraftTemplates[key] = new ConfigEntry
+                    {
+                        Section = section, ParentKey = key, ParentDescription = description, ParentGuiEditor = "checkboxTable",
+                        LineIndex = i, Key = "", DisplayKey = key, Description = "", Prefix = "\t", Suffix = ",",
+                        RawValue = "true", Kind = ConfigValueKind.Boolean, QuoteChar = '"', InferredAdvanced = false
+                    };
+                }
                 if (TryReadStringListTable(i, key, section, description, guiLabel, guiEditor, guiVisibleWhen, guiTesting, installPolicy, newItemPolicy, out var stringListTable))
                 {
                     stringListTable.GuiActiveLabel = ReadGuiAttribute(guiComments, "activeLabel");

@@ -10,6 +10,7 @@ namespace FootholdConfigManager;
 internal sealed class MissionCopyTable : Dictionary<object,object>
 {
     internal int Start, End;
+    internal Dictionary<string,(int Start,int End,int Left,int Right)>? Fields;
     private static void Require(bool ok, string reason)
     {
         if (!ok) throw new InvalidDataException(reason);
@@ -51,7 +52,7 @@ internal sealed class MissionCopyTable : Dictionary<object,object>
                 while (pos < raw.Length && raw[pos] is not ('\r' or '\n')) pos++;
             }
         }
-        MissionCopyTable Read(int depth)
+        MissionCopyTable Read(int depth, bool options = false)
         {
             Require(depth <= 72,"Mission nesting too deep.");
             var t = new MissionCopyTable { Start = pos - 1 };
@@ -68,7 +69,7 @@ internal sealed class MissionCopyTable : Dictionary<object,object>
                     long.Parse(match.Groups[2].Value,CultureInfo.InvariantCulture);
                 var value = match.Groups[3].Value;
                 object field = value[0] switch {
-                    '{' => Read(depth+1),
+                    '{' => Read(depth+1,key is "AddPropAircraft"),
                     '"' => value[1..^1],
                     't' => true, 'f' => false,
                     _ when long.TryParse(value, NumberStyles.Integer,CultureInfo.InvariantCulture,out var id) => id,
@@ -77,9 +78,16 @@ internal sealed class MissionCopyTable : Dictionary<object,object>
                     _ => throw new InvalidDataException("Invalid mission value.")
                 };
                 Require(t.TryAdd(key,field),"Duplicate mission field.");
+                int endValue = pos;
                 Space();
                 if (pos < raw.Length && raw[pos] is ',' or ';') pos++;
                 else Require(pos < raw.Length && raw[pos] == '}', "Missing field separator.");
+                if (key is string name && (options || name is "livery_id" or "onboard_num" or "hardpoint_racks" or "AddPropAircraft"))
+                {
+                    // Capture the complete field for removal, and the literal alone for copying.
+                    t.Fields ??= new(StringComparer.Ordinal);
+                    t.Fields.Add(name,(match.Index,pos,match.Groups[3].Index,endValue));
+                }
             }
         }
     }

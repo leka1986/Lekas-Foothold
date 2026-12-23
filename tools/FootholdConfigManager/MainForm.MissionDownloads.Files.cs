@@ -496,9 +496,15 @@ internal sealed partial class MainForm
         var registerServer = CanOfferFilesServerRegistration && _missionFilesRegisterServer?.Checked == true;
         if (paths.Count == 0 || paths.Any(path => !preparation.Compatible.ContainsKey(path))) return;
         var approved = new HashSet<MissionPathIdentity>();
+        var keepAircraft = new HashSet<MissionPathIdentity>();
         foreach (var path in paths)
         {
             var row = preparation.Compatible[path];
+            if (row.Copy?.AircraftSettings.Count > 0)
+            {
+                if (_missionFileRows[path].KeepAircraft?.Checked != true) return;
+                keepAircraft.Add(row.Identity);
+            }
             if (row.Copy?.EmbeddedConfigChanges is null) continue;
             if (_missionFileRows[path].ReplaceConfig?.Checked != true) return;
             approved.Add(row.Identity);
@@ -605,7 +611,7 @@ internal sealed partial class MainForm
                         });
                     var applied = await _missionFilesService!.ApplyWithOutputNamesAsync(preparation, paths, CreateMissionFilesConfigMerger(),
                         applyProgress, token, outputDirectory, outputNames, allowCurrentReinstallation: allowReinstallation,
-                        replaceEmbeddedConfigs: approved);
+                        replaceEmbeddedConfigs: approved, keepAircraftSettings: keepAircraft);
                     _missionFilesApplied = applied;
                     if (!applied.Cancelled && applied.Items.Any(item => item.LockedReinstallation))
                         applied = await RecoverLockedMissionFilesAsync(applied, preparation, release, current.CurrentFilesEnvelope,
@@ -892,6 +898,7 @@ internal sealed partial class MainForm
     private sealed record MissionFileRow(Panel Surface, WeatherCheckBox Check, Label Name, Label File, Label Status, Label Warning)
     {
         public WeatherCheckBox? ReplaceConfig { get; set; }
+        public WeatherCheckBox? KeepAircraft { get; set; }
     }
     private sealed record MissionFileGroup(TableLayoutPanel Surface, TableLayoutPanel Rows, WeatherCheckBox Check,
         Button Disclosure, Label Summary, Label Name);
@@ -1224,7 +1231,7 @@ internal sealed partial class MainForm
         var incoming = rows.ToDictionary(row => Path.GetFullPath(row.Path), StringComparer.OrdinalIgnoreCase);
         var removed = _missionFileRows.Keys.Where(path => !incoming.ContainsKey(path)).ToArray();
         var changed = incoming.Where(pair => !_missionFilesState.Candidates.TryGetValue(pair.Key, out var current) || current != pair.Value
-            || newReview && pair.Value.EmbeddedConfigChanges is not null).ToArray();
+            || newReview && (pair.Value.EmbeddedConfigChanges is not null || pair.Value.AircraftSettings.Count > 0)).ToArray();
         if (removed.Length == 0 && changed.Length == 0) { LayoutMissionFiles(); return; }
         var geometryChanged = removed.Length > 0 || changed.Any(pair =>
             !_missionFilesState.Candidates.TryGetValue(pair.Key, out var previous) || previous.GroupId != pair.Value.GroupId
@@ -1316,6 +1323,38 @@ internal sealed partial class MainForm
             {
                 row.Name.Text = candidate.FriendlyName; row.File.Text = Path.GetFileName(path); row.Status.Text = MissionFilesRowStatus(candidate);
                 var warningText = candidate.CustomScriptWarning;
+                if (candidate.State == FileUpdateInspectionState.Compatible && candidate.AircraftSettings.Count > 0)
+                {
+                    if (warningText.Length > 0) warningText += Environment.NewLine;
+                    var customized = candidate.CustomizedAircraft > 0;
+                    if (customized)
+                    {
+                        warningText += ManagerLocalization.Translate("Aircraft customizations detected") + Environment.NewLine
+                            + (candidate.CustomizedAircraft == 1 ? ManagerLocalization.Translate("1 aircraft has modified settings.")
+                                : ManagerLocalization.Translate("{0} aircraft have modified settings.",candidate.CustomizedAircraft))
+                            + " " + ManagerLocalization.Translate("{0} player · {1} AI",
+                                candidate.CustomizedAircraft - candidate.CustomizedAI,candidate.CustomizedAI);
+                        foreach (var category in candidate.AircraftSettings)
+                            warningText += Environment.NewLine + "• " + ManagerLocalization.Translate(category);
+                    }
+                    else warningText += ManagerLocalization.Translate("New aircraft settings detected") + " · "
+                        + string.Join(", ", candidate.AircraftSettings);
+                    if (row.KeepAircraft is null)
+                    {
+                        row.KeepAircraft = new WeatherCheckBox { Name = "KeepAircraftSettings-" + path };
+                        row.KeepAircraft.CheckedChanged += (_, _) => { if (!_missionFilesRendering) RefreshMissionFilesSelection(); };
+                        row.Surface.Controls.Add(row.KeepAircraft);
+                    }
+                    row.KeepAircraft.Text = customized
+                        ? ManagerLocalization.Translate("Keep my aircraft customizations in the updated mission")
+                        : ManagerLocalization.Translate("Keep these aircraft settings in the new copy");
+                    row.KeepAircraft.Checked = false;
+                }
+                else if (row.KeepAircraft is not null)
+                {
+                    row.KeepAircraft.Dispose();
+                    row.KeepAircraft = null;
+                }
                 if (candidate.State == FileUpdateInspectionState.Compatible && candidate.EmbeddedConfigChanges is int count)
                 {
                     if (warningText.Length > 0) warningText += Environment.NewLine;
@@ -1418,6 +1457,11 @@ internal sealed partial class MainForm
                 row.Status.ForeColor = currentVersion ? BrandColor : compatible ? (_darkMode ? Color.FromArgb(91, 230, 90) : Color.FromArgb(30, 119, 44)) : HelpTextColor;
                 row.Warning.ForeColor = _darkMode ? Color.FromArgb(244, 178, 70) : Color.FromArgb(134, 75, 0);
                 var selected = _missionFilesState.Selected.Contains(path);
+                if (row.KeepAircraft is { } keep)
+                {
+                    keep.Enabled = selected && row.Check.Enabled;
+                    if (!selected) keep.Checked = false;
+                }
                 if (row.ReplaceConfig is { } replace)
                 {
                     replace.Enabled = selected && row.Check.Enabled;
@@ -1473,7 +1517,8 @@ internal sealed partial class MainForm
             _missionFilesCreate!.Text = reinstalls > 0 ? ManagerLocalization.Translate("Apply selected scripts") : ManagerLocalization.Translate("Create updated copies");
             _missionFilesOutput!.Text = updatePaths.Select(path => _missionFilesState.Candidates[path].ProposedOutputName).FirstOrDefault() ?? "";
             _missionFilesCreate!.Enabled = updatePaths.Length > 0 && updatePaths.Length == _missionFilesState.Selected.Count
-                && updatePaths.All(path => _missionFileRows[path].ReplaceConfig?.Checked != false)
+                && updatePaths.All(path => _missionFileRows[path].ReplaceConfig?.Checked != false
+                    && _missionFileRows[path].KeepAircraft?.Checked != false)
                 && !_missionDownloadBusy && !_configLoadingOperation;
             _missionFilesDeleteCount!.Text = _missionFilesState.Selected.Count == 0 ? ManagerLocalization.Translate("No missions selected")
                 : _missionFilesState.Selected.Count == 1 ? ManagerLocalization.Translate("1 mission selected")
@@ -1593,6 +1638,11 @@ internal sealed partial class MainForm
                     row.Warning.SetBounds(Zoomed(50), bottom + Zoomed(3), widthForWarning,
                         row.Warning.GetPreferredSize(new Size(widthForWarning, 0)).Height);
                     bottom = row.Warning.Bottom;
+                }
+                if (row.KeepAircraft is { } keep)
+                {
+                    keep.SetBounds(Zoomed(50), bottom + Zoomed(3), Math.Max(70, leftWidth - Zoomed(54)), keep.PreferredSize.Height);
+                    bottom = keep.Bottom;
                 }
                 if (row.ReplaceConfig is { } replace)
                 {

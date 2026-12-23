@@ -16,7 +16,7 @@ internal sealed partial class MainForm
         ("CAS", ["RedCasLimitStages", "BlueCasSupportStages"]),
         ("SEAD", ["RedSeadLimitStages", "BlueSeadSupportStages"]),
         ("Runway strike", ["RedRunwayStrikeLimitStages"]),
-        ("Ignored aircraft", ["CapCountIgnoreTypes", "RedCasCountIgnoreTypes", "BlueCasCountIgnoreTypes"])
+        ("Ignored aircraft", ConfigDocument.IgnoredAircraftKeys)
     ];
 
     private static bool IsDifficultyAdvancedTab(DesignerItem item) =>
@@ -40,6 +40,322 @@ internal sealed partial class MainForm
     {
         if (ContainingEditorSection(target) is { Parent.Parent: DifficultyAdvancedView view } section)
             view.Open(section.Key);
+    }
+
+    private static string IgnoredAircraftRole(int index) => index == 0 ? "CAP" : index == 1 ? "Red CAS" : "Blue CAS";
+
+    private void AddIgnoredAircraft(ConfigEntry template, List<ConfigEntry> entries, DataGridView grid, string[] selected)
+    {
+        if (_document is null || grid.ReadOnly) return;
+        var key = template.ParentKey;
+        foreach (var id in selected)
+        {
+            var entry = TryAddTableEntry(key, id, "true", entries.FirstOrDefault() ?? template);
+            if (entry is null) break;
+            CompleteTableEntryAddition(entry, entries, linkedStructure: false, added =>
+            {
+                if (grid.IsDisposed) RefreshVisibleTableRows([entry]);
+                else
+                {
+                    RefreshTableGrid(grid, entries);
+                    if (added is not null) SelectGridRowByTag(grid, added);
+                }
+            });
+        }
+    }
+
+    private Action CreateIgnoredAircraftPicker(ConfigEntry template, List<ConfigEntry> entries, SmoothDataGridView grid, TableLayoutPanel group)
+    {
+        var binding = (TableEditorBinding)group.Tag!;
+        var key = binding.Key;
+        var listed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var selected = new Dictionary<string, PreviewButton>(StringComparer.OrdinalIgnoreCase);
+        var choices = new Dictionary<string, (string Label, string Search)>(StringComparer.OrdinalIgnoreCase);
+        void AddChoice(string id)
+        {
+            if (choices.ContainsKey(id)) return;
+            var terms = AircraftSearchTerms(id).ToArray();
+            var label = terms.Length > 1 && !id.Contains(terms[1], StringComparison.OrdinalIgnoreCase)
+                ? id + "    " + terms[1] : id;
+            choices.Add(id, (label, string.Join("|", terms.Select(NormalizeEquipmentSearch))));
+        }
+        var role = IgnoredAircraftRole(Array.IndexOf(ConfigDocument.IgnoredAircraftKeys, key));
+        var picker = new WarehouseCard(Zoomed(6))
+        {
+            Name = "IgnoredAircraftPicker:" + key, Visible = false, Padding = new Padding(Zoomed(12)),
+            Margin = Padding.Empty, ColumnCount = 2, RowCount = 5
+        };
+        picker.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        picker.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        picker.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        picker.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        picker.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        picker.RowStyles.Add(new RowStyle(SizeType.Absolute, Zoomed(278)));
+        picker.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var title = new Label
+        {
+            Text = ManagerLocalization.Translate("Add aircraft to {0}", ManagerLocalization.Translate(role)),
+            Font = GetConfigSectionFont(), AutoSize = true, Margin = new Padding(0, 0, 0, Zoomed(9))
+        };
+        picker.Controls.Add(title, 0, 0);
+        var count = new Label { Anchor = AnchorStyles.Right, AutoSize = true, Margin = title.Margin };
+        picker.Controls.Add(count, 1, 0);
+        var search = new ConfigSearchSurface.CueTextBox
+        {
+            AccessibleName = ManagerLocalization.Translate("Search aircraft"),
+            CueText = ManagerLocalization.Translate("Search by aircraft name or DCS ID")
+        };
+        var customButton = MakeWarehouseActionButton(ManagerLocalization.Translate("+ Custom ID"), equipmentAction: true);
+        var custom = new ConfigSearchSurface.CueTextBox
+        {
+            AccessibleName = ManagerLocalization.Translate("Custom DCS aircraft ID"),
+            CueText = ManagerLocalization.Translate("Exact DCS aircraft ID")
+        };
+        var select = MakeWarehouseActionButton(ManagerLocalization.Translate("Select"), equipmentAction: true);
+        ConfigSearchSurface InputRow(TextBox input, Button button, int row)
+        {
+            var frame = new ConfigSearchSurface(input, isSearch: row == 1)
+            {
+                Dock = DockStyle.Fill, Height = button.PreferredSize.Height,
+                Margin = new Padding(0, 0, Zoomed(8), Zoomed(8))
+            };
+            ApplyConfigInputMetrics(frame);
+            button.Dock = DockStyle.Fill;
+            button.Margin = new Padding(0, 0, 0, Zoomed(8));
+            picker.Controls.Add(frame, 0, row);
+            picker.Controls.Add(button, 1, row);
+            return frame;
+        }
+        InputRow(search, customButton, 1);
+        var customFrame = InputRow(custom, select, 2);
+        select.Visible = customFrame.Visible = false;
+        var list = MakeEquipmentChoiceGrid("IgnoredAircraftChoices:" + key,
+            ManagerLocalization.Translate("Available aircraft"), virtualMode: true);
+        var selectedColumn = (DataGridViewCheckBoxColumn)list.Columns[0];
+        selectedColumn.FlatStyle = FlatStyle.Standard;
+        list.Dock = DockStyle.Fill;
+        picker.Controls.Add(list, 0, 3);
+        picker.SetColumnSpan(list, 2);
+        var footer = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top, ColumnCount = 2, RowCount = 1, Margin = new Padding(0, Zoomed(10), 0, 0)
+        };
+        footer.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var chosen = new FlowLayoutPanel
+        {
+            Name = "SelectedAircraft:" + key, Dock = DockStyle.Fill, Margin = Padding.Empty, WrapContents = true
+        };
+        var actions = new FlowLayoutPanel
+        {
+            AutoSize = true, Anchor = AnchorStyles.Right, WrapContents = false, Margin = Padding.Empty
+        };
+        var cancel = MakeWarehouseActionButton(ManagerLocalization.Translate("Cancel"), equipmentAction: true);
+        var accept = MakeWarehouseActionButton(ManagerLocalization.Translate("Add selected"), equipmentAction: true);
+        actions.Controls.Add(cancel);
+        actions.Controls.Add(accept);
+        footer.Controls.Add(chosen, 0, 0);
+        footer.Controls.Add(actions, 1, 0);
+        // Measure the last wrapped row after the action buttons and the parent have settled.
+        var resizePending = false;
+        chosen.Layout += (_, _) =>
+        {
+            if (resizePending || !chosen.IsHandleCreated || !chosen.Visible) return;
+            resizePending = true;
+            chosen.BeginInvoke((Action)(() =>
+            {
+                resizePending = false;
+                if (!chosen.Visible || chosen.IsDisposed) return;
+                var height = actions.PreferredSize.Height;
+                if (chosen.Controls.Count > 0)
+                {
+                    var last = chosen.Controls[^1];
+                    height = Math.Max(height, last.Bottom + last.Margin.Bottom);
+                }
+                if (footer.Height != height) footer.Height = height;
+            }));
+        };
+        picker.Controls.Add(footer, 0, 4);
+        picker.SetColumnSpan(footer, 2);
+        binding.AircraftPicker = picker;
+        group.Controls.Add(picker, 0, 3);
+        ApplyThemeToControl(picker, restyleButtons: false, configOwner: this);
+
+        var visible = new List<string>();
+        var ordered = new List<string>();
+        var catalog = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var availableCount = 0;
+        list.CellValueNeeded += (_, e) =>
+        {
+            var id = visible[e.RowIndex];
+            e.Value = e.ColumnIndex == 0 ? selected.ContainsKey(id) : choices[id].Label;
+        };
+        void RefreshSelection()
+        {
+            var id = custom.Text.Trim();
+            var duplicate = listed.Contains(id) || selected.ContainsKey(id);
+            count.Text = duplicate ? ManagerLocalization.Translate("Already selected")
+                : visible.Count == 0 ? ManagerLocalization.Translate("No matches") : $"{visible.Count} / {availableCount}";
+            accept.Enabled = selected.Count != 0;
+            accept.Text = ManagerLocalization.Translate("Add selected") + (selected.Count == 0 ? "" : $" ({selected.Count})");
+            select.Enabled = id.Length != 0 && !id.Any(char.IsControl) && !duplicate;
+        }
+        // Only change the button for the ID that was toggled. Filtering never rebuilds the selection.
+        void Deselect(string id)
+        {
+            if (selected.Remove(id, out var button)) button.Dispose();
+        }
+        void SelectAircraft(string id)
+        {
+            var chip = MakeWarehouseActionButton(id + " ×", () =>
+            {
+                Deselect(id);
+                var row = visible.IndexOf(id);
+                if (row >= 0) list.InvalidateRow(row);
+                RefreshSelection();
+                search.Focus();
+            });
+            chip.UseMnemonic = false;
+            chip.Font = GetConfigValueFont(.6f);
+            chip.Padding = new Padding(Zoomed(4), 0, Zoomed(4), 0);
+            chip.KeyDown += OnPickerKey;
+            selected.Add(id, chip);
+            chosen.Controls.Add(chip);
+        }
+        void Filter()
+        {
+            var query = NormalizeEquipmentSearch(search.Text);
+            list.ClearCellHover();
+            list.CurrentCell = null;
+            visible.Clear();
+            availableCount = 0;
+            foreach (var id in ordered)
+            {
+                if (listed.Contains(id)) continue;
+                availableCount++;
+                if (choices[id].Search.Contains(query, StringComparison.Ordinal)) visible.Add(id);
+            }
+            if (list.RowCount != visible.Count) list.RowCount = visible.Count;
+            if (visible.Count > 0 && list.FirstDisplayedScrollingRowIndex > 0) list.FirstDisplayedScrollingRowIndex = 0;
+            list.Invalidate();
+            RefreshSelection();
+        }
+        search.TextChanged += (_, _) => { if (picker.Visible) Filter(); };
+        WireEquipmentChoiceToggle(list, row =>
+        {
+            if ((uint)row >= (uint)visible.Count) return;
+            var id = visible[row];
+            if (selected.ContainsKey(id)) Deselect(id);
+            else SelectAircraft(id);
+            list.InvalidateRow(row);
+            RefreshSelection();
+        });
+        customButton.Click += (_, _) =>
+        {
+            select.Visible = customFrame.Visible = !customFrame.Visible;
+            custom.Clear();
+            (customFrame.Visible ? custom : search).Focus();
+        };
+        custom.TextChanged += (_, _) => RefreshSelection();
+        custom.KeyDown += (_, e) =>
+        {
+            if (e.KeyCode != Keys.Enter) return;
+            e.SuppressKeyPress = true;
+            if (select.Enabled) select.PerformClick();
+        };
+        select.Click += (_, _) =>
+        {
+            var id = custom.Text.Trim();
+            var known = ordered.Find(value => string.Equals(value, id, StringComparison.OrdinalIgnoreCase));
+            if (known is null)
+            {
+                AddChoice(id);
+                ordered.Insert(0, id);
+            }
+            SelectAircraft(known ?? id);
+            custom.Clear();
+            if (search.Text.Length == 0) Filter();
+            else search.Clear();
+            list.CurrentCell = list[1, visible.IndexOf(known ?? id)];
+            custom.Focus();
+        };
+        void ClosePicker()
+        {
+            picker.Visible = false;
+            grid.FlushPendingCompactHeightLayout();
+            binding.AddButton.Focus();
+        }
+        cancel.Click += (_, _) => ClosePicker();
+        accept.Click += (_, _) =>
+        {
+            var ids = ordered.Where(selected.ContainsKey).ToArray();
+            ClosePicker();
+            AddIgnoredAircraft(template, entries, grid, ids);
+        };
+        void OnPickerKey(object? sender, KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Escape) ClosePicker();
+            else if (e.KeyCode == Keys.Enter && sender == search) accept.PerformClick();
+            else return;
+            e.SuppressKeyPress = true;
+        }
+        foreach (var control in new Control[] { search, custom, customButton, select, list, cancel, accept })
+            control.KeyDown += OnPickerKey;
+
+        // Row edits and Undo change exclusions, not the catalog or the current search.
+        void RefreshExclusions()
+        {
+            listed.Clear();
+            foreach (var entry in entries)
+            {
+                listed.Add(entry.Key);
+                Deselect(entry.Key);
+            }
+            Filter();
+        }
+        // Once the parent is hidden, WinForms already reports its children as invisible.
+        // Collapse on re-entry, before the retained tab is measured and painted.
+        group.VisibleChanged += (_, _) => { if (group.Visible) picker.Visible = false; };
+        grid.ReadOnlyChanged += (_, _) => { if (grid.ReadOnly) picker.Visible = false; };
+        grid.RowsRemoved += (_, _) => { if (picker.Visible) RefreshExclusions(); };
+        grid.RowsAdded += (_, _) => { if (picker.Visible) RefreshExclusions(); };
+        return () =>
+        {
+            if (picker.Visible) { ClosePicker(); return; }
+            // Ending the previous virtual cell can still request its custom label.
+            list.CurrentCell = null;
+            // The other aircraft tables can change while this tab is hidden.
+            catalog.Clear();
+            foreach (var table in _document!.StringListTables.Where(table => IsAircraftList(table.Key)))
+                foreach (var item in table.Items.Concat(table.CommentedItems))
+                    catalog.Add(item.Value);
+            if (catalog.Count != ordered.Count || !catalog.SetEquals(ordered))
+            {
+                foreach (var id in ordered)
+                    if (!catalog.Contains(id)) choices.Remove(id);
+                ordered.Clear();
+                ordered.AddRange(catalog);
+                ordered.Sort(StringComparer.OrdinalIgnoreCase);
+                foreach (var id in ordered) AddChoice(id);
+            }
+            chosen.SuspendLayout();
+            try
+            {
+                foreach (var chip in selected.Values) chip.Dispose();
+                selected.Clear();
+            }
+            finally { chosen.ResumeLayout(true); }
+            select.Visible = customFrame.Visible = false;
+            custom.Clear();
+            search.Clear();
+            RefreshExclusions();
+            footer.Height = actions.PreferredSize.Height;
+            picker.Visible = true;
+            grid.FlushPendingCompactHeightLayout();
+            search.Focus();
+            _formHost.ScrollControlIntoView(picker);
+        };
     }
 
     private sealed class DifficultyAdvancedView : Panel
@@ -115,7 +431,8 @@ internal sealed partial class MainForm
                 foreach (var section in sections)
                 {
                     _sections.Add(section.Key, section);
-                    _grids.Add(section.Key, EnumerateChildControls<SmoothDataGridView>(section.Body).Single());
+                    _grids.Add(section.Key, section.Body.Controls[0].Tag is TableEditorBinding { Grid: SmoothDataGridView table }
+                        ? table : EnumerateChildControls<SmoothDataGridView>(section.Body).Single());
                     if (ReferenceEquals(section.Parent, _viewport)) continue;
                     section.Margin = Padding.Empty;
                     section.Visible = false;
@@ -161,7 +478,7 @@ internal sealed partial class MainForm
             for (var index = 0; keys.Length > 1 && index < keys.Length; index++)
             {
                 var key = keys[index];
-                var label = role == "Ignored aircraft" ? (index == 0 ? "CAP" : index == 1 ? "Red CAS" : "Blue CAS")
+                var label = role == "Ignored aircraft" ? IgnoredAircraftRole(index)
                     : index == 0 ? "Red" : "Blue";
                 var button = _owner.MakeAiFlightNavigationButton(label, "DifficultyChoice:" + key, topTab: false, () => Open(key));
                 button.Tag = key;

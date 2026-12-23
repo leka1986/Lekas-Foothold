@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using System.Text.Json;
 using System.Windows.Forms;
+using CheckBoxState = System.Windows.Forms.VisualStyles.CheckBoxState;
 
 namespace FootholdConfigManager;
 
@@ -108,6 +109,7 @@ internal sealed partial class MainForm : Form
         public Label RowLockNote { get; }
         public Label LockedPrefix { get; }
         public LinkedTableData? Linked { get; set; }
+        public Control? AircraftPicker { get; set; }
         public List<ConfigEntry>? Entries { get; set; }
         public Label? SharedNote { get; set; }
         public int StructureVersion { get; set; }
@@ -371,8 +373,54 @@ internal sealed partial class MainForm : Form
         new("AllowMods", "Era", "Locked while Era is Gulfwar or Coldwar.", "Gulfwar", "Coldwar")
     };
 
+    private int GridCheckboxSize => LogicalToDeviceUnits(Math.Max(17, (int)Math.Round(17f * _uiZoomPercent / 100f)));
+
+    private sealed class GridCheckBoxCell : DataGridViewCheckBoxCell
+    {
+        protected override Rectangle GetContentBounds(Graphics graphics, DataGridViewCellStyle cellStyle, int rowIndex)
+        {
+            if (rowIndex < 0 || DataGridView is null || ReadOnly)
+                return base.GetContentBounds(graphics, cellStyle, rowIndex);
+            // Use the entire editable cell for clicks. PaintGridCheckbox keeps the glyph centered.
+            return new Rectangle(Point.Empty, GetSize(rowIndex));
+        }
+    }
+
     internal sealed partial class SmoothDataGridView : DataGridView
     {
+        internal int CheckboxSize { get; init; }
+        private Dictionary<CheckBoxState, Bitmap>? _checkboxImages;
+
+        internal Rectangle CheckboxBounds(Rectangle cell) =>
+            new(cell.X + (cell.Width - CheckboxSize) / 2, cell.Y + (cell.Height - CheckboxSize) / 2, CheckboxSize, CheckboxSize);
+
+        internal void PaintGridCheckbox(DataGridViewCellPaintingEventArgs args, bool selected, bool locked)
+        {
+            var hovered = IsCellHovered(args.ColumnIndex, args.RowIndex);
+            var state = selected
+                ? locked ? CheckBoxState.CheckedDisabled : hovered ? CheckBoxState.CheckedHot : CheckBoxState.CheckedNormal
+                : locked ? CheckBoxState.UncheckedDisabled : hovered ? CheckBoxState.UncheckedHot : CheckBoxState.UncheckedNormal;
+            // Windows always paints at its own glyph size. Scale once per state for this grid.
+            _checkboxImages ??= new();
+            if (!_checkboxImages.TryGetValue(state, out var image))
+            {
+                var native = CheckBoxRenderer.GetGlyphSize(args.Graphics!, state);
+                using var glyph = new Bitmap(native.Width, native.Height);
+                using (var graphics = Graphics.FromImage(glyph))
+                    CheckBoxRenderer.DrawCheckBox(graphics, Point.Empty, state);
+                image = new Bitmap(glyph, CheckboxSize, CheckboxSize);
+                _checkboxImages.Add(state, image);
+            }
+            args.Graphics!.DrawImageUnscaled(image, CheckboxBounds(args.CellBounds).Location);
+        }
+
+        private void ClearCheckboxImages()
+        {
+            if (_checkboxImages is null) return;
+            foreach (var image in _checkboxImages.Values) image.Dispose();
+            _checkboxImages.Clear();
+        }
+
         private Point _hoveredCell = new(-1, -1);
         internal int HoverOutlineRadius { get; set; } = 4;
 
@@ -383,6 +431,8 @@ internal sealed partial class MainForm : Form
         {
             DoubleBuffered = true;
             InitializeScrollbarPresentation();
+            Disposed += (_, _) => ClearCheckboxImages();
+            SystemColorsChanged += (_, _) => ClearCheckboxImages();
             MouseLeave += (_, _) => ClearCellHover();
             Scroll += (_, _) => ClearCellHover();
             VisibleChanged += (_, _) => { if (!Visible) ClearCellHover(); };
@@ -4262,7 +4312,7 @@ internal sealed partial class MainForm : Form
         grid.EnableHeadersVisualStyles = false;
         if (grid is SmoothDataGridView smoothGrid) smoothGrid.RefreshScrollbarTheme();
         grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize;
-        grid.DefaultCellStyle.BackColor = sectionGrid ? MainBackground : IsDarkPalette() ? EditorBackground : InputBackground;
+        grid.DefaultCellStyle.BackColor = grid.BackgroundColor;
         grid.DefaultCellStyle.ForeColor = PrimaryTextColor;
         grid.DefaultCellStyle.SelectionBackColor = SelectionBackground;
         grid.DefaultCellStyle.SelectionForeColor = SelectionText;
@@ -4294,26 +4344,26 @@ internal sealed partial class MainForm : Form
         var dropdownOwner = configOwner ?? (grid.FindForm() as MainForm);
         if (grid is SmoothDataGridView hoverGrid && dropdownOwner is not null)
             hoverGrid.HoverOutlineRadius = dropdownOwner.Zoomed(4);
-        var valueFont = dropdownOwner is null ? null : sectionGrid ? dropdownOwner.GetConfigValueFont(1.35f) : dropdownOwner.ConfigCellValueFont;
+        var valueFont = dropdownOwner is null ? null : sectionGrid ? dropdownOwner.GetGridFont(1.35f) : dropdownOwner.GridValueFont;
         var valueRowHeight = valueFont?.Height + 6 ?? 0;
         if (dropdownOwner is not null)
         {
             if (IsDarkPalette() || sectionGrid)
             {
                 grid.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single;
-                grid.ColumnHeadersDefaultCellStyle.Font = sectionGrid ? dropdownOwner.GetConfigValueFont(1.35f, FontStyle.Bold) : dropdownOwner.ConfigGridHeaderFont;
+                grid.ColumnHeadersDefaultCellStyle.Font = sectionGrid ? dropdownOwner.GetGridFont(1.35f, FontStyle.Bold) : dropdownOwner.ConfigGridHeaderFont;
                 grid.ColumnHeadersDefaultCellStyle.Padding = new Padding(3, 2, 3, 2);
             }
             else
             {
                 grid.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Raised;
-                grid.ColumnHeadersDefaultCellStyle.Font = null;
+                grid.ColumnHeadersDefaultCellStyle.Font = dropdownOwner.GridValueFont;
                 grid.ColumnHeadersDefaultCellStyle.Padding = Padding.Empty;
             }
             grid.DefaultCellStyle.Font = valueFont;
             grid.RowTemplate.MinimumHeight = Math.Max(grid.RowTemplate.MinimumHeight, valueRowHeight);
         }
-        var dropdownFont = dropdownOwner?.ConfigDropdownFont;
+        var dropdownFont = dropdownOwner?.GridChoiceFont;
         var dropdownRowHeight = dropdownFont?.Height + 6 ?? 0;
         var hasDropdownColumn = false;
         foreach (DataGridViewColumn column in grid.Columns)
@@ -5866,7 +5916,7 @@ internal sealed partial class MainForm : Form
         _grid.Columns["value"].FillWeight = 18;
         _grid.Columns["type"].FillWeight = 12;
         _grid.Columns["comment"].FillWeight = 38;
-        ApplyGridTheme(_grid);
+        ApplyGridTheme(_grid, this);
         _grid.SelectionChanged += (_, _) => SelectGridEntry();
         _grid.CellDoubleClick += (_, _) => _valueBox.Focus();
     }
@@ -11904,7 +11954,7 @@ internal sealed partial class MainForm : Form
         };
         var editorHost = new Panel
         {
-            AutoSize = true,
+            AutoSize = !roleTabbed,
             Dock = DockStyle.Top
         };
         var difficultyButtons = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
@@ -11925,6 +11975,8 @@ internal sealed partial class MainForm : Form
                 var editor = BuildStageDifficultyEditor(table, () => selectedDifficulty, lockNote, lockedPrefix, roleTabbed);
                 void SizeEditorHost()
                 {
+                    // PreferredSize measures the actions at minimum width and may count a second row.
+                    if (roleTabbed && editorHost.Height != editor.Height) editorHost.Height = editor.Height;
                     var width = editor.MinimumSize.Width + editor.Margin.Horizontal;
                     if (editorHost.MinimumSize.Width != width)
                         editorHost.MinimumSize = new Size(width, editorHost.MinimumSize.Height);
@@ -12067,7 +12119,7 @@ internal sealed partial class MainForm : Form
             AutoSize = true,
             Dock = DockStyle.Top,
             ColumnCount = 1,
-            RowCount = roleTabbed ? 3 : 2,
+            RowCount = 2,
             Padding = Padding.Empty,
             MinimumSize = new Size(GetStageGridWidth(), 0)
         };
@@ -12100,20 +12152,13 @@ internal sealed partial class MainForm : Form
         grid.Columns["player"].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
         ConfigureLockedStageColumn(grid.Columns["amount"], amountColumnWidth);
         grid.ScrollBars = ScrollBars.Vertical;
-        group.Controls.Add(grid, 0, 1);
+        group.Controls.Add(grid, 0, roleTabbed ? 0 : 1);
 
         var add = MakeDesignerButton(ManagerLocalization.Translate("Add row"), () => AddStageRow(table, getDifficulty(), grid), TableActionButtonWidth);
         var remove = MakeDesignerButton(ManagerLocalization.Translate("Remove selected"), () => RemoveStageRow(table, grid), TableActionButtonWidth);
-        var actions = roleTabbed ? MakeTableActionPanel(true, add) : MakeTableActionPanel(true, add, remove);
-        group.Controls.Add(actions, 0, 0);
+        var actions = MakeTableActionPanel(true, add, remove);
+        group.Controls.Add(actions, 0, roleTabbed ? 1 : 0);
         ConfigurePendingGrid(grid, actions);
-        if (roleTabbed)
-        {
-            group.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            var footer = MakeTableActionPanel(true, remove);
-            footer.Margin = new Padding(0, Zoomed(8), 0, 0);
-            group.Controls.Add(footer, 0, 2);
-        }
         var binding = new StageEditorBinding(table.Key, grid, add, remove, lockNote, lockedPrefix, getDifficulty);
         group.Tag = binding;
         RefreshStageGrid(grid, table, difficulty);
@@ -12242,7 +12287,7 @@ internal sealed partial class MainForm : Form
 
     private int GetStageGridRowHeight()
     {
-        return Math.Max(25, Font.Height + 9);
+        return Math.Max(25, GetGridFont(1.35f).Height + 7);
     }
 
     private int GetStageGridHeight(SmoothDataGridView grid)
@@ -14372,7 +14417,7 @@ internal sealed partial class MainForm : Form
             MakeDesignerButton(ManagerLocalization.Translate("Add item"), () => AddStringListItemRow(table, activeGrid, inactiveGrid), TableActionButtonWidth), removeButton);
         group.Controls.Add(actions, 0, 1);
         ConfigurePendingGrid((SmoothDataGridView)activeGrid, actions);
-        ((SmoothDataGridView)inactiveGrid).ConfigureGridChangeBadges(GetConfigValueFont(-1f, FontStyle.Bold));
+        ((SmoothDataGridView)inactiveGrid).ConfigureGridChangeBadges(GetGridFont(-1f, FontStyle.Bold));
         group.SetColumnSpan(actions, 3);
         if (table.RequiredValueRules.Count > 0)
         {
@@ -14984,19 +15029,23 @@ internal sealed partial class MainForm : Form
         var helpText = !string.IsNullOrWhiteSpace(metadata?.Help)
             ? metadata.Help
             : entries.FirstOrDefault(entry => !string.IsNullOrWhiteSpace(entry.ParentDescription))?.ParentDescription ?? "";
-        var useCheckboxValueColumn = IsCheckboxTableEditor(metadata, entries);
+        var ignored = _document?.IgnoredAircraftTemplates.GetValueOrDefault(key);
+        var useCheckboxValueColumn = ignored is not null || IsCheckboxTableEditor(metadata, entries);
         var group = new TableLayoutPanel
         {
             Dock = DockStyle.Top,
             Height = Math.Min(520, Math.Max(170, entries.Count * 26 + 70)),
             ColumnCount = 1,
-            RowCount = 3,
+            RowCount = ignored is null ? 3 : 4,
             Padding = new Padding(0, 0, 0, 8)
         };
         group.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         group.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        group.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        group.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        var actionsRow = new RowStyle(SizeType.AutoSize);
+        var gridRow = new RowStyle(SizeType.Percent, 100);
+        group.RowStyles.Add(ignored is null ? actionsRow : gridRow);
+        group.RowStyles.Add(ignored is null ? gridRow : actionsRow);
+        if (ignored is not null) group.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         var header = new FlowLayoutPanel
         {
@@ -15045,6 +15094,7 @@ internal sealed partial class MainForm : Form
         var grid = new SmoothDataGridView
         {
             Tag = key,
+            CheckboxSize = GridCheckboxSize,
             Dock = DockStyle.Fill,
             AllowUserToAddRows = false,
             AllowUserToDeleteRows = false,
@@ -15054,14 +15104,14 @@ internal sealed partial class MainForm : Form
             AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None
         };
         grid.DataError += (_, args) => HandleTableChoiceDataError(grid, args);
-        group.Controls.Add(grid, 0, 2);
+        group.Controls.Add(grid, 0, ignored is null ? 2 : 1);
         var initialTupleChoices = linked is null ? GetTupleChoiceSnapshot(key) : null;
         if (linked is not null) BuildLinkedTableColumns(grid, linked);
         else
         {
             if (initialTupleChoices is { } tupleChoices)
                 foreach (var entry in entries) _document!.ConfigureTupleChoiceFields(entry, tupleChoices);
-            BuildTableColumns(grid, entries, useCheckboxValueColumn);
+            BuildTableColumns(grid, entries.Count == 0 && ignored is not null ? [ignored] : entries, useCheckboxValueColumn);
         }
         if (linked is not null || grid.Columns.Contains("field0"))
         {
@@ -15091,6 +15141,11 @@ internal sealed partial class MainForm : Form
         }
         if (grid.Columns["value"] is DataGridViewCheckBoxColumn enabledColumn)
         {
+            if (ignored is not null)
+            {
+                grid.RowTemplate.Height = GetStageGridRowHeight();
+                enabledColumn.HeaderCell.Style.Alignment = DataGridViewContentAlignment.MiddleCenter;
+            }
             void SizeEnabledColumn()
             {
                 ConfigureCheckboxValueColumn(grid, enabledColumn);
@@ -15101,10 +15156,14 @@ internal sealed partial class MainForm : Form
             SizeEnabledColumn();
         }
         ApplyCompactTableLayout(group, grid);
-        var addButton = MakeDesignerButton(ManagerLocalization.Translate("Add row"), () => AddTableEntryRow(key, entries, grid), TableActionButtonWidth);
+        Action? togglePicker = null;
+        var addButton = ignored is not null
+            ? MakeDesignerButton(ManagerLocalization.Translate("Add aircraft"),
+                () => (togglePicker ??= CreateIgnoredAircraftPicker(ignored, entries, grid, group))(), TableActionButtonWidth)
+            : MakeDesignerButton(ManagerLocalization.Translate("Add row"), () => AddTableEntryRow(key, entries, grid), TableActionButtonWidth);
         var removeButton = MakeDesignerButton(ManagerLocalization.Translate("Remove selected"), () => RemoveTableEntryRow(entries, grid), TableActionButtonWidth);
         var actions = MakeTableActionPanel(true, addButton, removeButton);
-        group.Controls.Add(actions, 0, 1);
+        group.Controls.Add(actions, 0, ignored is null ? 1 : 2);
         ConfigurePendingGrid(grid, actions);
         var binding = new TableEditorBinding(key, title, helpText, header, grid, addButton, removeButton, rowLockNote, lockedPrefix);
         binding.Linked = linked;
@@ -15206,16 +15265,9 @@ internal sealed partial class MainForm : Form
                 args.CellStyle.SelectionBackColor = IsDarkPalette() ? Color.FromArgb(45, 79, 112) : Color.FromArgb(194, 222, 246);
             }
             if (args.RowIndex < 0 || args.ColumnIndex < 0 ||
-                !(grid.ReadOnly || grid.Rows[args.RowIndex].ReadOnly || grid.Rows[args.RowIndex].Cells[args.ColumnIndex].ReadOnly) ||
                 grid.Rows[args.RowIndex].Cells[args.ColumnIndex] is not DataGridViewCheckBoxCell cell) return;
-            args.Paint(args.CellBounds, args.PaintParts & ~DataGridViewPaintParts.ContentForeground);
-            var state = cell.Value is true
-                ? System.Windows.Forms.VisualStyles.CheckBoxState.CheckedDisabled
-                : System.Windows.Forms.VisualStyles.CheckBoxState.UncheckedDisabled;
-            var glyph = CheckBoxRenderer.GetGlyphSize(args.Graphics!, state);
-            CheckBoxRenderer.DrawCheckBox(args.Graphics!, new Point(
-                args.CellBounds.X + (args.CellBounds.Width - glyph.Width) / 2,
-                args.CellBounds.Y + (args.CellBounds.Height - glyph.Height) / 2), state);
+            args.Paint(args.ClipBounds, args.PaintParts & ~DataGridViewPaintParts.ContentForeground);
+            grid.PaintGridCheckbox(args, args.FormattedValue is true, cell.ReadOnly || !grid.Enabled);
             args.Handled = true;
         };
         grid.CellBeginEdit += (_, args) =>
@@ -16506,10 +16558,12 @@ internal sealed partial class MainForm : Form
         ApplyCompactTableLayout(group, grid);
         var header = group.GetControlFromPosition(0, 0)!;
         var smoothGrid = (SmoothDataGridView)grid;
+        var binding = group.Tag as TableEditorBinding;
         smoothGrid.ConfigureCompactHeightLayout(group, () =>
         {
             var headerHeight = header is not null && ReferenceEquals(header.Parent, group) ? header.Height + header.Margin.Vertical : 0;
-            var toolbar = group.ColumnCount == 1 ? group.GetControlFromPosition(0, 1) as FlowLayoutPanel : null;
+            var toolbar = group.ColumnCount == 1
+                ? (binding?.AddButton.Parent ?? group.GetControlFromPosition(0, 1)) as FlowLayoutPanel : null;
             var toolbarHeight = toolbar is null ? 0 : toolbar.Height + toolbar.Margin.Vertical;
             var containerChrome = headerHeight + toolbarHeight + group.Padding.Vertical + grid.Margin.Vertical;
             var gridChrome = GetTableGridChromeHeight(smoothGrid);
@@ -16519,6 +16573,8 @@ internal sealed partial class MainForm : Form
             var actionMinimum = GetTableActionMinimumHeight(group);
             var minimum = Math.Max(actionMinimum, containerChrome + gridChrome + firstRowHeight);
             var height = Math.Max(actionMinimum, containerChrome + gridHeight);
+            if (binding?.AircraftPicker is { Visible: true } picker)
+                height += picker.Height + picker.Margin.Vertical;
             var maximum = new Size(0, gridHeight);
             if (grid.MaximumSize != maximum) grid.MaximumSize = maximum;
             if (group.MinimumSize.Height != minimum)
@@ -16735,7 +16791,7 @@ internal sealed partial class MainForm : Form
                 var fieldHeader = ManagerLocalization.Translate(field.Name);
                 if (field.Kind == ConfigTupleFieldKind.Boolean)
                 {
-                    grid.Columns.Add(new DataGridViewCheckBoxColumn { Name = "field" + i, HeaderText = fieldHeader });
+                    grid.Columns.Add(new DataGridViewCheckBoxColumn { CellTemplate = new GridCheckBoxCell(), Name = "field" + i, HeaderText = fieldHeader });
                 }
                 else if (field.Kind == ConfigTupleFieldKind.Choice)
                 {
@@ -16765,7 +16821,7 @@ internal sealed partial class MainForm : Form
         {
             if (useCheckboxValueColumn)
             {
-                grid.Columns.Add(new DataGridViewCheckBoxColumn { Name = "value", HeaderText = ManagerLocalization.Translate("Enabled") });
+                grid.Columns.Add(new DataGridViewCheckBoxColumn { CellTemplate = new GridCheckBoxCell(), Name = "value", HeaderText = ManagerLocalization.Translate("Enabled") });
                 ConfigureCheckboxValueColumn(grid, grid.Columns["value"]);
                 return;
             }
@@ -18424,7 +18480,15 @@ internal sealed partial class MainForm : Form
         {
             // Config-backed categories use Lua source order; designer metadata still controls labels and rendering.
             items = GetConfigSourceDesignerItems(categoryName, includeTableRows, includeAdvanced);
-            return FilterVisibleDesignerItems(items, combineTables: !includeAdvanced && !includeTableRows, includeTableRows);
+            items = FilterVisibleDesignerItems(items, combineTables: !includeAdvanced && !includeTableRows, includeTableRows);
+            if (categoryName == DifficultyAdvancedCategory)
+            {
+                // A zero-row list still needs its role tab and Add aircraft button.
+                foreach (var (key, template) in _document!.IgnoredAircraftTemplates)
+                    if (template.Section == categoryName && !items.Any(item => item.Key == key))
+                        items.Add(new DesignerItem(key, GetDesignerGroupLabel(key, []), categoryName, isGroup: true, []));
+            }
+            return items;
         }
 
         if (_document is not null &&
@@ -23547,6 +23611,8 @@ internal sealed partial class MainForm : Form
         }
 
         var template = newDocument.Entries.FirstOrDefault(entry => entry.ParentKey.Equals(currentEntry.ParentKey, StringComparison.Ordinal));
+        if (template is null && currentEntry.Kind == ConfigValueKind.Boolean)
+            template = newDocument.IgnoredAircraftTemplates.GetValueOrDefault(currentEntry.ParentKey);
         if (template is null)
         {
             return false;
