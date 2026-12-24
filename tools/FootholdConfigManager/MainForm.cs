@@ -3527,57 +3527,56 @@ internal sealed partial class MainForm : Form
         return match.Success ? match.Groups["comment"].Success : null;
     }
 
-    private string GetMissionScriptingInitialDirectory()
+    private IReadOnlyList<string> FindMissionScriptingFiles()
     {
-        var currentPath = _settings.MissionScriptingPath;
-        if (!string.IsNullOrWhiteSpace(currentPath))
+        var remembered = _settings.MissionScriptingPath;
+        var clientRoots = DcsWeatherCatalog.DetectInstallations(null, remembered);
+        var serverRoots = new DcsDedicatedServerPlatform().CaptureCapabilities(CancellationToken.None).DedicatedInstallations;
+        var standardServerRoots = new[]
         {
-            var directory = Path.GetDirectoryName(currentPath);
-            if (!string.IsNullOrWhiteSpace(directory) && Directory.Exists(directory))
-            {
-                return directory;
-            }
-        }
-
-        var candidates = new[]
-        {
-            @"C:\Games\DCS World Server\Scripts",
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Eagle Dynamics", "DCS World Server", "Scripts"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Eagle Dynamics", "DCS World", "Scripts"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Eagle Dynamics", "DCS World", "Scripts")
+            @"C:\Games\DCS World Server",
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Eagle Dynamics", "DCS World Server")
         };
-
-        return candidates.FirstOrDefault(Directory.Exists) ?? RuntimeSettings.GetBestInitialDirectory();
+        return clientRoots.Concat(serverRoots).Concat(standardServerRoots)
+            .Select(root => Path.Combine(root, "Scripts", "MissionScripting.lua"))
+            .Prepend(remembered)
+            .OfType<string>()
+            .Where(File.Exists)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
     }
 
-    private bool SelectMissionScriptingFile()
+    private bool SelectMissionScriptingFile(IWin32Window owner, string? candidate)
     {
+        var path = _settings.MissionScriptingPath;
+        var initialDirectory = Path.GetDirectoryName(path);
+        if (!Directory.Exists(initialDirectory))
+            initialDirectory = Path.GetDirectoryName(candidate) ?? Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
         using var dialog = new OpenFileDialog
         {
-            Title = ManagerLocalization.Translate("Select MissionScripting.lua"),
-            Filter = "MissionScripting.lua|MissionScripting.lua|" + ManagerLocalization.Translate("Lua files (*.lua)") +
-                "|*.lua|" + ManagerLocalization.Translate("All files (*.*)") + "|*.*",
-            InitialDirectory = GetMissionScriptingInitialDirectory(),
+            Title = ManagerLocalization.Translate("Select Scripts\\MissionScripting.lua in your DCS installation"),
+            Filter = "MissionScripting.lua|MissionScripting.lua",
+            InitialDirectory = initialDirectory,
             FileName = "MissionScripting.lua",
             CheckFileExists = true
         };
-
-        if (dialog.ShowDialog(this) != DialogResult.OK)
-        {
-            return false;
-        }
-
+        if (dialog.ShowDialog(owner) != DialogResult.OK) return false;
         var fullPath = Path.GetFullPath(dialog.FileName);
         if (!Path.GetFileName(fullPath).Equals("MissionScripting.lua", StringComparison.OrdinalIgnoreCase))
         {
-            MessageBox.Show(this, ManagerLocalization.Translate("Select the MissionScripting.lua file."), "MissionScripting.lua", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(owner, ManagerLocalization.Translate("Select Scripts\\MissionScripting.lua in your DCS installation."), "MissionScripting.lua", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return false;
         }
 
-        _settings.MissionScriptingPath = fullPath;
+        SetMissionScriptingPath(fullPath);
+        return true;
+    }
+
+    private void SetMissionScriptingPath(string path)
+    {
+        _settings.MissionScriptingPath = path;
         _settings.Save();
         RefreshDcsDesanitizeStatus(updateStatusLine: true);
-        return true;
     }
 
     private static string ApplyDcsDesanitizeText(string text)
@@ -3672,121 +3671,114 @@ internal sealed partial class MainForm : Form
 
     private void ShowDcsDesanitizeDialog()
     {
-        if (string.IsNullOrWhiteSpace(_settings.MissionScriptingPath))
-        {
-            SelectMissionScriptingFile();
-        }
+        using var dialog = CreateMissionScriptingDialog(FindMissionScriptingFiles());
+        dialog.ShowDialog(this);
+    }
 
-        RefreshDcsDesanitizeStatus(updateStatusLine: false);
-        using var dialog = new Form
+    private Form CreateMissionScriptingDialog(IReadOnlyList<string> detectedPaths)
+    {
+        var choicePrompt = ManagerLocalization.Translate("Choose a DCS installation");
+        var noInstall = ManagerLocalization.Translate("No local DCS installation found. Use Browse.");
+        var dialog = new Form
         {
+            Name = "MissionScriptingDialog",
             Text = "MissionScripting.lua",
             StartPosition = FormStartPosition.CenterParent,
             FormBorderStyle = FormBorderStyle.FixedDialog,
+            ShowInTaskbar = false,
             MinimizeBox = false,
             MaximizeBox = false,
-            ClientSize = FittedDialogClientSize(760, 330, 560, 300),
-            Font = Font,
-            BackColor = MainBackground,
-            ForeColor = PrimaryTextColor
+            ClientSize = FittedDialogClientSize(760, 360, 500, 300),
+            Font = GetConfigValueFont(.6f),
+            AutoScaleMode = AutoScaleMode.None
         };
         var panel = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
+            AutoScroll = true,
             ColumnCount = 1,
-            RowCount = 5,
-            Padding = new Padding(Zoomed(14)),
-            BackColor = MainBackground
+            RowCount = 0,
+            Padding = new Padding(Zoomed(16))
         };
-        panel.RowStyles.Add(new RowStyle(SizeType.Absolute, Zoomed(34)));
-        panel.RowStyles.Add(new RowStyle(SizeType.Absolute, Zoomed(34)));
-        panel.RowStyles.Add(new RowStyle(SizeType.Absolute, Zoomed(38)));
-        panel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        panel.RowStyles.Add(new RowStyle(SizeType.Absolute, (DialogButtonHeight() * 2) + Zoomed(18)));
+        panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         dialog.Controls.Add(panel);
 
-        panel.Controls.Add(new Label
+        Label TextRow(string text) => new()
         {
-            Text = "MissionScripting.lua",
+            Text = ManagerLocalization.Translate(text),
+            Font = dialog.Font,
+            UseMnemonic = false,
+            AutoSize = true,
             Dock = DockStyle.Fill,
-            Font = new Font(Font, FontStyle.Bold),
-            TextAlign = ContentAlignment.MiddleLeft,
-            ForeColor = PrimaryTextColor,
-            BackColor = MainBackground
-        }, 0, 0);
-
-        var statusLabel = new Label
-        {
-            Dock = DockStyle.Fill,
-            TextAlign = ContentAlignment.MiddleLeft,
-            ForeColor = PrimaryTextColor,
-            BackColor = MainBackground
+            MaximumSize = new Size(dialog.ClientSize.Width - panel.Padding.Horizontal - Zoomed(22), 0),
+            Margin = new Padding(0, 0, 0, Zoomed(10))
         };
-        panel.Controls.Add(statusLabel, 0, 1);
 
-        var pathBox = new TextBox
+        void AddRow(Control control)
         {
-            Dock = DockStyle.Fill,
-            ReadOnly = true,
-            BackColor = InputBackground,
-            ForeColor = PrimaryTextColor,
-            BorderStyle = BorderStyle.FixedSingle
-        };
-        panel.Controls.Add(pathBox, 0, 2);
-
-        panel.Controls.Add(new Label
-        {
-            Text = ManagerLocalization.Translate("Required for mission persistence/save files. Apply desanitize enables file access by commenting out io, lfs, require, loadlib, and package. os remains sanitized."),
-            Dock = DockStyle.Fill,
-            ForeColor = HelpTextColor,
-            BackColor = MainBackground
-        }, 0, 3);
-
-        var buttons = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 3,
-            RowCount = 2,
-            Padding = new Padding(0, Zoomed(7), 0, 0),
-            Margin = new Padding(0),
-            BackColor = MainBackground
-        };
-        for (var column = 0; column < buttons.ColumnCount; column++)
-        {
-            buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.333f));
+            panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            panel.Controls.Add(control, 0, panel.RowCount++);
         }
 
-        buttons.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
-        buttons.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
-        panel.Controls.Add(buttons, 0, 4);
-
-        var closeButton = new PreviewButton { Text = ManagerLocalization.Translate("Close"), DialogResult = DialogResult.OK };
-        var applyButton = new PreviewButton { Text = ManagerLocalization.Translate("Apply desanitize") };
-        var checkButton = new PreviewButton { Text = ManagerLocalization.Translate("Check again") };
-        var selectButton = new PreviewButton { Text = ManagerLocalization.Translate("Select file") };
-        var openButton = new PreviewButton { Text = ManagerLocalization.Translate("Open location") };
-        foreach (var button in new[] { closeButton, applyButton, checkButton, selectButton, openButton })
+        AddRow(TextRow(@"DCS provides this file. Find it at Scripts\MissionScripting.lua inside your DCS installation. For a dedicated server, choose the installation that runs the server."));
+        var pathChoice = new ComboBox
         {
-            SizeDialogButton(button, button == applyButton ? 132 : 112);
-            button.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-            button.Margin = new Padding(Zoomed(3), Zoomed(2), Zoomed(3), Zoomed(2));
-            StyleButton(button);
-            EnableButtonInteractiveChrome(button);
-        }
+            Name = "MissionScriptingPath",
+            Dock = DockStyle.Fill,
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Margin = new Padding(0, 0, 0, Zoomed(8))
+        };
+        AddManagerChoiceRows(panel, TextRow("DCS installation file"), pathChoice);
+        pathChoice.DropDown += (_, _) => pathChoice.DropDownWidth = Math.Min(GetComboBoxDropDownWidth(pathChoice),
+            Screen.FromControl(dialog).WorkingArea.Width - Zoomed(24));
+        var statusLabel = TextRow("");
+        AddRow(statusLabel);
+        AddRow(TextRow("Required for mission persistence/save files. Apply desanitize enables file access by commenting out io, lfs, require, loadlib, and package. os remains sanitized."));
+
+        var closeButton = MakeImportDialogButton(ManagerLocalization.Translate("Close"));
+        closeButton.DialogResult = DialogResult.Cancel;
+        var applyButton = MakeImportDialogButton(ManagerLocalization.Translate("Apply desanitize"));
+        var checkButton = MakeImportDialogButton(ManagerLocalization.Translate("Check again"));
+        var browseButton = MakeImportDialogButton(ManagerLocalization.Translate("Browse"));
+        var openButton = MakeImportDialogButton(ManagerLocalization.Translate("Open location"));
+        var actions = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            FlowDirection = FlowDirection.RightToLeft,
+            WrapContents = true,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Margin = Padding.Empty
+        };
+        actions.Controls.AddRange([closeButton, applyButton, checkButton, openButton, browseButton]);
+        AddRow(actions);
 
         void RefreshDialog()
         {
             RefreshDcsDesanitizeStatus(updateStatusLine: false);
+            var current = _settings.MissionScriptingPath;
+            var paths = detectedPaths.Prepend(current).OfType<string>().Where(File.Exists)
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            pathChoice.Items.Clear();
+            pathChoice.Items.Add(paths.Length == 0 ? noInstall : choicePrompt);
+            pathChoice.Items.AddRange(paths);
+            pathChoice.SelectedIndex = Array.FindIndex(paths, path => string.Equals(path, current, StringComparison.OrdinalIgnoreCase)) + 1;
+            pathChoice.Enabled = paths.Length > 0;
             statusLabel.Text = ManagerLocalization.Translate("Status: {0}", GetDcsDesanitizeStatusText(_dcsDesanitizeStatus));
-            pathBox.Text = string.IsNullOrWhiteSpace(_settings.MissionScriptingPath) ? ManagerLocalization.Translate("(not selected)") : _settings.MissionScriptingPath;
             applyButton.Enabled = _dcsDesanitizeStatus is DcsDesanitizeStatus.NotDesanitized or DcsDesanitizeStatus.PartiallyDesanitized;
-            openButton.Enabled = _dcsDesanitizeStatus is not DcsDesanitizeStatus.FileNotSelected;
+            openButton.Enabled = File.Exists(current);
         }
 
-        selectButton.Click += (_, _) =>
+        pathChoice.SelectionChangeCommitted += (_, _) =>
         {
-            SelectMissionScriptingFile();
+            if (pathChoice.SelectedIndex > 0 && pathChoice.SelectedItem is string path && File.Exists(path))
+                SetMissionScriptingPath(path);
             RefreshDialog();
+        };
+        browseButton.Click += (_, _) =>
+        {
+            if (SelectMissionScriptingFile(dialog, detectedPaths.FirstOrDefault(File.Exists)))
+                RefreshDialog();
         };
         checkButton.Click += (_, _) => RefreshDialog();
         applyButton.Click += (_, _) =>
@@ -3796,17 +3788,14 @@ internal sealed partial class MainForm : Form
         };
         openButton.Click += (_, _) => OpenMissionScriptingLocation();
 
-        buttons.Controls.Add(selectButton, 0, 0);
-        buttons.Controls.Add(openButton, 1, 0);
-        buttons.Controls.Add(checkButton, 2, 0);
-        buttons.Controls.Add(applyButton, 0, 1);
-        buttons.SetColumnSpan(applyButton, 2);
-        buttons.Controls.Add(closeButton, 2, 1);
-
+        if (string.IsNullOrWhiteSpace(_settings.MissionScriptingPath) && detectedPaths.Count == 1
+            && File.Exists(detectedPaths[0]))
+            SetMissionScriptingPath(detectedPaths[0]);
         RefreshDialog();
-        dialog.AcceptButton = closeButton;
+        dialog.CancelButton = closeButton;
         ApplyDialogChrome(dialog);
-        dialog.ShowDialog(this);
+        dialog.ActiveControl = pathChoice.Enabled ? pathChoice : browseButton;
+        return dialog;
     }
 
     private void ShowAboutDialog()

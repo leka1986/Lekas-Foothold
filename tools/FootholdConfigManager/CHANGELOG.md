@@ -1,4 +1,8 @@
-# Foothold Config Manager 2.8.1
+# Foothold Config Manager 2.8.2
+
+**2.8.2**
+
+- Added guidance for finding MissionScripting.lua in the DCS installation and a picker for detected client and dedicated server installations.
 
 **2.8.1**
 
