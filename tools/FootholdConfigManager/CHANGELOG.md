@@ -3,6 +3,7 @@
 **2.8.2**
 
 - Added guidance for finding MissionScripting.lua in the DCS installation and a picker for detected client and dedicated server installations.
+- Fixed the outer window border to match the Manager theme on Windows 11.
 
 **2.8.1**
 

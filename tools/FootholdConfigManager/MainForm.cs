@@ -1873,11 +1873,15 @@ internal sealed partial class MainForm : Form
             return;
         }
 
+        const int borderColorAttribute = 34;
         const int captionColorAttribute = 35;
         const int textColorAttribute = 36;
         const int systemDefault = -1;
-        var caption = SystemInformation.HighContrast ? systemDefault : ColorTranslator.ToWin32(EditorBackground);
-        var text = SystemInformation.HighContrast ? systemDefault : ColorTranslator.ToWin32(PrimaryTextColor);
+        var highContrast = SystemInformation.HighContrast;
+        var border = highContrast ? systemDefault : ColorTranslator.ToWin32(BorderColor);
+        var caption = highContrast ? systemDefault : ColorTranslator.ToWin32(EditorBackground);
+        var text = highContrast ? systemDefault : ColorTranslator.ToWin32(PrimaryTextColor);
+        DwmSetWindowAttribute(window.Handle, borderColorAttribute, ref border, sizeof(int));
         DwmSetWindowAttribute(window.Handle, captionColorAttribute, ref caption, sizeof(int));
         DwmSetWindowAttribute(window.Handle, textColorAttribute, ref text, sizeof(int));
     }
