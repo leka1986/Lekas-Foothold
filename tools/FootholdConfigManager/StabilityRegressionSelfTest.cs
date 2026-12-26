@@ -39,6 +39,7 @@ internal static class StabilityRegressionSelfTest
             VerifyMalformedQuotedScalarRemainsInvalid(tempDirectory);
             VerifyEscapedQuoteScalarRemainsValid(tempDirectory);
             LuaSyntaxValidatorRegressionSelfTest.Run(tempDirectory);
+            VerifySharedWindowConstruction();
             VerifyControlTreeDisposerClearsToolTips();
             VerifyUiViewGenerationRejectsStaleCallbacks();
             VerifyReviewedImportedNewCategoryClearsBadge();
@@ -1084,6 +1085,32 @@ internal static class StabilityRegressionSelfTest
             "Config validation rejected a valid escaped quote in a scalar string.");
         RequireStability(document.Entries.Single().Kind == ConfigValueKind.String,
             "A valid escaped-quote scalar was no longer classified as an editable string.");
+    }
+
+    private static void VerifySharedWindowConstruction()
+    {
+        var source = UserExeExporter.FindProjectDirectory();
+        if (source is null) return;
+
+        var allowedFormOwners = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "MainForm", "ManagerDialog", "ManagerDataFolderDialog", "WeatherWindow", "LoadingScreenForm", "RadarLoadingForm"
+        };
+        var plainCreation = new System.Text.RegularExpressions.Regex(
+            @"\bnew\s+(?:System\.Windows\.Forms\.)?(?:Form|TabControl)\s*[(\{]|\b(?:Form|TabControl)\??\s+\w+\s*=\s*new\s*\(");
+        var nativeBase = new System.Text.RegularExpressions.Regex(
+            @"\bclass\s+(\w+)\b[^\r\n:{]*:\s*(?:System\.Windows\.Forms\.)?(Form|TabControl)\b");
+        foreach (var file in Directory.EnumerateFiles(source, "*.cs").Order(StringComparer.Ordinal))
+        {
+            var text = File.ReadAllText(file);
+            if (plainCreation.IsMatch(text))
+                throw new InvalidOperationException($"Use the shared Manager frame or AI Flights tabs in {Path.GetFileName(file)}.");
+            foreach (System.Text.RegularExpressions.Match match in nativeBase.Matches(text))
+            {
+                if (match.Groups[2].Value != "Form" || !allowedFormOwners.Contains(match.Groups[1].Value))
+                    throw new InvalidOperationException($"Review the window frame or tab owner in {Path.GetFileName(file)}: {match.Groups[1].Value}.");
+            }
+        }
     }
 
     private static void VerifyControlTreeDisposerClearsToolTips()

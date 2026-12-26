@@ -4,7 +4,7 @@ namespace FootholdConfigManager;
 
 internal sealed partial class WeatherWindow
 {
-    private readonly TabControl _workspaceTabs = new WeatherPreviewTabs { Name = "MissionWorkspaceTabs", Dock = DockStyle.Fill };
+    private readonly MainForm.ManagerSectionTabs _workspaceTabs;
     private readonly CheckBox _applyWeather = new WeatherCheckBox() { Name = "WeatherApplyWeather", AutoSize = true };
     private readonly CheckBox _applyMissionOptions = new WeatherCheckBox() { Name = "WeatherApplyMissionOptions", AutoSize = true };
     private MissionOptionsSettings _missionOptions = new();
@@ -26,7 +26,7 @@ internal sealed partial class WeatherWindow
         }
     }
 
-    private TabPage BuildMissionOptionsTab()
+    private Panel BuildMissionOptionsTab()
     {
         var table = new MissionOptionsLayout { Name = "MissionOptionsTable", Dock = DockStyle.Top, AutoSize = true, ColumnCount = 3, Padding = new Padding(S(8)), MaximumSize = new Size(S(820), 0) };
         table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -76,14 +76,14 @@ internal sealed partial class WeatherWindow
         editExtended.Margin = new Padding(0, 0, S(6), 0);
         BindAccessibleName(editExtended, () => ManagerLocalization.Translate("Configure Extended F10 view"));
         BindLanguage(() => editExtended.AccessibleDescription = ManagerLocalization.Translate("Configure visibility by role for the Extended F10 view."));
-        var extendedTip = new ToolTip();
+        var extendedTip = new EditorHelpToolTip();
         BindLanguage(() => extendedTip.SetToolTip(editExtended, ManagerLocalization.Translate("Configure Extended F10")));
         editExtended.Disposed += (_, _) => extendedTip.Dispose();
         editExtended.PaintIcon = (graphics, color) =>
         {
             var scale = Math.Min(editExtended.ClientSize.Width / 32f, editExtended.ClientSize.Height / 28f);
             var iconColor = !editExtended.Enabled || BackColor.GetBrightness() < .5f
-                ? color : ((WeatherPreviewTabs)_workspaceTabs).Accent;
+                ? color : MainForm.InteractionHoverColor;
             using var pen = new Pen(iconColor, Math.Max(1, scale));
             graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
             Gear(12 * scale, 18 * scale, 8 * scale);
@@ -212,7 +212,7 @@ internal sealed partial class WeatherWindow
         };
         var viewport = new Panel { Name = "MissionOptionsScroll", AutoScroll = true };
         viewport.Controls.Add(table);
-        var page = BindText(new TabPage { Padding = new Padding(S(12)) }, () => ManagerLocalization.Translate("Mission options"));
+        var page = BindText(new Panel { Padding = new Padding(S(12)) }, () => ManagerLocalization.Translate("Mission options"));
         page.Controls.Add(new WeatherScrollHost(viewport) { Dock = DockStyle.Fill });
         return page;
 
@@ -335,7 +335,7 @@ internal sealed partial class WeatherWindow
     private void ShowExtendedF10Options()
     {
         var draft = JsonSerializer.Deserialize<Dictionary<int, ExtendedF10RoleOptions>>(JsonSerializer.Serialize(_missionOptions.ExtendedF10))!;
-        using var dialog = new Form { Name = "MissionExtendedF10Dialog", Text = ManagerLocalization.Translate("Extended F10 view options"),
+        using var dialog = new MainForm.ManagerDialog((int)Math.Round(_uiScale * 100)) { Name = "MissionExtendedF10Dialog", Text = ManagerLocalization.Translate("Extended F10 view options"),
             StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog,
             MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false, Font = Font,
             ClientSize = new Size(S(600), S(440)), AutoScaleMode = AutoScaleMode.Dpi };

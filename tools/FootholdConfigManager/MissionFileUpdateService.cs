@@ -14,6 +14,10 @@ internal sealed record FileUpdateInspection(string Path, string GroupId, string 
     internal int CustomizedAircraft { get; init; }
     internal int CustomizedAI { get; init; }
     internal IReadOnlyList<string> AircraftSettings { get; init; } = [];
+    internal MissionLayout.AircraftRoster Roster { get; init; }
+    internal string CustomReview { get; init; } = "";
+    internal bool NeedsReview => EmbeddedConfigChanges is not null || AircraftSettings.Count>0 ||
+        CustomScripts.Count>0 || Roster.HasChanges || CustomReview.Length>0;
     internal IReadOnlyList<string> CustomScripts { get; init; } = [];
     internal string CustomScriptWarning
     {
@@ -23,8 +27,7 @@ internal sealed record FileUpdateInspection(string Path, string GroupId, string 
             var title = CustomScripts.Count == 1
                 ? ManagerLocalization.Translate("Custom Lua script detected")
                 : ManagerLocalization.Translate("Custom Lua scripts detected");
-            var names = string.Join(", ", CustomScripts.Take(3));
-            if (CustomScripts.Count > 3) names += ManagerLocalization.Translate(" and {0} more", CustomScripts.Count - 3);
+            var names = string.Join(Environment.NewLine, CustomScripts);
             return title + " — " + names + Environment.NewLine + ManagerLocalization.Translate(
                 "The update keeps your custom scripts. Changes to groups, units or functions may affect them. Test them after updating.");
         }
@@ -417,7 +420,10 @@ internal sealed class MissionFileUpdateService : IDisposable
         IProgress<MissionFilesApplyItem> progress, CancellationToken token, string? outputDirectory,
         IReadOnlyDictionary<string, string>? outputNames, bool allowCurrentReinstallation = false,
         IReadOnlySet<MissionPathIdentity>? replaceEmbeddedConfigs = null,
-        IReadOnlySet<MissionPathIdentity>? keepAircraftSettings = null)
+        IReadOnlySet<MissionPathIdentity>? keepAircraftSettings = null,
+        IReadOnlySet<MissionPathIdentity>? allowCustomMissions = null,
+        IReadOnlySet<MissionPathIdentity>? keepRoster = null,
+        IReadOnlySet<MissionPathIdentity>? keepScripts = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_busy) throw new InvalidOperationException("A files-only operation is already running.");
@@ -428,6 +434,12 @@ internal sealed class MissionFileUpdateService : IDisposable
                 || !ReferenceEquals(row, cached.Facts)) throw new InvalidDataException("The selected row is not owned by this preparation: " + path);
             if (row.Copy?.AircraftSettings.Count > 0 && keepAircraftSettings?.Contains(row.Identity) != true)
                 throw new InvalidDataException("Confirm the new aircraft settings in " + path);
+            if (row.Copy?.CustomMission == true && allowCustomMissions?.Contains(row.Identity) != true)
+                throw new InvalidDataException("Confirm the custom mission update in " + path);
+            if (row.Copy?.Roster.HasChanges == true && keepRoster?.Contains(row.Identity) != true)
+                throw new InvalidDataException("Confirm the aircraft additions and removals in " + path);
+            if (row.Copy?.CustomScripts.Count > 0 && keepScripts?.Contains(row.Identity) != true)
+                throw new InvalidDataException("Confirm the custom scripts in " + path);
             if (row.Copy?.EmbeddedConfigChanges is not null && replaceEmbeddedConfigs?.Contains(row.Identity) != true)
                 throw new InvalidDataException("Confirm replacement of the modified embedded Config in " + path);
             if (row.IsCurrentVersion && !allowCurrentReinstallation)
@@ -514,14 +526,25 @@ internal sealed class MissionFileUpdateService : IDisposable
         try
         {
             var copyPlan = row.Copy;
-            var oldMoose = copyPlan?.Plan.Previous is { } previous ? MissionCopyCatalog.Root + previous : null;
-            var newMoose = MissionCopyCatalog.Root + MissionCopyCatalog.Moose;
+            var renames = copyPlan?.Plan.RenamedFiles ?? [];
             if (copyPlan is not null)
             {
                 if (replaceCurrent || _copies is null) throw new InvalidDataException("A verified update needs a new mission copy.");
-                foreach (var blob in copyPlan.Plan.Defaults.Values) expected.Add(blob.Name,_copies.Script(blob));
+                foreach (var blob in copyPlan.Plan.Defaults.Values)
+                {
+                    var bytes = _copies.Script(blob);
+                    if (blob.Name == copyPlan.Plan.Config.Name && copyPlan.PreserveEmbeddedConfig)
+                        bytes = copyPlan.Plan.RestampPlayerConfig(row.ConfigMembers.Single(member=>member.Name==blob.Name).Bytes);
+                    else if (blob.Name != copyPlan.Plan.Config.Name && copyPlan.RemovedNames.Count != 0)
+                        MissionCopyPlan.CheckRemovedNames(System.Text.Encoding.Latin1.GetString(bytes),copyPlan.RemovedNames);
+                    if (blob.Name!=copyPlan.Plan.Config.Name && copyPlan.RemappedIds.Count!=0 &&
+                        System.Text.RegularExpressions.Regex.IsMatch(System.Text.Encoding.Latin1.GetString(bytes),
+                            @"\b(?:"+string.Join("|",copyPlan.RemappedIds)+@")\b"))
+                        throw new InvalidDataException("A release script references a reassigned ID.");
+                    expected.Add(blob.Name,bytes);
+                }
                 if (copyPlan.Mapping is not null) expected.Add(MissionCopyCatalog.MapFile,copyPlan.Mapping);
-                if (copyPlan.Changes.Length > 0)
+                if (copyPlan.Changes.Length > 0 || copyPlan.ScriptEdits.Length > 0)
                 {
                     using var original = new System.IO.Compression.ZipArchive(source,System.IO.Compression.ZipArchiveMode.Read,true);
                     var member = original.GetEntry("mission") ?? throw new InvalidDataException("Missing mission.");
@@ -597,11 +620,11 @@ internal sealed class MissionFileUpdateService : IDisposable
                     using (var input = existingReceipt.Open()) ReadReceipt(input);
                     if (copyPlan is not null) existingReceipt.Delete();
                 }
-                if (oldMoose is not null)
+                foreach (var (oldName,newName) in renames)
                 {
-                    var dated = archive.GetEntry(oldMoose) ?? throw new InvalidDataException("Missing dated MOOSE library.");
-                    if (archive.GetEntry(newMoose) is not null) throw new InvalidDataException("MOOSE filename conflict.");
-                    var renamed = archive.CreateEntry(newMoose);
+                    var dated = archive.GetEntry(oldName) ?? throw new InvalidDataException("Missing mission script.");
+                    if (archive.GetEntry(newName) is not null) throw new InvalidDataException("Script filename conflict.");
+                    var renamed = archive.CreateEntry(newName);
                     renamed.LastWriteTime = dated.LastWriteTime;
                     renamed.ExternalAttributes = dated.ExternalAttributes;
                     dated.Delete();
@@ -610,7 +633,8 @@ internal sealed class MissionFileUpdateService : IDisposable
                 {
                     token.ThrowIfCancellationRequested();
                     var member = archive.GetEntry(entry.Key);
-                    if (member is null && entry.Key != ReceiptPath) throw new InvalidDataException("Missing declared replacement member.");
+                    if (member is null && entry.Key != ReceiptPath && copyPlan?.Plan.NewFiles.Contains(entry.Key)!=true)
+                        throw new InvalidDataException("Missing declared replacement member.");
                     member ??= archive.CreateEntry(entry.Key);
                     using var output = member.Open();
                     output.SetLength(0); output.Write(entry.Value);
@@ -625,7 +649,10 @@ internal sealed class MissionFileUpdateService : IDisposable
             var names = originals.Keys.ToHashSet(StringComparer.Ordinal);
             if (copyPlan is null) names.Add(ReceiptPath);
             else names.Remove(ReceiptPath);
-            if (oldMoose is not null) { names.Remove(oldMoose); names.Add(newMoose); }
+            names.ExceptWith(renames.Keys);
+            names.UnionWith(renames.Values);
+            if (copyPlan is not null) names.UnionWith(copyPlan.Plan.NewFiles);
+            var renamedFrom=renames.ToDictionary(p=>p.Value,p=>p.Key,StringComparer.Ordinal);
             if (!names.SetEquals(verified.Members.Select(m => m.Name))) throw new InvalidDataException("Staged member membership differs.");
             foreach (var member in verified.Members)
             {
@@ -635,7 +662,7 @@ internal sealed class MissionFileUpdateService : IDisposable
                         throw new InvalidDataException("Staged replacement verification failed: " + member.Name);
                 }
                 else if (member != originals[member.Name]) throw new InvalidDataException("An unowned PLAYER member changed: " + member.Name);
-                var originalName = oldMoose is not null && member.Name == newMoose ? oldMoose : member.Name;
+                var originalName = renamedFrom.GetValueOrDefault(member.Name,member.Name);
                 if (originals.TryGetValue(originalName, out var original) && (member.Timestamp != original.Timestamp || member.Attributes != original.Attributes))
                     throw new InvalidDataException("Member attributes changed: " + member.Name);
             }
@@ -873,6 +900,17 @@ internal sealed class MissionFileUpdateService : IDisposable
                 if (identities.Length > 1 || identities.Length == 1 && configIdentities.Any(identity => identity is null))
                     throw new InvalidDataException("Embedded Config mission identities disagree.");
                 var identity = identities.SingleOrDefault();
+                if (identity is null && configIdentities.Length==1 && _copies?.HasLayouts==true &&
+                    archive.Captures.TryGetValue("l10n/DEFAULT/Foothold Config.lua",out var legacyConfig) &&
+                    archive.Captures.TryGetValue("mission",out var legacyMission) &&
+                    MissionCopyPlan.LegacyAtlantic(legacyConfig,legacyMission) is {} prior &&
+                    _copies.Find(prior)?.Layout!=null) identity=prior;
+                if (identity is null && configIdentities.Length==1 && _copies?.HasLayouts==true &&
+                    archive.Captures.TryGetValue("l10n/DEFAULT/Foothold Config.lua",out var unmarked) &&
+                    ConfigDocument.ParseMissionReleaseTag(System.Text.Encoding.UTF8.GetString(unmarked).Split('\n',2)[0].TrimEnd('\r')) is null &&
+                    _copies.UnstampedCandidate(source.Path,members.Keys.ToHashSet(StringComparer.Ordinal)) is {} candidate &&
+                    _copies.Prepare(_copies.Find(candidate)!,token).MatchesUnstamped(unmarked))
+                    identity=candidate;
                 checking = checking with { IdentityOverridesName = identity is not null,
                     ObservedMap = identity?.Map, ObservedMissionVersion = identity?.Version };
                 // Prefer the Publisher's verified transition. Failed checks must not fall through to script replacement.
@@ -903,8 +941,11 @@ internal sealed class MissionFileUpdateService : IDisposable
                     view = checking with { State = FileUpdateInspectionState.Compatible, ProposedOutputName = output,
                         EmbeddedConfigChanges = edits.EmbeddedConfigChanges, CustomScripts = edits.CustomScripts,
                         AircraftSettings = edits.AircraftSettings, CustomizedAircraft = edits.CustomizedAircraft,
-                        CustomizedAI = edits.CustomizedAI,
-                        Reason = $"{identity.Map} · {identity.Version} → {plan.Target.TargetScriptVersion} · verified mission copy" };
+                        CustomizedAI = edits.CustomizedAI, Roster = edits.Roster, CustomReview = edits.CustomReview,
+                        Reason = $"{identity.Map} · {identity.Version} → {plan.Target.TargetScriptVersion} · verified mission copy" +
+                            (edits.WaypointUpdates > 0 ? " · " + ManagerLocalization.Translate("{0} ground waypoints updated",edits.WaypointUpdates) : "") +
+                            (edits.CustomMission ? " · " + ManagerLocalization.Translate("Custom review") : "") +
+                            (edits.Kept.Count>0 ? " · Kept local changes · "+string.Join(", ",edits.Kept.Take(6)) : "") };
                     row = prepared;
                     _rows[source.Path] = (source.Length, source.LastWriteTimeUtc, view, row);
                     views.Add(view); progress.Report(view); return;

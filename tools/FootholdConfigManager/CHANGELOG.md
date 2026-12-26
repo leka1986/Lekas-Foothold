@@ -1,4 +1,12 @@
-# Foothold Config Manager 2.8.2
+# Foothold Config Manager 2.8.3
+
+**2.8.3**
+
+- Added a review step for custom missions, including added or removed aircraft and extra Lua scripts.
+- Changed files-only updates to apply compatible ground formations, waypoint changes and zone removals from the new release.
+- Changed files-only updates to replace bundled Foothold gameplay scripts, including edited copies, while keeping extra scripts, pictures and audio.
+- Fixed updates getting blocked when only the embedded Config’s release stamps were missing and its settings still matched the original.
+- Replaced the Windows file and folder pickers with dialogs that follow the Manager theme and zoom level.
 
 **2.8.2**
 

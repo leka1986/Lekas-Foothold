@@ -83,14 +83,6 @@ internal sealed partial class WeatherWindow
             _installStatus.ForeColor = secondary;
             _drop.BackColor = dark ? Color.FromArgb(24, 32, 43) : Color.FromArgb(211, 221, 231);
             foreach (Control child in Descendants(_drop)) child.BackColor = _drop.BackColor;
-            foreach (var tabs in Descendants(this).OfType<WeatherPreviewTabs>())
-            {
-                tabs.Surface = BackColor;
-                tabs.Accent = accent;
-                tabs.LineColor = line;
-                tabs.SelectedSurface = _drop.BackColor;
-                tabs.Invalidate();
-            }
 
         }
     }

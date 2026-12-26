@@ -15,7 +15,7 @@ internal sealed partial class WeatherWindow
             Checked = originalsAvailable && context.ExistingChoice?.SaveAsOriginal == true, Margin = new Padding(0, S(4), 0, S(12)) };
         var suggested = settings is null ? WeatherExportNames.SuggestOptions(context.InputPath, era, dateTime is null ? null : dateTime.ChangeStartTime != false ? dateTime.StartTimeSeconds : context.SourceStartTimeSeconds, includeOptions)
             : WeatherExportNames.Suggest(context.InputPath, era, cloudName, settings, context.SourceStartTimeSeconds);
-        using var dialog = new Form
+        using var dialog = new MainForm.ManagerDialog((int)Math.Round(_uiScale * 100))
         {
             Name = "WeatherExportNameDialog", Text = ManagerLocalization.Translate("Export mission"), Font = Font,
             StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, MaximizeBox = false,
@@ -117,9 +117,9 @@ internal sealed partial class WeatherWindow
         void FitHeight()
         {
             body.PerformLayout();
-            var height = body.GetPreferredSize(new Size(dialog.ClientSize.Width, 0)).Height;
+            var height = body.GetPreferredSize(new Size(dialog.BodySize.Width, 0)).Height;
             var available = Screen.FromControl(dialog).WorkingArea.Height - S(60);
-            dialog.ClientSize = new Size(dialog.ClientSize.Width, Math.Min(available, Math.Max(S(290), height + S(4))));
+            dialog.BodySize = new Size(dialog.BodySize.Width, Math.Min(available, Math.Max(S(290), height + S(4))));
         }
         RefreshPreview();
         dialog.Shown += (_, _) => { RefreshPreview(); name.Focus(); name.Select(0, WeatherExportNames.MissionStem(name.Text).Length); };

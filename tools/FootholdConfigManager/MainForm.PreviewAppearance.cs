@@ -65,7 +65,7 @@ internal sealed partial class MainForm
 
     private void ShowPreviewComments()
     {
-        using var dialog = new Form { Text = ManagerLocalization.Translate("Comments · {0}", GetLocalizedCategoryDisplayName(GetSelectedCategoryName())), Font = Font,
+        using var dialog = new ManagerDialog(_uiZoomPercent) { Text = ManagerLocalization.Translate("Comments · {0}", GetLocalizedCategoryDisplayName(GetSelectedCategoryName())), Font = Font,
             StartPosition = FormStartPosition.CenterParent, ClientSize = new Size(Zoomed(680), Zoomed(480)),
             MinimizeBox = false, MaximizeBox = false, Padding = new Padding(Zoomed(16)) };
         var content = new TextBox { Multiline = true, ReadOnly = true, WordWrap = true,

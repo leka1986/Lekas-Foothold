@@ -67,7 +67,7 @@ internal sealed partial class MainForm
         FileName = $"Foothold Manual v{version}.pdf",
         InitialDirectory = WindowsSavedGames.DownloadsDirectory,
         Filter = ManagerLocalization.Translate("PDF files (*.pdf)") + "|*.pdf",
-        DefaultExt = "pdf", OverwritePrompt = true, RestoreDirectory = true
+        DefaultExt = "pdf", OverwritePrompt = true
     };
 
     private async Task DownloadManualAsync()

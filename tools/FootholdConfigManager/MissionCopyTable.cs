@@ -29,7 +29,7 @@ internal sealed class MissionCopyTable : Dictionary<object,object>
     private static readonly Regex Token = new(
         """\G(?:\}|\[(?:"([^"\\\x00-\x1f]*)"|(-?[0-9]{1,15}))\]\s*=\s*(\{|"(?>(?:[^"\\]+|\\[\s\S])*)"|[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?|true|false))""",
         RegexOptions.Compiled | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
-    internal static MissionCopyTable Parse(string raw, string name, CancellationToken token)
+    internal static MissionCopyTable Parse(string raw, string name, CancellationToken token, bool captureRootFields = false)
     {
         Require(raw.Length <= 32*1024*1024, "Mission table too large.");
         var start = Regex.Match(raw, @"\A\uFEFF?\s*" + Regex.Escape(name) + @"\s*=\s*\{");
@@ -82,7 +82,7 @@ internal sealed class MissionCopyTable : Dictionary<object,object>
                 Space();
                 if (pos < raw.Length && raw[pos] is ',' or ';') pos++;
                 else Require(pos < raw.Length && raw[pos] == '}', "Missing field separator.");
-                if (key is string name && (options || name is "livery_id" or "onboard_num" or "hardpoint_racks" or "AddPropAircraft"))
+                if (key is string name && (options || depth == 0 && captureRootFields || name is "livery_id" or "onboard_num" or "hardpoint_racks" or "AddPropAircraft"))
                 {
                     // Capture the complete field for removal, and the literal alone for copying.
                     t.Fields ??= new(StringComparer.Ordinal);

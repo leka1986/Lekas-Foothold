@@ -59,7 +59,7 @@ internal sealed partial class MainForm
         }
         if (_weatherWindow is null || _weatherWindow.IsDisposed)
         {
-            var window = new WeatherWindow(_settings.MissionScriptingPath, Font, MakeButton, ApplyDialogChrome, _uiZoomPercent / 100f,
+            var window = new WeatherWindow(this, _settings.MissionScriptingPath, Font, MakeButton, ApplyDialogChrome, _uiZoomPercent / 100f,
                 () => FindEntry("Era")?.ValueText ?? (GetCurrentConfigFileName(_document) == RuntimeSettings.Ww2ConfigFileName ? "WW2" : null));
             window.ConfigureMizBrowsing(
                 () => GetExistingInitialDirectory(_settings.LastMizDirectory) ?? (_document is null

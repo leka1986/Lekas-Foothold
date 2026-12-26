@@ -32,7 +32,7 @@ internal sealed partial class MainForm
         yes.ForeColor = SystemInformation.HighContrast ? SystemColors.ControlText : _darkMode ? Color.FromArgb(243,160,167) : Color.FromArgb(165,45,53);
         dialog.AcceptButton = no; dialog.ActiveControl = no;
         var area = Screen.FromControl(this).WorkingArea;
-        dialog.ClientSize = new Size(Math.Min(Zoomed(650), area.Width - 50), Math.Min(Zoomed(310), area.Height - 90));
+        dialog.BodySize = new Size(Math.Min(Zoomed(650), area.Width - 50), Math.Min(Zoomed(310), area.Height - 90));
         return dialog;
     }
 

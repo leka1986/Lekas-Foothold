@@ -325,13 +325,19 @@ internal sealed partial class MainForm
         return list.CheckedIndices.Cast<int>().Select(index => scope.Targets[index]).ToArray();
     }
 
-    private sealed class ManagerDialog : Form
+    internal class ManagerDialog : Form
     {
-        private readonly int _edge;
-        private readonly int _radius;
-        private readonly int _captionHeight;
+        private int _edge;
+        private int _radius;
+        private int _captionHeight;
+        private bool _canResize;
+        private Panel? _body;
+        private readonly int _zoom;
+
+        internal ManagerDialog(int zoom) => _zoom = zoom;
 
         internal ManagerDialog(MainForm owner, string title, bool canMaximize = false)
+            : this(owner._uiZoomPercent)
         {
             Text = title;
             StartPosition = FormStartPosition.CenterParent;
@@ -339,6 +345,7 @@ internal sealed partial class MainForm
             MaximizeBox = canMaximize;
             if (SystemInformation.HighContrast) return;
 
+            _canResize = true;
             _edge = owner.Zoomed(5);
             _radius = owner.Zoomed(7);
             _captionHeight = Math.Max(owner.Zoomed(34), owner.GetConfigValueFont(.6f).Height + owner.Zoomed(8));
@@ -347,16 +354,53 @@ internal sealed partial class MainForm
             SetStyle(ControlStyles.ResizeRedraw, true);
         }
 
+        protected int Pixels(int value) => DialogPixels(value, _zoom);
+
+        internal Control.ControlCollection BodyControls => _body?.Controls ?? Controls;
+
+        internal Size BodySize
+        {
+            get => _body?.ClientSize ?? ClientSize;
+            set => ClientSize = _body is null ? value : new Size(
+                value.Width + _edge * 2, value.Height + _edge * 2 + _captionHeight);
+        }
+
+        protected override void OnLoad(EventArgs e)
+        {
+            ApplyCaption();
+            base.OnLoad(e);
+        }
+
         internal void ApplyCaption()
         {
-            if (FormBorderStyle != FormBorderStyle.None) return;
-
-            var body = Controls[0];
-            Controls.Remove(body);
+            if (_body is not null || SystemInformation.HighContrast) return;
+            var existingFrame = _edge != 0;
+            var contentSize = ClientSize;
+            var contentPadding = existingFrame ? Padding.Empty : Padding;
+            var active = ActiveControl;
+            var children = Controls.Cast<Control>().ToArray();
+            SuspendLayout();
+            if (!existingFrame)
+            {
+                _canResize = FormBorderStyle is FormBorderStyle.Sizable or FormBorderStyle.SizableToolWindow;
+                _edge = Pixels(5);
+                _radius = Pixels(7);
+                _captionHeight = Math.Max(Pixels(34), Font.Height + Pixels(8));
+                FormBorderStyle = FormBorderStyle.None;
+                Padding = new Padding(_edge);
+                SetStyle(ControlStyles.ResizeRedraw, true);
+            }
+            _body = new Panel
+            {
+                Dock = DockStyle.Fill, Margin = Padding.Empty, Padding = contentPadding,
+                Size = contentSize, AutoSize = AutoSize, AutoSizeMode = AutoSizeMode.GrowAndShrink
+            };
+            _body.SuspendLayout();
+            _body.Controls.AddRange(children);
             var chrome = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2,
-                BackColor = MainBackground
+                BackColor = MainBackground, AutoSize = AutoSize, AutoSizeMode = AutoSizeMode.GrowAndShrink
             };
             chrome.RowStyles.Add(new RowStyle(SizeType.Absolute, _captionHeight));
             chrome.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -370,10 +414,9 @@ internal sealed partial class MainForm
                 Text = Text, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft,
                 AutoEllipsis = true, Padding = new Padding(_edge, 0, 0, 0)
             };
-            var close = MakeCaptionButton("×", ManagerLocalization.Translate("Close"),
-                () => DialogResult = DialogResult.Cancel);
+            TextChanged += (_, _) => title.Text = Text;
             header.Controls.Add(title);
-            if (MaximizeBox)
+            if (ControlBox && MaximizeBox)
             {
                 var maximize = MakeCaptionButton("□", ManagerLocalization.Translate("Maximize"), ToggleMaximize);
                 Resize += (_, _) =>
@@ -384,12 +427,26 @@ internal sealed partial class MainForm
                 };
                 header.Controls.Add(maximize);
             }
-            header.Controls.Add(close);
+            if (ControlBox)
+            {
+                var close = MakeCaptionButton("×", ManagerLocalization.Translate("Close"), Close);
+                header.Controls.Add(close);
+            }
             header.MouseDown += DragCaption;
             title.MouseDown += DragCaption;
             chrome.Controls.Add(header, 0, 0);
-            chrome.Controls.Add(body, 0, 1);
+            chrome.Controls.Add(_body, 0, 1);
             Controls.Add(chrome);
+            if (!existingFrame && !AutoSize)
+            {
+                var area = Screen.FromControl(this).WorkingArea;
+                BodySize = new Size(
+                    Math.Min(contentSize.Width, Math.Max(1, area.Width - _edge * 2)),
+                    Math.Min(contentSize.Height, Math.Max(1, area.Height - _edge * 2 - _captionHeight)));
+            }
+            _body.ResumeLayout(true);
+            ResumeLayout(true);
+            if (active is not null) ActiveControl = active;
             UpdateOutline();
 
             Button MakeCaptionButton(string text, string name, Action click)
@@ -397,6 +454,7 @@ internal sealed partial class MainForm
                 var button = MakeButton(text, click);
                 button.Name = "ManagerCaptionAction";
                 button.AccessibleName = name;
+                button.TabStop = false;
                 button.Dock = DockStyle.Right;
                 button.Width = _captionHeight;
                 button.BackColor = EditorBackground;
@@ -448,7 +506,7 @@ internal sealed partial class MainForm
         {
             const int nonClientHitTest = 0x0084;
             base.WndProc(ref message);
-            if (_edge == 0 || message.Msg != nonClientHitTest || message.Result.ToInt32() != 1
+            if (!_canResize || _edge == 0 || message.Msg != nonClientHitTest || message.Result.ToInt32() != 1
                 || WindowState != FormWindowState.Normal) return;
 
             var coordinates = message.LParam.ToInt64();

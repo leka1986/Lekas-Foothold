@@ -3,23 +3,23 @@ using System.Diagnostics;
 
 namespace FootholdConfigManager;
 
-internal sealed class SignedReleaseDialog : Form
+internal sealed class SignedReleaseDialog : MainForm.ManagerDialog
 {
     private readonly ISignedReleaseService _service;
     private readonly string _projectDirectory;
     private readonly string _metadataJson;
     private readonly bool _persistJob;
     private readonly Func<SignedReleaseJob?> _loadLastJob;
-    private readonly TextBox _versionBox = new() { Name = "ReleaseVersion", Text = "2.1.6", Dock = DockStyle.Fill };
-    private readonly TextBox _outputBox = new() { Name = "ReleaseOutput", Dock = DockStyle.Fill };
+    private readonly TextBox _versionBox = new() { Name = "ReleaseVersion", Text = "2.1.6" };
+    private readonly TextBox _outputBox = new() { Name = "ReleaseOutput" };
     private readonly Label _stageLabel = new() { Name = "ReleaseStage", Text = ManagerLocalization.Translate("Check the one-time setup to get started."), AutoSize = true, Dock = DockStyle.Fill };
     private readonly Label _jobLabel = new() { Name = "ReleaseJob", AutoSize = true, Dock = DockStyle.Fill };
-    private readonly TextBox _details = new() { Name = "ReleaseDetails", Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill };
-    private readonly ProgressBar _progress = new() { Name = "ReleaseProgress", Dock = DockStyle.Fill, Height = 7, Style = ProgressBarStyle.Continuous };
-    private readonly Button _checkButton;
-    private readonly Button _buildButton;
-    private readonly Button _resumeButton;
-    private readonly Button _publishButton;
+    private readonly TextBox _details = new() { Name = "ReleaseDetails", Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill, Visible = false };
+    private readonly LoadingIndicator _progress = new() { Name = "ReleaseProgress", Dock = DockStyle.Fill, Visible = false, AccessibleRole = AccessibleRole.ProgressBar };
+    private readonly MainForm.PreviewButton _checkButton;
+    private readonly MainForm.PreviewButton _buildButton;
+    private readonly MainForm.PreviewButton _resumeButton;
+    private readonly MainForm.PreviewButton _publishButton;
     private readonly Button _stopButton;
     private readonly Button _openBuildButton;
     private readonly Button _openFolderButton;
@@ -32,59 +32,88 @@ internal sealed class SignedReleaseDialog : Form
     private Font _headingFont;
     private string? _runUrl;
 
-    internal SignedReleaseDialog(string projectDirectory, string metadataJson,
+    internal SignedReleaseDialog(MainForm owner, string projectDirectory, string metadataJson,
+        Func<string, MainForm.PreviewButton> makeActionButton,
         ISignedReleaseService? service = null, SignedReleaseJob? initialJob = null, Func<SignedReleaseJob?>? loadLastJob = null)
+        : base(owner, ManagerLocalization.Translate("Build signed Manager release"), canMaximize: true)
     {
+        MainForm.PreviewButton MakeButton(string text, string name)
+        {
+            var button = makeActionButton(text);
+            button.Name = name;
+            return button;
+        }
+
         _projectDirectory = projectDirectory;
         _metadataJson = metadataJson;
         _service = service ?? new SignedReleaseService();
         _persistJob = service is null;
         _loadLastJob = loadLastJob ?? (_persistJob ? SignedReleaseService.LoadLastJob : () => null);
-        Text = ManagerLocalization.Translate("Build signed Manager release");
         Name = "SignedReleaseDialog";
-        StartPosition = FormStartPosition.CenterParent;
-        AutoScaleMode = AutoScaleMode.Font;
-        MinimumSize = new Size(650, 510);
-        ClientSize = new Size(780, 590);
-        MinimizeBox = false;
+        AutoScaleMode = AutoScaleMode.None;
         ShowInTaskbar = false;
         _outputBox.Text = Path.Combine(RuntimeSettings.SettingsDirectory, "Signed releases");
 
-        var scroll = new Panel { Name = "ReleaseScroll", Dock = DockStyle.Fill, AutoScroll = true };
-        var root = new TableLayoutPanel { Name = "ReleaseLayout", Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(18), ColumnCount = 1, RowCount = 10 };
-        for (var i = 0; i < 10; i++) root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
+        body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        body.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        Controls.Add(body);
+
+        var scroll = new Panel { Name = "ReleaseScroll", Dock = DockStyle.Fill, AutoScroll = true, Margin = Padding.Empty };
+        var root = new TableLayoutPanel
+        {
+            Name = "ReleaseLayout", Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Padding = new Padding(Pixels(16)), ColumnCount = 1, RowCount = 9
+        };
+        for (var i = 0; i < root.RowCount; i++) root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         scroll.Controls.Add(root);
-        Controls.Add(scroll);
+        body.Controls.Add(scroll, 0, 0);
         _headingFont = new Font(Font, FontStyle.Bold);
-        var title = new Label { Text = ManagerLocalization.Translate("Build, approve, then publish"), AutoSize = true, Dock = DockStyle.Fill, Font = _headingFont, Margin = new Padding(0, 0, 0, 8) };
+        var title = new Label { Text = ManagerLocalization.Translate("Build, approve, then publish"), AutoSize = true, Dock = DockStyle.Fill, Font = _headingFont, Margin = new Padding(0, 0, 0, Pixels(8)) };
         root.Controls.Add(title, 0, 0);
         var explanation = new Label
         {
             Text = ManagerLocalization.Translate("Build uploads only the Manager source and selected Designer settings to a new GitHub build branch. GitHub compiles and tests it; you approve signing in SignPath. Publishing the download is a separate step."),
-            AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 12)
+            AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, Pixels(12))
         };
         root.Controls.Add(explanation, 0, 1);
-        var inputs = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 3, RowCount = 3, Margin = new Padding(0, 0, 0, 8) };
+        var inputs = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 3, RowCount = 3,
+            Margin = new Padding(0, 0, 0, Pixels(8))
+        };
+        var fieldMargin = new Padding(0, Pixels(4), 0, Pixels(4));
+        void SetField(string label, TextBox input, int row, int columns)
+        {
+            inputs.Controls.Add(new Label
+            {
+                Text = label, AutoSize = true, Anchor = AnchorStyles.Left,
+                Margin = new Padding(0, fieldMargin.Top, Pixels(12), fieldMargin.Bottom)
+            }, 0, row);
+            input.AccessibleName = label;
+            input.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            input.Margin = fieldMargin;
+            inputs.Controls.Add(input, 1, row);
+            inputs.SetColumnSpan(input, columns);
+        }
         inputs.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         inputs.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         inputs.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        inputs.Controls.Add(new Label { Text = ManagerLocalization.Translate("Release version"), AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 4, 12, 8) }, 0, 0);
-        inputs.Controls.Add(_versionBox, 1, 0);
-        inputs.SetColumnSpan(_versionBox, 2);
-        inputs.Controls.Add(new Label { Text = ManagerLocalization.Translate("Save signed EXE to"), AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 4, 12, 8) }, 0, 1);
-        inputs.Controls.Add(_outputBox, 1, 1);
+        SetField(ManagerLocalization.Translate("Release version"), _versionBox, 0, 2);
+        SetField(ManagerLocalization.Translate("Save signed EXE to"), _outputBox, 1, 1);
         var browse = MakeButton(ManagerLocalization.Translate("Browse…"), "BrowseReleaseOutput");
         browse.Click += (_, _) =>
         {
             using var chooser = new FolderBrowserDialog { Description = ManagerLocalization.Translate("Choose where to save the verified signed Manager EXE"), SelectedPath = _outputBox.Text, UseDescriptionForTitle = true };
             if (chooser.ShowDialog(this) == DialogResult.OK) _outputBox.Text = chooser.SelectedPath;
         };
+        browse.Anchor = AnchorStyles.None;
+        browse.Margin = new Padding(Pixels(8), fieldMargin.Top, 0, fieldMargin.Bottom);
         inputs.Controls.Add(browse, 2, 1);
-        inputs.Controls.Add(new Label { Text = ManagerLocalization.Translate("Manager source"), AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 4, 12, 8) }, 0, 2);
-        var sourcePath = new TextBox { Name = "ReleaseSource", Text = projectDirectory, ReadOnly = true, Dock = DockStyle.Fill };
-        inputs.Controls.Add(sourcePath, 1, 2);
-        inputs.SetColumnSpan(sourcePath, 2);
+        var sourcePath = new TextBox { Name = "ReleaseSource", Text = projectDirectory, ReadOnly = true };
+        SetField(ManagerLocalization.Translate("Manager source"), sourcePath, 2, 2);
         root.Controls.Add(inputs, 0, 2);
         var actions = MakeFlow();
         _checkButton = MakeButton(ManagerLocalization.Translate("Check setup"), "CheckReleaseSetup");
@@ -97,14 +126,15 @@ internal sealed class SignedReleaseDialog : Form
         _stopButton.Click += (_, _) => _operation?.Cancel();
         actions.Controls.AddRange(new Control[] { _checkButton, _buildButton, _resumeButton, _stopButton });
         root.Controls.Add(actions, 0, 3);
-        _stageLabel.Margin = new Padding(0, 8, 0, 6);
+        _stageLabel.Margin = new Padding(0, Pixels(8), 0, Pixels(6));
         root.Controls.Add(_stageLabel, 0, 4);
-        _progress.Margin = new Padding(0, 0, 0, 10);
+        _progress.ClearProgress();
+        _progress.Height = Pixels(7);
+        _progress.Margin = new Padding(0, 0, 0, Pixels(8));
         root.Controls.Add(_progress, 0, 5);
-        _details.Height = 115;
-        _details.MinimumSize = new Size(0, 105);
+        _details.Height = Pixels(115);
         root.Controls.Add(_details, 0, 6);
-        _jobLabel.Margin = new Padding(0, 8, 0, 8);
+        _jobLabel.Margin = new Padding(0, Pixels(8), 0, Pixels(8));
         root.Controls.Add(_jobLabel, 0, 7);
         var links = MakeFlow();
         _openBuildButton = MakeButton(ManagerLocalization.Translate("Open build"), "OpenReleaseBuild");
@@ -134,7 +164,10 @@ internal sealed class SignedReleaseDialog : Form
         };
         links.Controls.AddRange(new Control[] { _openBuildButton, signPath, _openFolderButton, setupHelp });
         root.Controls.Add(links, 0, 8);
-        var publication = MakeFlow();
+        var publication = MakeFlow(FlowDirection.RightToLeft);
+        publication.Name = "ReleaseFooter";
+        publication.Margin = Padding.Empty;
+        publication.Padding = new Padding(Pixels(16), Pixels(8), Pixels(16), Pixels(12));
         _publishButton = MakeButton(ManagerLocalization.Translate("Publish download…"), "PublishSignedRelease");
         _publishButton.Click += async (_, _) =>
         {
@@ -144,8 +177,9 @@ internal sealed class SignedReleaseDialog : Form
         };
         var close = MakeButton(ManagerLocalization.Translate("Close"), "CloseSignedRelease");
         close.Click += (_, _) => Close();
-        publication.Controls.AddRange(new Control[] { _publishButton, close });
-        root.Controls.Add(publication, 0, 9);
+        publication.Controls.AddRange(new Control[] { close, _publishButton });
+        body.Controls.Add(publication, 0, 1);
+        CancelButton = close;
         try { _job = initialJob ?? _loadLastJob(); }
         catch (Exception error) { AppendDetail(ManagerLocalization.Translate("Last build could not be restored: {0}", error.Message)); }
         if (_job is not null)
@@ -165,12 +199,37 @@ internal sealed class SignedReleaseDialog : Form
         };
         void FitContent()
         {
-            var width = Math.Max(260, scroll.ClientSize.Width - root.Padding.Horizontal - SystemInformation.VerticalScrollBarWidth);
-            explanation.MaximumSize = _stageLabel.MaximumSize = _jobLabel.MaximumSize = new Size(width, 0);
-            root.MaximumSize = new Size(Math.Max(300, scroll.ClientSize.Width - SystemInformation.VerticalScrollBarWidth), 0);
+            var available = Math.Max(Pixels(300), scroll.ClientSize.Width - SystemInformation.VerticalScrollBarWidth);
+            explanation.MaximumSize = _stageLabel.MaximumSize = _jobLabel.MaximumSize =
+                new Size(available - root.Padding.Horizontal, 0);
+            root.MaximumSize = new Size(available, 0);
         }
+        void ExpandToContent()
+        {
+            if (!Visible || WindowState != FormWindowState.Normal) return;
+            FitContent();
+            root.PerformLayout();
+            scroll.PerformLayout();
+            var overflow = root.Height - scroll.ClientSize.Height;
+            if (overflow <= 0) return;
+
+            var area = Screen.FromControl(this).WorkingArea;
+            var expandedHeight = Math.Min(Height + overflow, area.Height);
+            if (expandedHeight <= Height) return;
+            Top = Math.Max(area.Top, Math.Min(Top, area.Bottom - expandedHeight));
+            Height = expandedHeight;
+        }
+
+        _details.TextChanged += (_, _) =>
+        {
+            if (_details.TextLength == 0 || _details.Visible) return;
+            _details.Visible = true;
+            if (Visible) BeginInvoke(ExpandToContent);
+        };
+        // A saved-job error can write to the log before the dialog is shown.
+        _details.Visible = _details.TextLength > 0;
         scroll.SizeChanged += (_, _) => FitContent();
-        Shown += (_, _) => FitContent();
+        Shown += (_, _) => ExpandToContent();
         FitContent();
     }
 
@@ -226,7 +285,7 @@ internal sealed class SignedReleaseDialog : Form
         using var cancellation = new CancellationTokenSource();
         _operation = cancellation;
         SetStatus(status);
-        _progress.Style = ProgressBarStyle.Marquee;
+        _progress.Report(new LoadingProgress(status));
         UpdateButtons();
         try { await operation(cancellation.Token); }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
@@ -244,7 +303,7 @@ internal sealed class SignedReleaseDialog : Form
             _operation = null;
             if (!IsDisposed)
             {
-                _progress.Style = ProgressBarStyle.Continuous;
+                _progress.ClearProgress();
                 UpdateButtons();
                 if (_closeAfterOperation) Close();
             }
@@ -321,6 +380,12 @@ internal sealed class SignedReleaseDialog : Form
         _resumeButton.Enabled = !busy && _job is not null;
         _publishButton.Enabled = !busy && _verifiedReady && !_published && _job?.SignedExePath is not null && _job.SignedSha256 is not null;
         _stopButton.Enabled = busy;
+        _progress.Visible = busy;
+        _publishButton.ActionEmphasis = _publishButton.Enabled;
+        _resumeButton.ActionEmphasis = _resumeButton.Enabled && !_publishButton.Enabled && !_verifiedReady;
+        _buildButton.ActionEmphasis = _buildButton.Enabled && !_publishButton.ActionEmphasis && !_resumeButton.ActionEmphasis;
+        _checkButton.ActionEmphasis = _checkButton.Enabled && !_publishButton.ActionEmphasis
+            && !_resumeButton.ActionEmphasis && !_buildButton.ActionEmphasis;
         _versionBox.ReadOnly = _outputBox.ReadOnly = busy;
         _openBuildButton.Enabled = _runUrl is not null;
         _openFolderButton.Enabled = _job?.SignedExePath is not null;
@@ -364,7 +429,10 @@ internal sealed class SignedReleaseDialog : Form
     }
 
     private static string BuildUrl(long runId) => "https://github.com/leka1986/Lekas-Foothold/actions/runs/" + runId;
-    private static FlowLayoutPanel MakeFlow() => new() { Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true, Margin = new Padding(0, 5, 0, 5) };
-    private static Button MakeButton(string text, string name) => new() { Name = name, Text = text, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, MinimumSize = new Size(100, 31), Margin = new Padding(0, 0, 8, 5), Dock = DockStyle.None };
+    private FlowLayoutPanel MakeFlow(FlowDirection direction = FlowDirection.LeftToRight) => new()
+    {
+        Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+        FlowDirection = direction, WrapContents = true, Margin = new Padding(0, Pixels(5), 0, Pixels(5))
+    };
 }
 #endif

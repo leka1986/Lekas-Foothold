@@ -124,8 +124,7 @@ internal sealed partial class WeatherWindow : Form
         viewport.Controls.Add(_root);
         viewport.Layout += (_, _) => _root.Height = Math.Max(S(650), viewport.ClientSize.Height);
         Controls.Add(new WeatherScrollHost(viewport) { Dock = DockStyle.Fill });
-        _workspaceTabs.ItemSize = new Size(S(142), S(38));
-        var weatherPage = BindText(new TabPage { Padding = new Padding(0, S(12), 0, 0) }, () => ManagerLocalization.Translate("Weather"));
+        var weatherPage = BindText(new Panel { Padding = new Padding(0, S(12), 0, 0) }, () => ManagerLocalization.Translate("Weather"));
         var weatherBody = _weatherBody = new TableLayoutPanel { Name = "WeatherBody", Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2, Margin = Padding.Empty };
         weatherBody.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         weatherBody.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(390)));
@@ -133,18 +132,13 @@ internal sealed partial class WeatherWindow : Form
         weatherBody.SizeChanged += (_, _) => LayoutWeatherColumns();
         weatherBody.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         weatherPage.Controls.Add(weatherBody);
-        _workspaceTabs.TabPages.Add(weatherPage);
-        _workspaceTabs.TabPages.Add(BuildMissionOptionsTab());
-        _workspaceTabs.TabPages.Add(BuildMizImportTab());
+        _workspaceTabs.AddPage(weatherPage, "MissionSettingsWeatherTab");
+        _workspaceTabs.AddPage(BuildMissionOptionsTab(), "MissionSettingsOptionsTab");
+        _workspaceTabs.AddPage(BuildMizImportTab(), "MissionSettingsImportTab");
         var workspace = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty };
         workspace.Controls.Add(_workspaceTabs);
         _close = LocalizedButton(() => _backToConfig is null ? ManagerLocalization.Translate("Close") : ManagerLocalization.Translate("Back to Config"), LeaveWeather, "WeatherClose");
-        workspace.Controls.Add(_close);
-        workspace.Layout += (_, _) =>
-        {
-            _close.Location = new Point(Math.Max(0, workspace.ClientSize.Width - _close.Width - S(4)), S(3));
-            _close.BringToFront();
-        };
+        _workspaceTabs.AddTrailingAction(_close);
         _root.Controls.Add(workspace, 0, 0);
 
         var install = new TableLayoutPanel { Name = "WeatherTopFields", Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 5, Margin = new Padding(0, 0, S(16), 0), MaximumSize = new Size(S(680), 0) };

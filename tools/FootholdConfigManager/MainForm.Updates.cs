@@ -77,7 +77,7 @@ internal sealed partial class MainForm
         _missionConfigHeaderFacts = facts;
     }
 
-    private Form? _managerUpdateNotice;
+    private ManagerUpdateNoticeForm? _managerUpdateNotice;
     private Form? _managerNoticeModal;
     private Version? _managerNoticePendingVersion;
     private readonly HashSet<Version> _announcedManagerVersions = new();
@@ -605,7 +605,7 @@ internal sealed partial class MainForm
         token.ThrowIfCancellationRequested();
     }
 
-    private sealed class ManagerUpdateNoticeForm : Form
+    private sealed class ManagerUpdateNoticeForm(int zoom) : ManagerDialog(zoom)
     {
         protected override bool ShowWithoutActivation => true;
     }
@@ -677,7 +677,7 @@ internal sealed partial class MainForm
         }
         if (_updatesBusy) return;
 
-        var notice = new ManagerUpdateNoticeForm
+        var notice = new ManagerUpdateNoticeForm(_uiZoomPercent)
         {
             Name = "ManagerUpdateNotice", Tag = manager!.Version,
             StartPosition = FormStartPosition.Manual, FormBorderStyle = FormBorderStyle.FixedDialog,
@@ -712,14 +712,14 @@ internal sealed partial class MainForm
         notice.Show(this);
     }
 
-    private void LayoutManagerUpdateNotice(Form notice)
+    private void LayoutManagerUpdateNotice(ManagerUpdateNoticeForm notice)
     {
         notice.SuspendLayout();
         try
         {
             notice.Font = Font;
             notice.Text = ManagerLocalization.Translate("New Manager available");
-            var content = notice.Controls.OfType<TableLayoutPanel>().Single();
+            var content = notice.BodyControls.OfType<TableLayoutPanel>().Single();
             var version = (Version)notice.Tag!;
             content.Controls.OfType<Label>().Single().Text = ManagerLocalization.Translate(
                 "Foothold Config Manager {0} is available.{1}{1}You are running {2}. Would you like to update?",
@@ -727,8 +727,8 @@ internal sealed partial class MainForm
             ((Button)notice.AcceptButton!).Text = AppMode.IsExportedUserBuild
                 ? ManagerLocalization.Translate("Update Manager") : ManagerLocalization.Translate("View download");
             ((Button)notice.CancelButton!).Text = ManagerLocalization.Translate("Later");
-            notice.Padding = new Padding(Zoomed(18));
-            notice.ClientSize = FittedDialogClientSize(500, 210, 360, 190);
+            content.Padding = new Padding(Zoomed(18));
+            notice.BodySize = FittedDialogClientSize(500, 210, 360, 190);
             foreach (var button in content.Controls.OfType<FlowLayoutPanel>().Single().Controls.OfType<Button>())
             {
                 button.Dock = DockStyle.None;
@@ -736,6 +736,7 @@ internal sealed partial class MainForm
                 SizeDialogButton(button, 110);
             }
             ApplyDialogChrome(notice);
+            notice.ApplyCaption();
             var area = Screen.FromControl(this).WorkingArea;
             notice.Location = new Point(Math.Clamp(Left + (Width - notice.Width) / 2, area.Left, Math.Max(area.Left, area.Right - notice.Width)),
                 Math.Clamp(Top + (Height - notice.Height) / 2, area.Top, Math.Max(area.Top, area.Bottom - notice.Height)));

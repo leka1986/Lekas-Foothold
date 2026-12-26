@@ -7,7 +7,7 @@ internal sealed partial class WeatherWindow
 
     private readonly Dictionary<Control, ZoomGeometry> _zoomGeometry = new();
     private sealed record ZoomGeometry(float Scale, bool WeatherContent, Padding Margin, Padding Padding, Size Minimum, Size Maximum,
-        Size Size, float FontSize, float WeatherTextPoints, FontStyle FontStyle, string FontFamily, Size TabSize, float[] Columns, float[] Rows);
+        Size Size, float FontSize, float WeatherTextPoints, FontStyle FontStyle, string FontFamily, float[] Columns, float[] Rows);
 
     private const float WeatherHeadingPoints = 13.25f;
     private const float WeatherLabelPoints = 12.5f;
@@ -45,7 +45,6 @@ internal sealed partial class WeatherWindow
                 _zoomGeometry.Add(control, new(weatherContent ? _weatherUiScale : _uiScale, weatherContent, control.Margin, control.Padding, control.MinimumSize, control.MaximumSize,
                     control.Size, control.Font.Size, weatherContent ? WeatherTextPoints(control) : 0,
                     control.Font.Style, control.Font.FontFamily.Name,
-                    control is TabControl tabs ? tabs.ItemSize : Size.Empty,
                     control is TableLayoutPanel table ? table.ColumnStyles.Cast<ColumnStyle>().Select(s => s.SizeType == SizeType.Absolute ? s.Width : -1).ToArray() : Array.Empty<float>(),
                     control is TableLayoutPanel rows ? rows.RowStyles.Cast<RowStyle>().Select(s => s.SizeType == SizeType.Absolute ? s.Height : -1).ToArray() : Array.Empty<float>()));
                 control.Disposed += (_, _) => _zoomGeometry.Remove(control);
@@ -102,7 +101,6 @@ internal sealed partial class WeatherWindow
                     for (var i=0; !ReferenceEquals(table, _fogEditor) && i<baseline.Rows.Length && i<table.RowStyles.Count; i++)
                         if (baseline.Rows[i]>=0) table.RowStyles[i].Height=Z((int)Math.Round(baseline.Rows[i]));
                 }
-                if (control is TabControl tabs) tabs.ItemSize = SizeAt(baseline.TabSize);
                 if (control is ComboBox combo) combo.ItemHeight=Math.Max((int)Math.Round(24 * targetScale), combo.Font.Height + 4);
                 if (control is WeatherInputFrame frame) frame.Inset=(int)Math.Round((frame.Input is ComboBox ? 3 : 9) * targetScale);
             }
@@ -131,7 +129,6 @@ internal sealed partial class WeatherWindow
             if (_backToConfig is not null)
             {
                 MainForm.SizeNavigationButton(_close, Font, _uiScale);
-                _workspaceTabs.ItemSize = new Size(_workspaceTabs.ItemSize.Width, _close.Height + S(6));
             }
             LayoutWeatherColumns();
             FitFogViewport();

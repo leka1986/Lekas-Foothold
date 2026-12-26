@@ -1,4 +1,4 @@
-# Foothold Config Manager 2.8.2
+# Foothold Config Manager 2.8.3
 
 This is the Windows desktop Manager source. The project builds the User edition by default. Run these commands from the repository root with the .NET 8 SDK on Windows.
 
@@ -11,13 +11,20 @@ The published EXE requires the .NET 8 Windows Desktop Runtime. Keep the sibling 
 
 ## DCSServerBot web integration
 
-The Manager prefers a verified mission update from `foothold-mission-updates-v2.json` or its earlier format when one covers the installed map and version. It checks the original and new release ZIPs and their missions, then reviews local changes before creating a copy. A modified embedded Config requires explicit confirmation. Custom Lua scripts are flagged for review. The mission keeps its own warehouse, weather, pictures and briefing.
+The Manager prefers a verified mission update from `foothold-mission-updates-v2.json` or its earlier format when one covers the installed map and version. It checks the original and new release ZIPs and their missions, then reviews local changes before creating a copy. Files-only updates replace the bundled Foothold gameplay scripts, including any local edits to them. The Manager asks for confirmation before carrying over supported aircraft changes, custom missions or additional Lua scripts. It also flags changes to embedded Config settings for review. The mission keeps its own warehouse, weather, pictures, audio and briefing.
 
 When no verified transition is listed, the Manager can still use a certified script-only update from `foothold-files.json` and its matching payload. A failed verification blocks the copy. A filename or version label alone never authorizes an update.
 
 `foothold-weapon-catalog.json` is a separate asset. It has `schema: 1`, the matching `releaseTag`, and a `weaponIds` array. The desktop Manager merges those IDs into the warehouse weapon picker alongside the built-in IDs and any custom IDs already in the Config. Use it for picker choices and search. Warehouse stock and allowed quantities are managed separately.
 
 The saved Config is Lua. The editor uses `@gui` comments and GUI metadata for labels, groups, controls, choices, and visibility. Some behavior is implemented in C#, including the custom AI Flights, aircraft and weapons, SAM, and warehouse editors, plus merge, validation, and migration rules. A web editor can start with the metadata-driven controls and port the special editors and rules it supports. Preserve unknown Lua values and comments when saving edits. See [ConfigDocument.cs](ConfigDocument.cs), [GuiMetadata.cs](GuiMetadata.cs), [MainForm.EditorSections.cs](MainForm.EditorSections.cs), [MissionFileUpdateService.cs](MissionFileUpdateService.cs), and [ReleaseWeaponCatalog.cs](ReleaseWeaponCatalog.cs).
+
+## Desktop windows and tabs
+
+- Secondary windows use `ManagerDialog`, including ownerless startup prompts, file pickers, mission and configuration review, the modeless update reminder, and the Weather and Admin dialogs. `ApplyDialogChrome` applies the palette. `ManagerDialog` installs the caption when the window opens. Keep dialog content access and sizing on `BodyControls` and `BodySize` when a caller changes it after the window opens.
+- Designer, Mission Settings, and Config review use the AI Flights top-tab factory and renderer. AI Flights, Difficulty advanced, and Aircraft / Weapons already use that renderer. Keep page visibility, keyboard navigation, and the selected-page state in the tab control.
+- The main application window keeps the system frame and the common Windows palette helper. The startup data-folder window has its own borderless frame. The embedded Weather workspace, splash, and loading radar have no system caption. High Contrast keeps the operating system frame on shared dialogs.
+- Trace both modal and modeless paths, including shared factories, before building. Run the Admin stability test against the local source to detect new plain forms or native tab constructors. Open changed paths in both packaged editions where they are available and check dark and light mode, zoom, focus, and modal return values.
 
 ## Validation
 

@@ -1750,9 +1750,11 @@ internal sealed partial class MainForm : Form
         }
     }
 
-    private void ApplyThemePalette()
+    private void ApplyThemePalette() => ApplyThemePalette(_darkMode);
+
+    private static void ApplyThemePalette(bool darkMode)
     {
-        if (_darkMode)
+        if (darkMode)
         {
             MainBackground = Color.FromArgb(0x14, 0x1A, 0x22);
             EditorBackground = Color.FromArgb(0x19, 0x23, 0x2E);
@@ -1980,6 +1982,8 @@ internal sealed partial class MainForm : Form
 
     private static void ApplyThemeToControl(Control control, bool restyleButtons, MainForm? configOwner = null)
     {
+        if (control is ScrollableControl { AutoScroll: true })
+            PopupScrollbarWindow.AttachToDialogControl(control);
         switch (control)
         {
             case Form window when window is not MainForm:
@@ -2033,8 +2037,10 @@ internal sealed partial class MainForm : Form
                 ApplyGridTheme(grid, configOwner);
                 break;
 
-            case TabControl tabControl:
-                StyleTabControl(tabControl);
+
+            case LoadingIndicator progress:
+                progress.BackColor = SystemInformation.HighContrast ? SystemColors.Control : InputBackground;
+                progress.ForeColor = SystemInformation.HighContrast ? SystemColors.Highlight : BrandColor;
                 break;
 
             case ToolbarIconButton toolbarIconButton:
@@ -2088,7 +2094,7 @@ internal sealed partial class MainForm : Form
                 break;
 
             default:
-                if (control is Panel or TableLayoutPanel or FlowLayoutPanel or TabControl or TabPage)
+                if (control is Panel or TableLayoutPanel or FlowLayoutPanel)
                 {
                     control.BackColor = Equals(control.Tag, ImportedNewHighlightTag)
                         ? GetNewHighlightBackColor()
@@ -2943,18 +2949,29 @@ internal sealed partial class MainForm : Form
 
     private int ManagerDialogActionHeight() => ManagerActionHeight(_uiZoomPercent / 100f, GetConfigValueFont(.6f));
 
-    private void SizeManagerDialogButton(Button button, int minimumWidth = 96)
+    private void SizeManagerDialogButton(Button button, int minimumWidth = 96) =>
+        SizeManagerDialogButton(button, minimumWidth, GetConfigValueFont(.6f), _uiZoomPercent);
+
+    private static void SizeManagerDialogButton(Button button, int minimumWidth, Font font, int zoom)
     {
-        button.Font = GetConfigValueFont(.6f);
+        button.Font = font;
         button.MinimumSize = Size.Empty;
-        SizeTopToolbarButton(button, minimumWidth, ManagerDialogActionHeight());
+        button.Size = new Size(
+            Math.Max(DialogPixels(minimumWidth, zoom), TextRenderer.MeasureText(button.Text, font, Size.Empty,
+                TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width + DialogPixels(26, zoom)),
+            ManagerActionHeight(zoom / 100f, font));
+        button.Margin = new Padding(DialogPixels(3, zoom), DialogPixels(2, zoom), DialogPixels(3, zoom), 0);
+        button.TextAlign = ContentAlignment.MiddleCenter;
         button.MinimumSize = button.Size;
     }
 
-    private Button MakeImportDialogButton(string text, int minimumWidth = 96)
+    private Button MakeImportDialogButton(string text, int minimumWidth = 96) =>
+        MakeManagerDialogButton(text, minimumWidth, GetConfigValueFont(.6f), _uiZoomPercent);
+
+    private static Button MakeManagerDialogButton(string text, int minimumWidth, Font font, int zoom)
     {
         var button = new PreviewButton { Text = text, AutoEllipsis = true };
-        SizeManagerDialogButton(button, minimumWidth);
+        SizeManagerDialogButton(button, minimumWidth, font, zoom);
         StyleButton(button);
         button.EnabledChanged += (_, _) => StyleButton(button);
         return button;
@@ -3083,7 +3100,12 @@ internal sealed partial class MainForm : Form
     private void ApplyDialogChrome(Form dialog)
     {
         FitManagerDialog(dialog);
-        dialog.Icon = Icon;
+        ApplyManagerDialogSurface(dialog, Icon);
+    }
+
+    private static void ApplyManagerDialogSurface(Form dialog, Icon? icon)
+    {
+        if (icon is not null) dialog.Icon = icon;
         dialog.BackColor = MainBackground;
         dialog.ForeColor = PrimaryTextColor;
         ApplyThemeToControl(dialog, restyleButtons: true);
@@ -3683,7 +3705,7 @@ internal sealed partial class MainForm : Form
     {
         var choicePrompt = ManagerLocalization.Translate("Choose a DCS installation");
         var noInstall = ManagerLocalization.Translate("No local DCS installation found. Use Browse.");
-        var dialog = new Form
+        var dialog = new ManagerDialog(_uiZoomPercent)
         {
             Name = "MissionScriptingDialog",
             Text = "MissionScripting.lua",
@@ -3804,7 +3826,7 @@ internal sealed partial class MainForm : Form
 
     private void ShowAboutDialog()
     {
-        using var dialog = new Form
+        using var dialog = new ManagerDialog(_uiZoomPercent)
         {
             Text = ManagerLocalization.Translate("About"),
             StartPosition = FormStartPosition.CenterParent,
@@ -3925,7 +3947,7 @@ internal sealed partial class MainForm : Form
 
         using var reader = new StreamReader(stream, new System.Text.UTF8Encoding(false));
         var notices = reader.ReadToEnd();
-        using var dialog = new Form
+        using var dialog = new ManagerDialog(_uiZoomPercent)
         {
             Text = ManagerLocalization.Translate("Third-Party Licences"),
             StartPosition = FormStartPosition.CenterParent,
@@ -4433,6 +4455,11 @@ internal sealed partial class MainForm : Form
         }
     }
 
+    internal static (Color Surface, Color Text, Color Border) ManagerToolTipColors() =>
+        SystemInformation.HighContrast
+            ? (SystemColors.Info, SystemColors.InfoText, SystemColors.WindowFrame)
+            : (EditorBackground, PrimaryTextColor, ControlBorderColor);
+
     private static bool IsDarkPalette()
     {
         return MainBackground.GetBrightness() < 0.35f;
@@ -4577,10 +4604,10 @@ internal sealed partial class MainForm : Form
         listView.OwnerDraw = true;
         listView.DrawColumnHeader -= DrawListViewColumnHeader;
         listView.DrawColumnHeader += DrawListViewColumnHeader;
-        listView.DrawItem -= DrawListViewItemDefault;
-        listView.DrawItem += DrawListViewItemDefault;
-        listView.DrawSubItem -= DrawListViewSubItemDefault;
-        listView.DrawSubItem += DrawListViewSubItemDefault;
+        listView.DrawItem -= DrawListViewItem;
+        listView.DrawItem += DrawListViewItem;
+        listView.DrawSubItem -= DrawListViewSubItem;
+        listView.DrawSubItem += DrawListViewSubItem;
     }
 
     private static void DrawListViewColumnHeader(object? sender, DrawListViewColumnHeaderEventArgs e)
@@ -4600,14 +4627,32 @@ internal sealed partial class MainForm : Form
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
     }
 
-    private static void DrawListViewItemDefault(object? sender, DrawListViewItemEventArgs e)
+    private static void DrawListViewItem(object? sender, DrawListViewItemEventArgs e)
     {
-        e.DrawDefault = true;
+        if (sender is not ListView { View: View.Details })
+            DrawManagerListCell(e.Graphics, e.Bounds, e.Item.Text, e.Item.Font, e.Item.Selected, e.Item.Focused);
     }
 
-    private static void DrawListViewSubItemDefault(object? sender, DrawListViewSubItemEventArgs e)
+    private static void DrawListViewSubItem(object? sender, DrawListViewSubItemEventArgs e)
     {
-        e.DrawDefault = true;
+        if (e.Item is { } item && e.SubItem is { } cell)
+            DrawManagerListCell(e.Graphics, e.Bounds, cell.Text, cell.Font, item.Selected,
+                e.ColumnIndex == 0 && item.Focused && sender is ListView { Focused: true });
+    }
+
+    private static void DrawManagerListCell(Graphics graphics, Rectangle bounds, string text, Font font, bool selected, bool focused)
+    {
+        var highContrast = SystemInformation.HighContrast;
+        var fillColor = highContrast ? selected ? SystemColors.Highlight : SystemColors.Window
+            : selected ? SelectionBackground : EditorBackground;
+        var textColor = highContrast ? selected ? SystemColors.HighlightText : SystemColors.WindowText
+            : selected ? SelectionText : PrimaryTextColor;
+        using var fill = new SolidBrush(fillColor);
+        graphics.FillRectangle(fill, bounds);
+        bounds.Inflate(-5, 0);
+        TextRenderer.DrawText(graphics, text, font, bounds, textColor,
+            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        if (focused && bounds.Width > 0) ControlPaint.DrawFocusRectangle(graphics, bounds, textColor, fillColor);
     }
 
     private void HideCurrentGridSelectionHighlights()
@@ -4810,54 +4855,6 @@ internal sealed partial class MainForm : Form
         grid.BeginEdit(true);
     }
 
-    private static void StyleTabControl(TabControl tabControl)
-    {
-        tabControl.BackColor = MainBackground;
-        tabControl.DrawItem -= DrawTabControlItem;
-        if (IsDarkPalette())
-        {
-            tabControl.DrawMode = TabDrawMode.OwnerDrawFixed;
-            tabControl.DrawItem += DrawTabControlItem;
-        }
-        else
-        {
-            tabControl.DrawMode = TabDrawMode.Normal;
-        }
-
-        foreach (TabPage page in tabControl.TabPages)
-        {
-            page.BackColor = MainBackground;
-            page.ForeColor = PrimaryTextColor;
-            page.UseVisualStyleBackColor = false;
-        }
-    }
-
-    private static void DrawTabControlItem(object? sender, DrawItemEventArgs args)
-    {
-        if (sender is not TabControl tabControl || args.Index < 0 || args.Index >= tabControl.TabPages.Count)
-        {
-            return;
-        }
-
-        var selected = args.Index == tabControl.SelectedIndex;
-        var backColor = selected ? InputBackground : MainBackground;
-        var foreColor = selected ? PrimaryTextColor : HelpTextColor;
-        var bounds = args.Bounds;
-        using var backBrush = new SolidBrush(backColor);
-        args.Graphics.FillRectangle(backBrush, bounds);
-
-        TextRenderer.DrawText(
-            args.Graphics,
-            tabControl.TabPages[args.Index].Text,
-            tabControl.Font,
-            bounds,
-            foreColor,
-            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
-
-        using var borderPen = new Pen(BorderColor);
-        args.Graphics.DrawRectangle(borderPen, bounds.X, bounds.Y, bounds.Width - 1, bounds.Height - 1);
-    }
-
     private void HandleBrandClick()
     {
         var now = DateTime.UtcNow;
@@ -4916,7 +4913,7 @@ internal sealed partial class MainForm : Form
 
     private string? PromptForAdminPassword()
     {
-        using var dialog = new Form
+        using var dialog = new ManagerDialog(_uiZoomPercent)
         {
             Text = ManagerLocalization.Translate("Admin Designer"),
             StartPosition = FormStartPosition.CenterParent,
@@ -6374,7 +6371,7 @@ internal sealed partial class MainForm : Form
         string? selectedConfigFileName = null;
         FirstRunInstanceCandidate? selectedInstance = null;
 
-        using var dialog = new Form
+        using var dialog = new ManagerDialog(_uiZoomPercent)
         {
             Text = ManagerLocalization.Translate("Set up Foothold Config"),
             StartPosition = FormStartPosition.CenterParent,
@@ -6876,7 +6873,7 @@ internal sealed partial class MainForm : Form
 
     private (string? Path, bool AddAll) PromptForConfigPath(List<string> paths)
     {
-        using var dialog = new Form
+        using var dialog = new ManagerDialog(_uiZoomPercent)
         {
             Text = ManagerLocalization.Translate("Select Foothold Config"),
             StartPosition = FormStartPosition.CenterParent,
@@ -7381,7 +7378,7 @@ internal sealed partial class MainForm : Form
             .ToList();
         MissingInstanceRecovery result = new(MissingInstanceRecoveryKind.Cancel, null);
 
-        using var dialog = new Form
+        using var dialog = new ManagerDialog(_uiZoomPercent)
         {
             Text = ManagerLocalization.Translate("Switch Instance"),
             StartPosition = FormStartPosition.CenterParent,
@@ -7756,7 +7753,7 @@ internal sealed partial class MainForm : Form
     private (string Path, bool CopyCurrentConfig)? PromptForNewInstanceSource()
     {
         (string Path, bool CopyCurrentConfig)? result = null;
-        using var dialog = new Form
+        using var dialog = new ManagerDialog(_uiZoomPercent)
         {
             Text = ManagerLocalization.Translate("Add Foothold Instance"),
             StartPosition = FormStartPosition.CenterParent,
@@ -7901,7 +7898,7 @@ internal sealed partial class MainForm : Form
 
     private string? PromptForInstanceName(string configPath, string defaultName)
     {
-        using var dialog = new Form
+        using var dialog = new ManagerDialog(_uiZoomPercent)
         {
             Text = ManagerLocalization.Translate("Add Foothold Instance"),
             StartPosition = FormStartPosition.CenterParent,
@@ -8606,7 +8603,7 @@ internal sealed partial class MainForm : Form
 
         var instanceId = EnsureInstanceId(profile);
         var configFileName = GetCurrentConfigFileName(_document);
-        using var dialog = new Form
+        using var dialog = new ManagerDialog(_uiZoomPercent)
         {
             Text = ManagerLocalization.Translate("Presets — {0}", profile.Name),
             StartPosition = FormStartPosition.CenterParent,
@@ -8943,7 +8940,7 @@ internal sealed partial class MainForm : Form
             return null;
         }
 
-        using var dialog = new Form
+        using var dialog = new ManagerDialog(_uiZoomPercent)
         {
             Text = ManagerLocalization.Translate("Import Legacy Preset"),
             StartPosition = FormStartPosition.CenterParent,
@@ -9429,7 +9426,7 @@ internal sealed partial class MainForm : Form
     private void ShowCopyChangeDetails(CopyChange change)
     {
         var displayLabel = _localization.ConfigText(change.Key, "Label", change.Label);
-        using var dialog = new Form
+        using var dialog = new ManagerDialog(_uiZoomPercent)
         {
             Text = ManagerLocalization.Translate("{0} Difference", displayLabel),
             StartPosition = FormStartPosition.CenterParent,
@@ -9598,7 +9595,7 @@ internal sealed partial class MainForm : Form
     private List<CopyTargetPlan>? PromptForCopyTargets(List<CopyTargetPlan> plans, string sourcePath, string sourceConfigLabel)
     {
         using var categoryFont = new Font(Font, FontStyle.Bold);
-        using var dialog = new Form
+        using var dialog = new ManagerDialog(_uiZoomPercent)
         {
             Text = ManagerLocalization.Translate("Copy To Instances"),
             StartPosition = FormStartPosition.CenterParent,
@@ -15943,7 +15940,7 @@ internal sealed partial class MainForm : Form
     private string? PromptForText(string title, string labelText, string defaultText = "", string confirmText = "Add", bool password = false,
         IWin32Window? owner = null)
     {
-        using var dialog = new Form
+        using var dialog = new ManagerDialog(_uiZoomPercent)
         {
             Text = ManagerLocalization.Translate(title),
             StartPosition = FormStartPosition.CenterParent,
@@ -16002,7 +15999,7 @@ internal sealed partial class MainForm : Form
 
     private (string Aircraft, string Callsign)? PromptForCallsignRow(string defaultAircraft)
     {
-        using var dialog = new Form
+        using var dialog = new ManagerDialog(_uiZoomPercent)
         {
             Text = ManagerLocalization.Translate("Add callsign"),
             StartPosition = FormStartPosition.CenterParent,
@@ -16089,7 +16086,7 @@ internal sealed partial class MainForm : Form
 
     private string? PromptForHelpText(string title, string defaultText)
     {
-        using var dialog = new Form
+        using var dialog = new ManagerDialog(_uiZoomPercent)
         {
             Text = ManagerLocalization.Translate("Edit Help Text"),
             StartPosition = FormStartPosition.CenterParent,
@@ -17690,15 +17687,13 @@ internal sealed partial class MainForm : Form
 
     private Control BuildLayoutDesigner()
     {
-        var tabs = new TabControl
+        var tabs = new ManagerSectionTabs(this, ManagerLocalization.Translate("Admin Designer"))
         {
-            Dock = DockStyle.Top,
-            Height = Math.Max(440, Zoomed(410)),
-            Padding = new Point(8, 4)
+            Name = "DesignerLayoutTabs", Dock = DockStyle.Top, Height = Math.Max(480, Zoomed(570))
         };
-        var tab = new TabPage(ManagerLocalization.Lookup("Ui.Common.Layout"));
-        tabs.TabPages.Add(tab);
-        tabs.TabPages.Add(BuildCategoryOrderTab());
+        var tab = new Panel { Text = ManagerLocalization.Lookup("Ui.Common.Layout") };
+        tabs.AddPage(tab, "DesignerLayoutTab");
+        tabs.AddPage(BuildCategoryOrderTab(), "DesignerCategoryOrderTab");
 
         var panel = new TableLayoutPanel
         {
@@ -17816,9 +17811,9 @@ internal sealed partial class MainForm : Form
         return tabs;
     }
 
-    private TabPage BuildCategoryOrderTab()
+    private Panel BuildCategoryOrderTab()
     {
-        var tab = new TabPage(ManagerLocalization.Lookup("Ui.Designer.CategoryOrder"));
+        var tab = new Panel { Text = ManagerLocalization.Lookup("Ui.Designer.CategoryOrder") };
         var panel = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
@@ -18309,7 +18304,7 @@ internal sealed partial class MainForm : Form
             return null;
         }
 
-        using var dialog = new Form
+        using var dialog = new ManagerDialog(_uiZoomPercent)
         {
             Text = title,
             StartPosition = FormStartPosition.CenterParent,
@@ -18398,7 +18393,7 @@ internal sealed partial class MainForm : Form
 
     private DesignerItem? PromptForLayoutItem(List<DesignerItem> candidates)
     {
-        using var dialog = new Form
+        using var dialog = new ManagerDialog(_uiZoomPercent)
         {
             Text = ManagerLocalization.Translate("Add Layout Item"),
             StartPosition = FormStartPosition.CenterParent,
@@ -20951,7 +20946,7 @@ internal sealed partial class MainForm : Form
     private string? PromptForMizConfigFileName(string mizPath, List<string> configFileNames)
     {
         using var modal = _loadingScreen?.SuspendForModal();
-        using var dialog = new Form
+        using var dialog = new ManagerDialog(_uiZoomPercent)
         {
             Text = ManagerLocalization.Translate("Select MIZ Config"),
             StartPosition = FormStartPosition.CenterParent,
@@ -21840,7 +21835,7 @@ internal sealed partial class MainForm : Form
 
     private RestoreDefaultsSelection? PromptForRestoreDefaultsSelection(List<StoredMizDefaultsInfo> defaults, ConfigDocument currentDocument)
     {
-        using var dialog = new Form
+        using var dialog = new ManagerDialog(_uiZoomPercent)
         {
             Text = ManagerLocalization.Translate("Restore Config Defaults"),
             StartPosition = FormStartPosition.CenterParent,
@@ -22438,7 +22433,7 @@ internal sealed partial class MainForm : Form
 
     private StoredMizDefaultsInfo? PromptForStoredMizDefaults(List<StoredMizDefaultsInfo> defaults)
     {
-        using var dialog = new Form
+        using var dialog = new ManagerDialog(_uiZoomPercent)
         {
             Text = ManagerLocalization.Translate("Restore Config Defaults"),
             StartPosition = FormStartPosition.CenterParent,
@@ -24138,7 +24133,7 @@ internal sealed partial class MainForm : Form
         string message = "Review the values that will be imported before values are loaded into the editor.",
         string confirmText = "Import")
     {
-        using var dialog = new Form
+        using var dialog = new ManagerDialog(_uiZoomPercent)
         {
             Text = title,
             StartPosition = FormStartPosition.CenterParent,
@@ -24980,16 +24975,12 @@ internal sealed partial class MainForm : Form
         previewPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         previewFrame.Controls.Add(previewPanel);
 
-        var previewTabs = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = false,
-            AutoScroll = true,
-            BackColor = EditorBackground,
-            Margin = new Padding(0),
-            Padding = new Padding(0, 0, 0, Zoomed(6))
-        };
+        var previewTabs = MakeAiFlightTabStrip(ManagerLocalization.Translate("Config review details"));
+        previewTabs.Dock = DockStyle.Fill;
+        previewTabs.WrapContents = false;
+        previewTabs.AutoScroll = true;
+        previewTabs.BackColor = EditorBackground;
+        previewTabs.Margin = Padding.Empty;
         previewPanel.Controls.Add(previewTabs, 0, 0);
         PopupScrollbarWindow.AttachToDialogControl(previewTabs);
 
@@ -25009,15 +25000,17 @@ internal sealed partial class MainForm : Form
         previewPanel.Controls.Add(previewBox, 0, 1);
         PopupScrollbarWindow.AttachToDialogControl(previewBox);
 
-        var previewTabText = new Dictionary<Button, string>();
+        var previewTabText = new Dictionary<PreviewButton, string>();
 
-        Button AddPreviewTab(string tabTitle, string tabText, string? captionKey = null)
+        PreviewButton AddPreviewTab(string tabTitle, string tabText, string? captionKey = null)
         {
-            var button = MakeImportDialogButton(
-                captionKey is null ? ManagerLocalization.Translate(tabTitle) : ManagerLocalization.Lookup(captionKey), 90);
+            var caption = captionKey is null ? tabTitle : ManagerLocalization.Lookup(captionKey);
+            PreviewButton button = null!;
+            button = MakeAiFlightNavigationButton(caption, "ConfigReviewTab:" + tabTitle, topTab: true, () => SelectPreviewTab(button));
+            button.AccessibleRole = AccessibleRole.PageTab;
             button.Tag = tabTitle;
             previewTabText[button] = tabText;
-            button.Click += (_, _) => SelectPreviewTab(button);
+
             previewTabs.Controls.Add(button);
             return button;
         }
@@ -25031,7 +25024,7 @@ internal sealed partial class MainForm : Form
             previewBox.ForeColor = PrimaryTextColor;
         }
 
-        void SelectPreviewTab(Button selectedButton)
+        void SelectPreviewTab(PreviewButton selectedButton)
         {
             RefreshPreviewChrome();
             var body = previewTabText[selectedButton];
@@ -25039,18 +25032,10 @@ internal sealed partial class MainForm : Form
                 Regex.Replace(body, @"(?m)^([ \t]*)NEW  ([^\r\n]*)", match =>
                     match.Groups[1].Value + ManagerLocalization.Translate("NEW  {0}", match.Groups[2].Value));
             foreach (var button in previewTabText.Keys)
-            {
-                StyleButton(button);
-                if (button == selectedButton)
-                {
-                    button.BackColor = SelectionBackground;
-                    button.ForeColor = SelectionText;
-                    button.FlatAppearance.BorderColor = SelectionBackground;
-                }
-            }
+                button.SelectionEmphasis = button == selectedButton;
         }
 
-        Button summaryButton = importScope is null ? AddPreviewTab("Summary", previewText) : null!;
+        PreviewButton summaryButton = importScope is null ? AddPreviewTab("Summary", previewText) : null!;
 
         if (importScope is null && infoTabs is not null)
         {
@@ -25127,7 +25112,7 @@ internal sealed partial class MainForm : Form
                 detailsDirty = true;
                 return;
             }
-            var selectedTitle = previewTabText.Keys.FirstOrDefault(button => button.BackColor == SelectionBackground)?.Tag as string ?? "Summary";
+            var selectedTitle = previewTabText.Keys.FirstOrDefault(button => button.SelectionEmphasis)?.Tag as string ?? "Summary";
             if (rebuildTabs)
             {
                 foreach (var button in previewTabText.Keys.ToList()) button.Dispose();

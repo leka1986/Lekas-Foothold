@@ -15,7 +15,7 @@ internal sealed partial class SignedReleaseService
         ConfigSearchIndex.cs ControlTreeDisposer.cs DcsWeatherCatalog.cs DebouncedSearchQuery.cs
         DuplicateTableRepair.cs ExperimentBootstrap.cs GitHubUpdateChecker.cs GuiMetadata.cs LoadingScreenController.cs
         LoadingScreenForm.cs LuaSyntaxValidator.cs LuaSyntaxValidatorRegressionSelfTest.cs MainForm.CategoryNavigation.cs
-        MainForm.cs MainForm.DropdownTypography.cs MainForm.EquipmentAccessibility.cs MainForm.GridChanges.cs MainForm.IncrementalRefresh.cs MainForm.InputChrome.cs MainForm.InstanceImports.cs MainForm.ManagerDataFolder.cs MainForm.ManualDownload.cs MainForm.RemoteNodes.cs
+        MainForm.cs MainForm.DialogPresentation.cs MainForm.FilePicker.cs MainForm.Messages.cs MainForm.DropdownTypography.cs MainForm.EquipmentAccessibility.cs MainForm.GridChanges.cs MainForm.IncrementalRefresh.cs MainForm.InputChrome.cs MainForm.InstanceImports.cs MainForm.ManagerDataFolder.cs MainForm.ManualDownload.cs MainForm.RemoteNodes.cs
         MainForm.LinkedTable.cs MainForm.LoadingOperations.cs MainForm.ManagedLists.cs MainForm.NewVisibility.cs
         MainForm.AiFlights.cs MainForm.AircraftWeaponsTabs.cs MainForm.DifficultyAdvanced.cs MainForm.OptionsChanged.cs MainForm.PerformanceProbe.cs MainForm.PopupScrollbars.cs MainForm.PreviewAppearance.cs
         MainForm.PreviewStartup.cs MainForm.RequiredAircraft.cs MainForm.RequiredValues.cs MainForm.Scrollbars.cs

@@ -120,6 +120,16 @@ internal sealed class MissionCopyCatalog
 
     internal Transition? Find(MissionVersionStamp stamp) => _rules.GetValueOrDefault(stamp);
 
+    // Narrow the candidates only. The plan must still prove an exact Config body.
+    internal MissionVersionStamp? UnstampedCandidate(string path,IReadOnlySet<string> members)
+    {
+        var name=Path.GetFileNameWithoutExtension(path);
+        var matches=_rules.Where(entry=>entry.Value.Layout is not null &&
+            Regex.IsMatch(name,@"(?<![\d.])"+Regex.Escape(entry.Key.Version)+@"(?![\d.])") &&
+            entry.Value.Scripts.Values.All(script=>members.Contains(Root+script))).Take(2).ToArray();
+        return matches.Length==1 ? matches[0].Key : null;
+    }
+
     // Called on the inventory worker only, once per encountered transition.
     internal MissionCopyPlan Prepare(Transition rule, CancellationToken token)
     {

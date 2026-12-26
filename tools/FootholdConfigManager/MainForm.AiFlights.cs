@@ -220,6 +220,159 @@ internal sealed partial class MainForm
         return button;
     }
 
+    private FlowLayoutPanel MakeAiFlightTabStrip(string accessibleName)
+    {
+        var tabs = new FlowLayoutPanel
+        {
+            AccessibleName = accessibleName, AccessibleRole = AccessibleRole.PageTabList,
+            Margin = new Padding(0, 0, 0, Zoomed(12)), Padding = new Padding(0, 0, 0, 1)
+        };
+        tabs.Paint += (_, args) =>
+        {
+            using var pen = new Pen(AiFlightEdgeColor);
+            args.Graphics.DrawLine(pen, 0, tabs.Height - 1, tabs.Width, tabs.Height - 1);
+        };
+        return tabs;
+    }
+
+    internal sealed class ManagerSectionTabs : Panel
+    {
+        private readonly MainForm _owner;
+        private readonly FlowLayoutPanel _navigation;
+        private readonly Panel _pages;
+        private Control? _trailingAction;
+        private bool _layingOut;
+        private readonly List<(Control Page, PreviewButton Tab)> _entries = [];
+        private int _selected = -1;
+
+        internal ManagerSectionTabs(MainForm owner, string accessibleName)
+        {
+            _owner = owner;
+            Margin = Padding.Empty;
+            SetStyle(ControlStyles.OptimizedDoubleBuffer, true);
+            _navigation = owner.MakeAiFlightTabStrip(accessibleName);
+            _pages = new Panel { Margin = Padding.Empty };
+            Controls.Add(_navigation);
+            Controls.Add(_pages);
+        }
+
+        internal int PageCount => _entries.Count;
+        internal Control? SelectedTab => _selected < 0 ? null : _entries[_selected].Page;
+        internal event EventHandler? Selecting;
+        internal event EventHandler? SelectedIndexChanged;
+
+        internal int SelectedIndex
+        {
+            get => _selected;
+            set
+            {
+                if (_entries.Count == 0) return;
+                var next = Math.Clamp(value, 0, _entries.Count - 1);
+                if (next == _selected) return;
+                Selecting?.Invoke(this, EventArgs.Empty);
+                if (_selected >= 0)
+                {
+                    var previous = _entries[_selected];
+                    previous.Page.Hide();
+                    previous.Tab.SelectionEmphasis = previous.Tab.TabStop = false;
+                }
+                _selected = next;
+                var selected = _entries[next];
+                selected.Page.Show();
+                selected.Tab.SelectionEmphasis = selected.Tab.TabStop = true;
+                SelectedIndexChanged?.Invoke(this, EventArgs.Empty);
+                _pages.PerformLayout();
+                selected.Page.PerformLayout();
+            }
+        }
+
+        internal void AddPage(Control page, string name)
+        {
+            var index = _entries.Count;
+            var tab = _owner.MakeAiFlightNavigationButton(page.Text, name, topTab: true, () => SelectedIndex = index);
+            tab.AccessibleRole = AccessibleRole.PageTab;
+            tab.TabStop = false;
+            tab.PreviewKeyDown += (_, args) =>
+            {
+                if (args.KeyCode is Keys.Left or Keys.Right or Keys.Home or Keys.End)
+                    args.IsInputKey = true;
+            };
+            tab.KeyDown += (_, args) =>
+            {
+                var target = args.KeyCode switch
+                {
+                    Keys.Left => (SelectedIndex + PageCount - 1) % PageCount,
+                    Keys.Right => (SelectedIndex + 1) % PageCount,
+                    Keys.Home => 0,
+                    Keys.End => PageCount - 1,
+                    _ => -1
+                };
+                if (target < 0) return;
+                SelectAndFocus(target);
+                args.Handled = true;
+            };
+            page.TextChanged += (_, _) =>
+            {
+                tab.Text = page.Text;
+                PerformLayout();
+            };
+            page.Dock = DockStyle.Fill;
+            page.Hide();
+            _entries.Add((page, tab));
+            _navigation.Controls.Add(tab);
+            _pages.Controls.Add(page);
+            if (_selected < 0) SelectedIndex = 0;
+            PerformLayout();
+        }
+
+        internal void AddTrailingAction(Control action)
+        {
+            _trailingAction = action;
+            Controls.Add(action);
+            action.SizeChanged += (_, _) => PerformLayout();
+            PerformLayout();
+        }
+
+        protected override void OnLayout(LayoutEventArgs levent)
+        {
+            base.OnLayout(levent);
+            if (_navigation is null || _layingOut) return;
+            _layingOut = true;
+            try
+            {
+                var padding = _owner.Zoomed(6);
+                var actionWidth = _trailingAction is { Visible: true } action ? action.Width + padding : 0;
+                var tabWidth = Math.Max(1, ClientSize.Width - actionWidth);
+                var tabsHeight = _navigation.GetPreferredSize(new Size(tabWidth, 0)).Height;
+                var headerHeight = Math.Max(tabsHeight, _trailingAction?.Height ?? 0);
+                _navigation.SetBounds(0, 0, tabWidth, headerHeight);
+                if (_trailingAction is not null)
+                    _trailingAction.Location = new Point(Math.Max(0, ClientSize.Width - _trailingAction.Width), 0);
+                var contentTop = headerHeight + _navigation.Margin.Bottom;
+                _pages.SetBounds(0, contentTop, ClientSize.Width, Math.Max(0, ClientSize.Height - contentTop));
+                _pages.PerformLayout();
+            }
+            finally { _layingOut = false; }
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (_entries.Count > 1 && keyData is (Keys.Control | Keys.Tab) or (Keys.Control | Keys.Shift | Keys.Tab))
+            {
+                var step = (keyData & Keys.Shift) == 0 ? 1 : -1;
+                SelectAndFocus((SelectedIndex + PageCount + step) % PageCount);
+                return true;
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        private void SelectAndFocus(int index)
+        {
+            SelectedIndex = index;
+            _entries[index].Tab.Focus();
+        }
+    }
+
     private sealed class AiFlightRoleView : Panel
     {
         private readonly MainForm _owner;
@@ -238,16 +391,7 @@ internal sealed partial class MainForm
             Margin = Padding.Empty;
             SetStyle(ControlStyles.OptimizedDoubleBuffer, true);
 
-            _tabsRow = new FlowLayoutPanel
-            {
-                AccessibleName = ManagerLocalization.Translate("Flight role"),
-                Margin = new Padding(0, 0, 0, owner.Zoomed(12)), Padding = new Padding(0, 0, 0, 1)
-            };
-            _tabsRow.Paint += (_, args) =>
-            {
-                using var pen = new Pen(AiFlightEdgeColor);
-                args.Graphics.DrawLine(pen, 0, _tabsRow.Height - 1, _tabsRow.Width, _tabsRow.Height - 1);
-            };
+            _tabsRow = owner.MakeAiFlightTabStrip(ManagerLocalization.Translate("Flight role"));
             foreach (var (label, _, _) in AiFlightRoles)
             {
                 var button = owner.MakeAiFlightNavigationButton(label, "AiFlightRole:" + label, topTab: true,

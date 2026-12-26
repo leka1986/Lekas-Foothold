@@ -34,7 +34,7 @@ internal sealed partial class WeatherWindow
         return dialog.FileName;
     }
 
-    private TabPage BuildMizImportTab()
+    private Panel BuildMizImportTab()
     {
         var content = new TableLayoutPanel
         {
@@ -68,7 +68,7 @@ internal sealed partial class WeatherWindow
         _importOptions.CheckedChanged += (_, _) => UpdateSelection();
         var viewport = new Panel { Name = "MissionImportScroll", AutoScroll = true };
         viewport.Controls.Add(content);
-        var page = BindText(new TabPage { Padding = new Padding(S(12)) }, () => ManagerLocalization.Translate("Import MIZ"));
+        var page = BindText(new Panel { Padding = new Padding(S(12)) }, () => ManagerLocalization.Translate("Import MIZ"));
         page.Controls.Add(new WeatherScrollHost(viewport) { Dock = DockStyle.Fill });
         return page;
     }

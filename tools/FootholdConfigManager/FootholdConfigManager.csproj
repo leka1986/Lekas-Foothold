@@ -18,7 +18,11 @@
   </PropertyGroup>
   <PropertyGroup Condition="'$(FootholdBuildMode)' == 'admin'">
     <DefineConstants>$(DefineConstants);FOOTHOLD_ADMIN_BUILD</DefineConstants>
+    <FootholdAdminUnlockFile Condition="'$(LocalAppData)' != ''">$(LocalAppData)/Foothold Manager Build/AdminUnlock.bin</FootholdAdminUnlockFile>
   </PropertyGroup>
+  <ItemGroup Condition="'$(FootholdBuildMode)' == 'admin' And Exists('$(FootholdAdminUnlockFile)')">
+    <EmbeddedResource Include="$(FootholdAdminUnlockFile)" LogicalName="FootholdConfigManager.AdminUnlock" />
+  </ItemGroup>
   <PropertyGroup Condition="'$(FootholdLocalizationPreview)' == 'true'">
     <DefineConstants>$(DefineConstants);FOOTHOLD_LOCALIZATION_PREVIEW</DefineConstants>
   </PropertyGroup>

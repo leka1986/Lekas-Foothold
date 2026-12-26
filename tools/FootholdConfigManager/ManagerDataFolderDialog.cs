@@ -212,7 +212,7 @@ internal sealed partial class MainForm
                     return;
                 }
 
-                using var review = new Form
+                using var review = new ManagerDialog(_zoom)
                 {
                     Text = Text, Font = Font, StartPosition = FormStartPosition.CenterParent,
                     FormBorderStyle = FormBorderStyle.FixedDialog, ShowInTaskbar = false,

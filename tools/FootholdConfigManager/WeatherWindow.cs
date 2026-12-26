@@ -30,8 +30,12 @@ internal sealed partial class WeatherWindow : Form
     private Task? _initializationTask;
     private IWin32Window DialogOwner => TopLevel ? this : TopLevelControl ?? this;
 
-    public WeatherWindow(string? missionScripting, Font font, Func<string, Action, Button> makeButton, Action<Form> style, float uiScale = 1, Func<string?>? eraProvider = null)
+    public WeatherWindow(MainForm owner, string? missionScripting, Font font, Func<string, Action, Button> makeButton, Action<Form> style, float uiScale = 1, Func<string?>? eraProvider = null)
     {
+        _workspaceTabs = new MainForm.ManagerSectionTabs(owner, ManagerLocalization.Translate("Mission settings"))
+        {
+            Name = "MissionWorkspaceTabs", Dock = DockStyle.Fill
+        };
         _missionScripting = missionScripting;
         _makeButton = makeButton;
         _style = style;
@@ -156,12 +160,12 @@ internal sealed partial class WeatherWindow : Form
         if (ViewsPrepared) return;
         var windowHandle = Handle;
         var catalog = _catalog;
-        var tabs = Descendants(_workspaceTabs).OfType<TabControl>().Prepend(_workspaceTabs)
+        var tabs = Descendants(_workspaceTabs).OfType<MainForm.ManagerSectionTabs>().Prepend(_workspaceTabs)
             .Select(tab => (Control: tab, Selected: tab.SelectedIndex)).ToArray();
         try
         {
             foreach (var tab in tabs)
-                for (var index = 0; index < tab.Control.TabPages.Count; index++)
+                for (var index = 0; index < tab.Control.PageCount; index++)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     ObjectDisposedException.ThrowIf(IsDisposed, this);
@@ -201,7 +205,6 @@ internal sealed partial class WeatherWindow : Form
         _zoomGeometry.Remove(this);
         _close.Text = ManagerLocalization.Translate("Back to Config");
         MainForm.SizeNavigationButton(_close, Font, _uiScale);
-        _workspaceTabs.ItemSize = new Size(_workspaceTabs.ItemSize.Width, _close.Height + S(6));
         _zoomGeometry.Remove(_close);
     }
 
@@ -497,7 +500,7 @@ internal sealed partial class WeatherWindow : Form
         {
             if (!_profileStorageAvailable) throw new InvalidDataException(_startupWarning?.Invoke() ?? ManagerLocalization.Translate("Weather profile storage is unavailable."));
             var settings = ReadSettings();
-            using var dialog = new Form { Text = ManagerLocalization.Translate("Save weather profile"), StartPosition = FormStartPosition.CenterParent,
+            using var dialog = new MainForm.ManagerDialog((int)Math.Round(_uiScale * 100)) { Text = ManagerLocalization.Translate("Save weather profile"), StartPosition = FormStartPosition.CenterParent,
                 ClientSize = new Size(S(420), S(150)), MinimumSize = new Size(S(420), 0), AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink, Font = Font, MinimizeBox = false, MaximizeBox = false };
             var name = new TextBox { Name = "WeatherProfileSaveName", Dock = DockStyle.Top, Margin = new Padding(0, 8, 0, 12) };

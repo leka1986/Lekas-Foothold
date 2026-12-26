@@ -7,10 +7,10 @@ internal sealed partial class MainForm
         public override string ToString() => Template.Asset.Name + " · " + Template.Name;
     }
 
-    private Form CreateMissionDownloadDialog(string title, string action, Control body, out Button confirm)
+    private ManagerDialog CreateMissionDownloadDialog(string title, string action, Control body, out Button confirm)
     {
         var area = Screen.FromControl(this).WorkingArea;
-        var dialog = new Form { Text = title, Name = "MissionDownloadReview", StartPosition = FormStartPosition.CenterParent,
+        var dialog = new ManagerDialog(_uiZoomPercent) { Text = title, Name = "MissionDownloadReview", StartPosition = FormStartPosition.CenterParent,
             Font = Font, AutoScaleMode = AutoScaleMode.None, ShowInTaskbar = false, MinimizeBox = false, MaximizeBox = false,
             ClientSize = new Size(Math.Min(Zoomed(880), area.Width - 50), Math.Min(Zoomed(590), area.Height - 90)) };
         var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Padding = new Padding(Zoomed(16)) };
@@ -75,9 +75,9 @@ internal sealed partial class MainForm
         dialog.Name = "MissionFilesRecovery";
         dialog.Font = dialogFont;
         dialog.FormBorderStyle = FormBorderStyle.FixedDialog;
-        dialog.ClientSize = new Size(width, dialog.ClientSize.Height);
+        dialog.BodySize = new Size(width, dialog.BodySize.Height);
         dialog.Disposed += (_, _) => { headingFont.Dispose(); dialogFont.Dispose(); };
-        var layout = (TableLayoutPanel)dialog.Controls[0];
+        var layout = (TableLayoutPanel)dialog.BodyControls[0];
         layout.RowStyles[0].SizeType = SizeType.AutoSize;
         body.Dock = DockStyle.Top;
         var actions = (FlowLayoutPanel)layout.GetControlFromPosition(0, 1)!;
@@ -119,7 +119,7 @@ internal sealed partial class MainForm
         void FitHeight()
         {
             layout.PerformLayout();
-            dialog.ClientSize = new Size(width, Math.Min(area.Height - Zoomed(60),
+            dialog.BodySize = new Size(width, Math.Min(area.Height - Zoomed(60),
                 layout.GetPreferredSize(new Size(width, 0)).Height));
         }
         glyph.Paint += (_, e) =>
@@ -137,30 +137,6 @@ internal sealed partial class MainForm
             e.Graphics.FillEllipse(brush, bounds); e.Graphics.DrawEllipse(pen, bounds);
             TextRenderer.DrawText(e.Graphics, success ? "✓" : "!", headingFont, glyph.ClientRectangle, ink,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
-        };
-        void SetCorners()
-        {
-            const int cornerPreference = 33;
-            const int round = 2;
-            if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
-            {
-                if (!SystemInformation.HighContrast)
-                {
-                    var caption = ColorTranslator.ToWin32(EditorBackground);
-                    var text = ColorTranslator.ToWin32(PrimaryTextColor);
-                    DwmSetWindowAttribute(dialog.Handle, 35, ref caption, sizeof(int));
-                    DwmSetWindowAttribute(dialog.Handle, 36, ref text, sizeof(int));
-                }
-                var preference = round;
-                if (DwmSetWindowAttribute(dialog.Handle, cornerPreference, ref preference, sizeof(int)) == 0) return;
-            }
-            using var shape = ConfigSearchSurface.RoundedRectangle(new RectangleF(0, 0, dialog.Width, dialog.Height), Zoomed(6));
-            dialog.Region = new Region(shape);
-        }
-        dialog.HandleCreated += (_, _) => SetCorners();
-        dialog.SizeChanged += (_, _) =>
-        {
-            if (dialog.IsHandleCreated && dialog.Region is not null) SetCorners();
         };
         dialog.Shown += (_, _) => { FitHeight(); name.Select(); name.SelectionStart = name.TextLength; };
         dialog.FormClosing += (_, e) => { if (busy && e.CloseReason == CloseReason.UserClosing) e.Cancel = true; };
@@ -307,8 +283,8 @@ internal sealed partial class MainForm
         dialog.Disposed += (_, _) => headingFont.Dispose();
         dialog.FormBorderStyle = FormBorderStyle.FixedDialog;
         var area = Screen.FromControl(this).WorkingArea;
-        dialog.ClientSize = new Size(Math.Min((int)Math.Round(660 * scale), area.Width - 50), dialog.ClientSize.Height);
-        var root = (TableLayoutPanel)dialog.Controls[0];
+        dialog.BodySize = new Size(Math.Min((int)Math.Round(660 * scale), area.Width - 50), dialog.BodySize.Height);
+        var root = (TableLayoutPanel)dialog.BodyControls[0];
         root.Padding = new Padding((int)Math.Round(18 * scale));
         root.RowStyles[0].SizeType = SizeType.AutoSize;
         body.AutoSize = true; body.AutoSizeMode = AutoSizeMode.GrowAndShrink; body.Dock = DockStyle.Top; body.Margin = Padding.Empty;
@@ -341,8 +317,8 @@ internal sealed partial class MainForm
         void FitHeight()
         {
             root.PerformLayout(); body.PerformLayout();
-            var height = root.GetPreferredSize(new Size(dialog.ClientSize.Width, 0)).Height;
-            dialog.ClientSize = new Size(dialog.ClientSize.Width, Math.Min(area.Height - (int)Math.Round(60 * scale), height + (int)Math.Round(4 * scale)));
+            var height = root.GetPreferredSize(new Size(dialog.BodySize.Width, 0)).Height;
+            dialog.BodySize = new Size(dialog.BodySize.Width, Math.Min(area.Height - (int)Math.Round(60 * scale), height + (int)Math.Round(4 * scale)));
         }
         confirm.DialogResult = DialogResult.None;
         var sourcePrefix = sourceContext is null ? "" : ManagerLocalization.Translate("Source: {0}", sourceContext) + Environment.NewLine;
@@ -398,7 +374,7 @@ internal sealed partial class MainForm
                 : ManagerLocalization.Translate("Overwrite replaces this mission after validation. Change name returns to the filename editor and keeps your typed name.") }, 0, 1);
         var dialog = CreateMissionDownloadDialog(ManagerLocalization.Translate("Mission already exists"), ManagerLocalization.Translate("Overwrite"), body, out var overwrite);
         dialog.Name = "MissionDownloadConflict";
-        dialog.ClientSize = new Size(Math.Min(dialog.ClientSize.Width, Zoomed(640)), Math.Min(dialog.ClientSize.Height, Zoomed(260)));
+        dialog.BodySize = new Size(Math.Min(dialog.BodySize.Width, Zoomed(640)), Math.Min(dialog.BodySize.Height, Zoomed(260)));
         overwrite.Name = "MissionDownloadOverwrite";
         overwrite.Enabled = !warehouseSource;
         var rename = MakeImportDialogButton(ManagerLocalization.Translate("Change name"), 110);

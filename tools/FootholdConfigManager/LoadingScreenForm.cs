@@ -119,48 +119,59 @@ internal sealed class LoadingScreenForm : Form
         args.Graphics.DrawImage(_photo, destination, PhotoSourceBounds, GraphicsUnit.Pixel);
     }
 
-    private sealed class LoadingIndicator : Control
+}
+
+internal sealed class LoadingIndicator : Control
+{
+    private readonly System.Windows.Forms.Timer _animation = new() { Interval = 50 };
+    private int _phase;
+    private int _completed;
+    private int? _total;
+
+    internal LoadingIndicator()
     {
-        private readonly System.Windows.Forms.Timer _animation = new() { Interval = 50 };
-        private int _phase;
-        private int _completed;
-        private int? _total;
+        DoubleBuffered = true;
+        BackColor = Color.FromArgb(28, 65, 68);
+        ForeColor = Color.FromArgb(26, 201, 190);
+        _animation.Tick += (_, _) => { _phase = (_phase + Math.Max(1, DeviceDpi / 24)) % Math.Max(1, Width + Width / 4); Invalidate(); };
+    }
 
-        internal LoadingIndicator()
-        {
-            DoubleBuffered = true;
-            BackColor = Color.FromArgb(28, 65, 68);
-            _animation.Tick += (_, _) => { _phase = (_phase + Math.Max(1, DeviceDpi / 24)) % Math.Max(1, Width + Width / 4); Invalidate(); };
-        }
+    internal void Report(LoadingProgress progress)
+    {
+        _total = progress.Total is > 0 ? progress.Total : null;
+        _completed = _total is { } total ? Math.Clamp(progress.Completed, 0, total) : 0;
+        AccessibleDescription = _total is { } count ? ManagerLocalization.Translate("{0} of {1}", _completed, count) : ManagerLocalization.Translate("Working");
+        _animation.Enabled = Visible && _total is null;
+        Invalidate();
+    }
 
-        internal void Report(LoadingProgress progress)
-        {
-            _total = progress.Total is > 0 ? progress.Total : null;
-            _completed = _total is { } total ? Math.Clamp(progress.Completed, 0, total) : 0;
-            AccessibleDescription = _total is { } count ? ManagerLocalization.Translate("{0} of {1}", _completed, count) : ManagerLocalization.Translate("Working");
-            _animation.Enabled = Visible && _total is null;
-            Invalidate();
-        }
+    internal void ClearProgress()
+    {
+        _completed = 0;
+        _total = 1;
+        AccessibleDescription = ManagerLocalization.Translate("Idle");
+        _animation.Stop();
+        Invalidate();
+    }
 
-        protected override void OnVisibleChanged(EventArgs args)
-        {
-            base.OnVisibleChanged(args);
-            _animation.Enabled = Visible && _total is null;
-        }
+    protected override void OnVisibleChanged(EventArgs args)
+    {
+        base.OnVisibleChanged(args);
+        _animation.Enabled = Visible && _total is null;
+    }
 
-        protected override void OnPaint(PaintEventArgs args)
-        {
-            base.OnPaint(args);
-            using var brush = new SolidBrush(Color.FromArgb(26, 201, 190));
-            if (_total is { } total) args.Graphics.FillRectangle(brush, 0, 0, (int)((long)Width * _completed / total), Height);
-            else args.Graphics.FillRectangle(brush, _phase - Width / 4, 0, Math.Max(1, Width / 4), Height);
-        }
+    protected override void OnPaint(PaintEventArgs args)
+    {
+        base.OnPaint(args);
+        using var brush = new SolidBrush(ForeColor);
+        if (_total is { } total) args.Graphics.FillRectangle(brush, 0, 0, (int)((long)Width * _completed / total), Height);
+        else args.Graphics.FillRectangle(brush, _phase - Width / 4, 0, Math.Max(1, Width / 4), Height);
+    }
 
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing) _animation.Dispose();
-            base.Dispose(disposing);
-        }
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _animation.Dispose();
+        base.Dispose(disposing);
     }
 }
 

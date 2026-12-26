@@ -129,7 +129,7 @@ internal sealed partial class MainForm
     {
         confirmed = UnreviewedAutomaticAircraft();
         if (confirmed.Count == 0) return true;
-        using var dialog = new Form
+        using var dialog = new ManagerDialog(_uiZoomPercent)
         {
             Text = ManagerLocalization.Translate("Review automatic aircraft changes"), StartPosition = FormStartPosition.CenterParent,
             ShowInTaskbar = false, MinimizeBox = false, MaximizeBox = false,

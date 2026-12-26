@@ -1,6 +1,5 @@
 // Route existing and future Manager prompts through the same desktop controls.
 global using MessageBox = FootholdConfigManager.MainForm.ManagerMessageBox;
-using NativeMessageBox = System.Windows.Forms.MessageBox;
 
 namespace FootholdConfigManager;
 
@@ -8,49 +7,51 @@ internal sealed partial class MainForm
 {
     internal static class ManagerMessageBox
     {
-        // Startup failures and standalone updater processes have no Manager window or palette.
         internal static DialogResult Show(string text, string caption, MessageBoxButtons buttons, MessageBoxIcon icon,
             MessageBoxDefaultButton defaultButton = MessageBoxDefaultButton.Button1) =>
-            NativeMessageBox.Show(text, caption, buttons, icon, defaultButton);
+            Show(null, text, caption, buttons, icon, defaultButton);
 
-        internal static DialogResult Show(IWin32Window owner, string text, string caption, MessageBoxButtons buttons = MessageBoxButtons.OK,
+        internal static DialogResult Show(IWin32Window? owner, string text, string caption, MessageBoxButtons buttons = MessageBoxButtons.OK,
             MessageBoxIcon icon = MessageBoxIcon.None, MessageBoxDefaultButton defaultButton = MessageBoxDefaultButton.Button1)
         {
-            var window = (owner as Control)?.FindForm();
-            while (window is not null && window is not MainForm) window = window.Owner;
-            if (window is not MainForm manager || manager.IsDisposed || manager.InvokeRequired || SystemInformation.HighContrast)
-                return NativeMessageBox.Show(owner, text, caption, buttons, icon, defaultButton);
-
-            DialogResult[] choices = buttons switch
+            return RunManagerDialog(owner, (context, actualOwner) =>
             {
-                MessageBoxButtons.OK => [DialogResult.OK],
-                MessageBoxButtons.OKCancel => [DialogResult.OK, DialogResult.Cancel],
-                MessageBoxButtons.YesNo => [DialogResult.Yes, DialogResult.No],
-                MessageBoxButtons.YesNoCancel => [DialogResult.Yes, DialogResult.No, DialogResult.Cancel],
-                _ => []
-            };
-            if (choices.Length == 0) return NativeMessageBox.Show(owner, text, caption, buttons, icon, defaultButton);
-            var focus = defaultButton switch
-            {
-                MessageBoxDefaultButton.Button2 => 1,
-                MessageBoxDefaultButton.Button3 => 2,
-                _ => 0
-            };
-            using var dialog = manager.CreateManagerPrompt(caption, text, icon, choices, focus);
-            var answer = dialog.ShowDialog(owner);
-            return choices.Length == 1 ? DialogResult.OK : answer;
+                DialogResult[] choices = buttons switch
+                {
+                    MessageBoxButtons.OKCancel => [DialogResult.OK, DialogResult.Cancel],
+                    MessageBoxButtons.YesNo => [DialogResult.Yes, DialogResult.No],
+                    MessageBoxButtons.YesNoCancel => [DialogResult.Yes, DialogResult.No, DialogResult.Cancel],
+                    MessageBoxButtons.AbortRetryIgnore => [DialogResult.Abort, DialogResult.Retry, DialogResult.Ignore],
+                    MessageBoxButtons.RetryCancel => [DialogResult.Retry, DialogResult.Cancel],
+                    MessageBoxButtons.CancelTryContinue => [DialogResult.Cancel, DialogResult.TryAgain, DialogResult.Continue],
+                    _ => [DialogResult.OK]
+                };
+                var focus = defaultButton switch
+                {
+                    MessageBoxDefaultButton.Button2 when choices.Length >= 2 => 1,
+                    MessageBoxDefaultButton.Button3 when choices.Length >= 3 => 2,
+                    _ => 0
+                };
+                using var dialog = CreateManagerPrompt(context, actualOwner, caption, text, icon, choices, focus);
+                var answer = dialog.ShowDialog(actualOwner);
+                return choices.Length == 1 ? choices[0] : answer;
+            });
         }
     }
 
-    private Form CreateManagerPrompt(string caption, string message, MessageBoxIcon icon, DialogResult[] choices, int focus)
+    private Form CreateManagerPrompt(string caption, string message, MessageBoxIcon icon, DialogResult[] choices, int focus) =>
+        CreateManagerPrompt(new ManagerDialogContext(this), this, caption, message, icon, choices, focus);
+
+    private static Form CreateManagerPrompt(ManagerDialogContext context, IWin32Window? owner, string caption,
+        string message, MessageBoxIcon icon, DialogResult[] choices, int focus)
     {
-        var font = GetConfigValueFont(.6f);
-        var area = Screen.FromControl(this).WorkingArea;
-        int inset = Zoomed(20), gap = Zoomed(12);
-        var dialog = new Form
+        var font = context.Font;
+        var area = context.WorkingArea(owner);
+        int inset = context.Pixels(20), gap = context.Pixels(12);
+        var dialog = new ManagerDialog(context.Zoom)
         {
             Name = "ManagerPrompt", Text = caption, Font = font, AutoScaleMode = AutoScaleMode.None,
-            StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog,
+            StartPosition = owner is null ? FormStartPosition.CenterScreen : FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog,
             MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false, KeyPreview = true,
             ControlBox = choices.Contains(DialogResult.Cancel) || choices.Length == 1
         };
@@ -79,7 +80,7 @@ internal sealed partial class MainForm
         body.SetColumnSpan(actions, 2);
         for (int i = choices.Length - 1; i >= 0; i--)
         {
-            var action = MakeImportDialogButton(ManagerLocalization.Translate(choices[i].ToString()));
+            var action = context.Button(ManagerLocalization.Translate(choices[i] == DialogResult.TryAgain ? "Try Again" : choices[i].ToString()));
             action.Name = "ManagerPrompt" + choices[i];
             action.DialogResult = choices[i];
             action.Margin = new Padding(gap, 0, 0, 0);
@@ -88,12 +89,12 @@ internal sealed partial class MainForm
             if (choices[i] == DialogResult.Cancel || choices.Length == 1) dialog.CancelButton = action;
         }
 
-        int width = Math.Min(Zoomed(720), area.Width - 2 * inset);
+        int width = Math.Min(context.Pixels(720), area.Width - 2 * inset);
         int textWidth = width - 2 * inset - picture.Width - gap;
         var flags = TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl;
         var measured = TextRenderer.MeasureText(message, font, new Size(textWidth, int.MaxValue), flags);
         var height = Math.Max(picture.Height, measured.Height + gap);
-        var limit = Math.Max(font.Height * 3, Math.Min(area.Height / 2, Zoomed(420)));
+        var limit = Math.Max(font.Height * 3, Math.Min(area.Height / 2, context.Pixels(420)));
         if (height > limit || measured.Width > textWidth)
         {
             var detail = new RichTextBox { Name = "ManagerPromptMessage", ReadOnly = true, DetectUrls = false,
@@ -107,7 +108,7 @@ internal sealed partial class MainForm
             body.Controls.Add(new Label { Name = "ManagerPromptMessage", Text = message, UseMnemonic = false,
                 Dock = DockStyle.Fill, Margin = Padding.Empty, TextAlign = ContentAlignment.MiddleLeft }, 1, 0);
         dialog.ClientSize = new Size(width, height + inset * 3 + actions.GetPreferredSize(new Size(width - 2 * inset, 0)).Height);
-        ApplyDialogChrome(dialog);
+        context.Apply(dialog);
         dialog.ActiveControl = (Control)dialog.AcceptButton!;
         dialog.KeyDown += (_, args) =>
         {
