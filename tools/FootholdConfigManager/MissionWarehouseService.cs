@@ -264,6 +264,45 @@ internal static class MissionWarehouseService
         throw new InvalidDataException("Expected a literal nonnegative ID for " + name + ".");
     }
 
+    // Airport IDs and unit IDs are separate namespaces. Splice only retired unit fields.
+    internal static byte[]? RemoveRetiredUnits(ZipArchiveEntry entry, IReadOnlySet<long> retired,
+        PreparedMissionDownload quota, long maximum, CancellationToken token)
+    {
+        quota.ReserveCapturedBytes(entry.Length);
+        var bytes = ReadMember(entry, maximum, token);
+        ReadOnlySpan<byte> raw = bytes;
+        ReadOnlySpan<byte> header = "\n\t[\"warehouses\"] ="u8;
+        ReadOnlySpan<byte> footer = "\n\t}, -- end of [\"warehouses\"]"u8;
+        int start = raw.IndexOf(header), end = raw.IndexOf(footer);
+        if (start >= 0 && end > start && start == raw.LastIndexOf(header) && end == raw.LastIndexOf(footer))
+        {
+            // Avoid parsing the much larger airport stock in DCS saves.
+            start += header.Length;
+            end += 3;
+        }
+        else
+        {
+            var text = Utf8.GetString(bytes);
+            var root = MissionCopyTable.Parse(text,"warehouses",token);
+            if (!root.ContainsKey("warehouses")) return null;
+            var table = root.Table("warehouses");
+            start = Utf8.GetByteCount(text.AsSpan(0,table.Start));
+            end = start + Utf8.GetByteCount(text.AsSpan(table.Start,table.End-table.Start));
+        }
+        const string prefix = "units=";
+        var block = prefix + Utf8.GetString(raw[start..end]);
+        Dictionary<long,(int Start,int End)> spans = [];
+        MissionCopyTable.Parse(block,"units",token,numericSpans:spans);
+        var removals = spans.Where(pair=>retired.Contains(pair.Key))
+            .Select(pair=>new MissionCopyPlan.Edit(pair.Value.Start,pair.Value.End,"")).OrderBy(e=>e.Start).ToArray();
+        if (removals.Length == 0) return null;
+        var cleaned = MissionCopyEdits.Splice(block,removals).AsSpan(prefix.Length);
+        int length = Utf8.GetBytes(cleaned,bytes.AsSpan(start,end-start));
+        bytes.AsSpan(end).CopyTo(bytes.AsSpan(start+length));
+        Array.Resize(ref bytes,bytes.Length-(end-start)+length);
+        return bytes;
+    }
+
     private static HashSet<(long Id, string Type)> AircraftLinks(byte[] bytes, CancellationToken token)
     {
         // DCS writes a separate aircrafts table per location. Parse only the tables

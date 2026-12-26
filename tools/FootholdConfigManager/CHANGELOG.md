@@ -1,4 +1,9 @@
-# Foothold Config Manager 2.8.4
+# Foothold Config Manager 2.8.5
+
+**2.8.5**
+
+- Fixed files-only updates getting blocked when a release moves a ship group or removes unused ships.
+- Changed files-only updates to remove stock attached to retired units while keeping other local stock by default.
 
 **2.8.4**
 

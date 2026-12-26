@@ -567,6 +567,10 @@ internal sealed class MissionFileUpdateService : IDisposable
                     }
                     if (useReleaseWarehouses)
                         expected.Add("warehouses", row.Warehouse!.ForCopy(result, _quota, token));
+                    else if (copyPlan.RetiredUnits.Count != 0 && original.GetEntry("warehouses") is { } warehouses &&
+                        MissionWarehouseService.RemoveRetiredUnits(warehouses, copyPlan.RetiredUnits, _quota,
+                            _limits.MemberBytes, token) is { } cleaned)
+                        expected.Add("warehouses", cleaned);
                 }
             }
             else foreach (var replacement in row.Target.Replacements)

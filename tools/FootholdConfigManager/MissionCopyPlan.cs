@@ -27,6 +27,7 @@ internal sealed partial class MissionCopyPlan(Transition rule)
     private readonly List<Operation> _added = [], _replaced = [];
     private readonly Dictionary<string,string> _hashes = new(StringComparer.Ordinal);
     private readonly HashSet<string> _managedScripts = new(StringComparer.Ordinal);
+    private readonly HashSet<long> _retiredUnits = [];
     private readonly Dictionary<string,string> _refs = new(StringComparer.Ordinal);
     private Dictionary<(object,object),object[]> _statics = new();
     private sealed record AircraftSlot(bool AI, string Type, Table Original, Table Target, int Origin);
@@ -196,7 +197,8 @@ internal sealed partial class MissionCopyPlan(Transition rule)
         Require(MissionWarehouseService.GetMapVariant(plan.Target) == rule.Map,"Unexpected mission theatre.");
         if (rule.Layout is { } approval)
         {
-            var counts = MissionLayout.Compare(a,b,approval.Keys,scriptChanges:plan._links.Changed || approval.Keys.Count>0);
+            var counts = MissionLayout.Compare(a,b,approval.Keys,scriptChanges:plan._links.Changed || approval.Keys.Count>0,
+                retiredUnits:plan._retiredUnits);
             Require((counts.Moved,counts.Planes,counts.Vehicles,counts.Zones) == (approval.Moved,rule.Planes,rule.Vehicles,rule.Zones),
                 "Publisher layout counts disagree.");
             var text = Table.Utf8.GetString(target.Captures["mission"]);
@@ -750,12 +752,13 @@ internal sealed partial class MissionCopyPlan(Transition rule)
             List<Edit> layoutEdits=[];
             List<string> kept=[];
             HashSet<long> remapped=[];
+            HashSet<long> retiredUnits=[];
             (int Added,int Changed,int Remapped) totals=default;
             if (_replaced.Count!=0)
             {
                 string Block(string key) => _replaced.Single(op=>op.Path[0].Equals(key)).Block;
                 var zones=MissionLayout.MergeZones(original,doc,mission,Block("triggers"),referencedZones,layoutEdits,kept,token);
-                totals=MissionLayout.MergeGroups(original,doc,mission,Block("coalition"),layoutEdits,kept,remapped,token,aligned);
+                totals=MissionLayout.MergeGroups(original,doc,mission,Block("coalition"),layoutEdits,kept,remapped,token,aligned,retiredUnits);
                 totals.Changed+=zones;
                 layoutEdits.Sort((x,y)=>x.Start.CompareTo(y.Start));
                 mission=MissionCopyEdits.Splice(mission,layoutEdits);
@@ -781,6 +784,7 @@ internal sealed partial class MissionCopyPlan(Transition rule)
                 WaypointUpdates = _replaced.Count!=0 ? waypointUpdates : delta.ChangedWaypoints,
                 AfterLayout = layoutEdits.Count==0 ? [] : changes,
                 RemappedIds = remapped,
+                RetiredUnits = retiredUnits,
                 Kept = kept,
                 CustomMission = customMission,
                 Roster = roster,
@@ -834,6 +838,7 @@ internal sealed partial class MissionCopyPlan(Transition rule)
             PreserveEmbeddedConfig = carryConfig,
             Roster = roster,
             RemovedNames = removed,
+            RetiredUnits = _retiredUnits,
             WaypointUpdates = _waypoints.Count,
             CustomizedAircraft = aircraft.Categories.Count > 0 ? aircraft.Count : 0,
             CustomizedAI = aircraft.Categories.Count > 0 ? aircraft.AI : 0,
@@ -915,6 +920,7 @@ internal sealed record MissionCopyEdits(MissionCopyPlan Plan,byte[]? Mapping,Mis
     internal bool CustomMission { get; init; }
     internal bool PreserveEmbeddedConfig { get; init; }
     internal IReadOnlySet<string> RemovedNames { get; init; } = new HashSet<string>(StringComparer.Ordinal);
+    internal IReadOnlySet<long> RetiredUnits { get; init; } = new HashSet<long>();
     internal int CustomizedAircraft { get; init; }
     internal int CustomizedAI { get; init; }
     internal IReadOnlyList<string> AircraftSettings { get; init; } = [];

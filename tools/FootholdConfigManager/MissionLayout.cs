@@ -138,18 +138,22 @@ internal sealed partial class MissionLayout
         return result.Fingerprint();
     }
 
-    // A hidden, idle SAM template may retire only when a more specific
-    // template with the same lead type survives on the same side.
-    private bool RetiredTemplate(Group g,MissionLayout old)
+    // Both releases have already passed the task, trigger and unit link checks.
+    // A disappearance is a removal only if the release did not recycle its identities.
+    private bool CanRetire(Group g,MissionLayout old)
     {
         var row=g.Value;
         string name=row.Text("name");
-        if (g.Kind!="vehicle" || g.Side is not ("red" or "blue") ||
-            !name.Equals(g.Side+" SAM",StringComparison.OrdinalIgnoreCase) ||
-            row.GetValueOrDefault("lateActivation") is not true || row.GetValueOrDefault("hidden") is not true ||
-            row.Table("tasks").Count!=0 || row.At(["route","points"]).Count!=1) return false;
-        var point=row.At(["route","points",1L]);
-        if (point["speed"] is not (0L or 0d) || point.At(["task","params","tasks"]).Count!=0) return false;
+        if (g.Kind is "plane" or "helicopter" || !PlainGroupFields(row)) return false;
+        bool template = g.Kind=="vehicle" && name.Equals(g.Side+" SAM",StringComparison.OrdinalIgnoreCase);
+        if (template)
+        {
+            if (g.Side is not ("red" or "blue") || row.GetValueOrDefault("lateActivation") is not true ||
+                row.GetValueOrDefault("hidden") is not true || row.Table("tasks").Count!=0 ||
+                row.At(["route","points"]).Count!=1) return false;
+            var point=row.At(["route","points",1L]);
+            if (point["speed"] is not (0L or 0d) || point.At(["task","params","tasks"]).Count!=0) return false;
+        }
         var retired=row.Table("units");
         var names=new HashSet<string>();
         foreach (var u in retired.Tables)
@@ -157,11 +161,11 @@ internal sealed partial class MissionLayout
             if (units.ContainsKey(u.Id("unitId")) || u.GetValueOrDefault("skill") is "Player" or "Client") return false;
             names.Add(u.Text("name"));
         }
-        bool survivor=false;
+        bool survivor=!template;
         foreach (var (id,n) in groups)
         {
             if (n.Value.Text("name")==name || n.Value.Table("units").Tables.Any(u=>names.Contains(u.Text("name")))) return false;
-            if (n.Side==g.Side && n.Kind==g.Kind && old.groups.ContainsKey(id) &&
+            if (template && n.Side==g.Side && n.Kind==g.Kind && old.groups.ContainsKey(id) &&
                 n.Value.GetValueOrDefault("lateActivation") is true &&
                 n.Value.Text("name").StartsWith(name+" ",StringComparison.OrdinalIgnoreCase) &&
                 n.Value.At(["units",1L]).Text("type")==retired.Table(1L).Text("type")) survivor=true;
@@ -267,13 +271,22 @@ internal sealed partial class MissionLayout
                         path.RemoveAt(path.Count-1);
                         continue;
                     }
+                    // Surface groups share the same coordinates and route geometry.
+                    // Aircraft slots and task bodies retain their separate checks.
                     bool allowed = old.Kind switch
                     {
+                        "vehicle" or "ship" or "static" when path is ["x" or "y"] or
+                            ["units",long,"x" or "y" or "heading"] or ["route","points",long,"x" or "y" or "alt"]
+                            => Relocated(left,right),
+                        "ship" or "static" when path is ["route","points",long,string field] &&
+                            field is not ("command" or "script") && IsPortableWaypointProperty(field,left,right) => moved=true,
+                        "vehicle" or "ship" or "static" when path is ["route","points",long] &&
+                            (left is null || right is null) && (left ?? right) is Table waypoint && PlainGroupFields(waypoint) &&
+                            (!waypoint.ContainsKey("task") || waypoint.Table("task").Text("id")=="ComboTask" &&
+                             waypoint.At(["task","params","tasks"]).Count==0)
+                            => moved=true,
                         "vehicle" => path switch
                         {
-                            ["x" or "y"] or ["units",long,"x" or "y" or "heading"] or
-                            ["route","points",long,"x" or "y" or "alt"] =>
-                                Relocated(left,right),
                             ["units",long,"type"] => (left,right) is ("CHAP_MATV","CHAP_Atlet") or ("55G6 EWR","1L13 EWR"),
                             ["units",long,"livery_id"] => right is null or string,
                             ["units",long,"AddPropVehicle"] => left is null && right is Table props && props.Values.All(v=>v is bool),
@@ -328,7 +341,8 @@ internal sealed partial class MissionLayout
     }
 
     internal static (int Moved,int Planes,int Vehicles,int Zones,bool FieldMerge,IReadOnlyList<WaypointChange> Waypoints,IReadOnlyList<FormationChange> Formations) Compare(Table a,Table b,Dictionary<string,string> keys,
-        Func<Table>? sourceWarehouses=null,Func<Table>? targetWarehouses=null,bool scriptChanges=false)
+        Func<Table>? sourceWarehouses=null,Func<Table>? targetWarehouses=null,bool scriptChanges=false,
+        HashSet<long>? retiredUnits=null)
     {
         var old=new MissionLayout(a);
         var next=new MissionLayout(b);
@@ -352,7 +366,9 @@ internal sealed partial class MissionLayout
         {
             if (!next.groups.TryGetValue(id,out var n))
             {
-                Check(next.RetiredTemplate(g,old),"Removed group: "+g.Value.Text("name"));
+                Check(next.CanRetire(g,old),"Conflicting group removal: "+g.Value.Text("name"));
+                retiredUnits?.UnionWith(g.Value.Table("units").Tables.Select(u=>u.Id("unitId")));
+                relocated=true;
                 continue;
             }
             Check(g.Side==n.Side && g.Kind==n.Kind && g.Value.Text("name")==n.Value.Text("name"),"Group identity changed.");

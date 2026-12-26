@@ -61,7 +61,8 @@ internal sealed partial class MissionLayout
     }
 
     internal static (int Added,int Changed,int Remapped) MergeGroups(Table source,Table local,string raw,string block,List<Edit> edits,
-        List<string> kept,HashSet<long> remapped,CancellationToken token,IReadOnlyDictionary<long,Table> aligned)
+        List<string> kept,HashSet<long> remapped,CancellationToken token,IReadOnlyDictionary<long,Table> aligned,
+        HashSet<long> retiredUnits)
     {
         int added=0,changed=0,reassigned=0;
         var old=new MissionLayout(source);
@@ -228,7 +229,10 @@ internal sealed partial class MissionLayout
             var position=local.At(["coalition",current.sides[id],"country"]).Start+1;
             edits.Add(new(position,position,string.Concat(parts)+"},"));
         }
-        Check(new MissionLayout(local).staleAcls.IsSubsetOf(current.staleAcls),"New unresolved carrier reference.");
+        var mergedLayout=new MissionLayout(local);
+        Check(mergedLayout.staleAcls.IsSubsetOf(current.staleAcls),"New unresolved carrier reference.");
+        // A custom copy may keep a changed group or have assigned it different IDs.
+        retiredUnits.UnionWith(current.units.Keys.Except(mergedLayout.units.Keys));
         return (added,changed,reassigned);
     }
 
