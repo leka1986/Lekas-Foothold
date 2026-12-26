@@ -1,4 +1,10 @@
 {
+  "Source:Use warehouses from the new mission": "使用新任务的仓库",
+  "Source:Replaces stock and dynamic spawn assignments in the new copies.": "替换新副本中的库存和动态生成分配。",
+  "Source:Select only updates with a matching release mission to use its warehouses.": "要使用新仓库，请仅选择发布版本中有对应任务的更新。",
+  "Source:•  Weather, date and time\n•  Briefings and pictures": "•  天气、日期和时间\n•  简报和图片",
+  "Source:Keep weather, briefings and pictures. Choose whether to replace warehouses.": "保留天气、简报和图片。您可以选择是否替换仓库。",
+  "Source:The new warehouses need {0} in group {1}. Clear the warehouse option and try again.": "新仓库要求编组 {1} 中有 {0}。请取消勾选仓库选项并重试。",
   "Source:Aircraft changes detected": "检测到航空器更改",
   "Source:Aircraft added": "新增的航空器",
   "Source:Aircraft removed": "移除的航空器",

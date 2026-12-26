@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Text;
 using System.Text.RegularExpressions;
 using static FootholdConfigManager.MissionCopyCatalog;
@@ -56,13 +57,13 @@ internal sealed partial class MissionCopyPlan(Transition rule)
             ? new(line[prefix.Length..],"South Atlantic") : null;
     }
     private bool _preserveWaypointConfig;
-    private byte[] _waypointSource = [];
+    private byte[] _compressedWaypointSource = [];
     private string _waypointSourceLayout = "";
     private Dictionary<long,string> _removedZones = [];
     private long _lastRule;
     private byte[] _originalConfig = [];
     internal long LayoutBytes => _originalConfig.LongLength + (rule.Layout == null ? 0 : _replaced.Sum(x=>2L*x.Block.Length)) +
-        _formations.Sum(f => 2L*f.Text.Length) + _waypointSource.LongLength;
+        _formations.Sum(f => 2L*f.Text.Length) + _compressedWaypointSource.LongLength;
     private string Fingerprint(Table doc) => rule.Layout == null ? doc.Protected(_statics) :
         MissionLayout.Protected(doc,_formations.Count!=0);
     private string _before = "", _after = "";
@@ -207,7 +208,11 @@ internal sealed partial class MissionCopyPlan(Transition rule)
             plan._waypoints = counts.Waypoints;
             plan._formations = counts.Formations.Select(f =>
                 new MissionLayout.FormationLiteral(f,text[f.After.Start..f.After.End])).ToArray();
-            plan._waypointSource = source.Captures["mission"];
+            // Keep room for the selected warehouse while several maps share the preparation budget.
+            using var buffer = new MemoryStream();
+            using (var compressor = new DeflateStream(buffer, CompressionLevel.Fastest, leaveOpen:true))
+                compressor.Write(source.Captures["mission"]);
+            plan._compressedWaypointSource = buffer.ToArray();
             plan._waypointSourceLayout = MissionLayout.ReviewedWaypointLayout(a,[]);
             plan._preserveWaypointConfig = ConfigBody(plan._originalConfig) == ConfigBody(target.Captures[plan.Config.Name]);
             if (counts.FieldMerge) return plan;
@@ -701,7 +706,10 @@ internal sealed partial class MissionCopyPlan(Transition rule)
         if (reviewed is not null && (_replaced.Count==0 || unstamped || referencedZones.Count!=0 ||
             recognized is null || Fingerprint(reviewed)!=_before))
         {
-            original=Table.Parse(Table.Utf8.GetString(_waypointSource),"mission",token);
+            using var compressed = new MemoryStream(_compressedWaypointSource, writable:false);
+            using var decompressor = new DeflateStream(compressed, CompressionMode.Decompress);
+            using var waypointReader = new StreamReader(decompressor, Table.Utf8, detectEncodingFromByteOrderMarks:false);
+            original=Table.Parse(waypointReader.ReadToEnd(),"mission",token);
             foreach (var field in new[]{"theatre","trig","trigrules"})
                 Require(MissionLayout.Same(original[field],reviewed.GetValueOrDefault(field)), "Map or original triggers changed.");
             customMission = unstamped || referencedZones.Count>0 || recognized is null ||

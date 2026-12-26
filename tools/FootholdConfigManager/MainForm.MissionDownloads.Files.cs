@@ -493,6 +493,7 @@ internal sealed partial class MainForm
         if (_updatesDisposed || _missionDownloadBusy || _configLoadingOperation || _updatesInstalling
             || _missionFilesPreparation is not { } preparation || _missionFilesPreparedRelease is not { } release) return;
         var paths = SelectedMissionFilePaths;
+        var useReleaseWarehouses = _missionFilesWarehouses?.Checked == true;
         var registerServer = CanOfferFilesServerRegistration && _missionFilesRegisterServer?.Checked == true;
         if (paths.Count == 0 || paths.Any(path => !preparation.Compatible.ContainsKey(path))) return;
         var approved = new HashSet<MissionPathIdentity>();
@@ -614,7 +615,7 @@ internal sealed partial class MainForm
                     var applied = await _missionFilesService!.ApplyWithOutputNamesAsync(preparation, paths, CreateMissionFilesConfigMerger(),
                         applyProgress, token, outputDirectory, outputNames, allowCurrentReinstallation: allowReinstallation,
                         replaceEmbeddedConfigs: approved, keepAircraftSettings: keepAircraft, allowCustomMissions: allowCustomMissions,
-                        keepRoster: keepRoster, keepScripts: keepScripts);
+                        keepRoster: keepRoster, keepScripts: keepScripts, useReleaseWarehouses: useReleaseWarehouses);
                     _missionFilesApplied = applied;
                     if (!applied.Cancelled && applied.Items.Any(item => item.LockedReinstallation))
                         applied = await RecoverLockedMissionFilesAsync(applied, preparation, release, current.CurrentFilesEnvelope,
@@ -880,6 +881,8 @@ internal sealed partial class MainForm
     private Button? _missionFilesInstalledToggle;
     private Label? _missionFilesOriginalsHint;
     private Label? _missionFilesScriptNotice;
+    private WeatherCheckBox? _missionFilesWarehouses;
+    private Label? _missionFilesReleaseWarehouseHint, _missionFilesKeptDetails;
     private readonly MissionFilesViewState _missionFilesState = new();
     private readonly Dictionary<string, MissionFileRow> _missionFileRows = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, MissionFileGroup> _missionFileGroups = new(StringComparer.Ordinal);
@@ -1137,12 +1140,19 @@ internal sealed partial class MainForm
         configs.CheckedChanged += (_, _) => _missionFilesState.UpdateInstanceConfigs = configs.Checked;
         AddMissionFilesControl(_missionFilesCard, configs);
         AddMissionFilesControl(_missionFilesCard, LocalizedMissionFilesLabel("Selected instances only; keep current settings.", .92f));
+        _missionFilesWarehouses = BindMissionText(new WeatherCheckBox { Name = "MissionFilesUseReleaseWarehouses",
+            AutoSize = true, Dock = DockStyle.Top, Enabled = false }, "Use warehouses from the new mission");
+        AddMissionFilesControl(_missionFilesCard, _missionFilesWarehouses);
+        _missionFilesReleaseWarehouseHint = MissionFilesLabel("", .92f);
+        AddMissionFilesControl(_missionFilesCard, _missionFilesReleaseWarehouseHint);
         var keptHeading = LocalizedMissionFilesLabel("Kept from your missions", 1, FontStyle.Bold);
         keptHeading.Name = "MissionFilesKeptHeading";
         AddMissionFilesControl(_missionFilesCard, keptHeading);
-        var keptMissionDetails = LocalizedMissionFilesLabel("•  Weather, date and time\n•  Briefings, pictures and warehouses");
-        keptMissionDetails.UseMnemonic = false;
-        AddMissionFilesControl(_missionFilesCard, keptMissionDetails);
+        _missionFilesKeptDetails = MissionFilesLabel("");
+        _missionFilesKeptDetails.UseMnemonic = false;
+        AddMissionFilesControl(_missionFilesCard, _missionFilesKeptDetails);
+        _missionFilesWarehouses.CheckedChanged += (_, _) => RefreshWarehouseDescription();
+        RefreshWarehouseDescription();
         _missionFilesOriginalsHint = MissionFilesLabel(ManagerLocalization.Translate("Original MIZs stay untouched."));
         AddMissionFilesControl(_missionFilesCard, _missionFilesOriginalsHint);
         _missionFilesScriptNotice = LocalizedMissionFilesLabel("The new copy replaces all bundled Foothold gameplay scripts, including any you edited.");
@@ -1227,6 +1237,7 @@ internal sealed partial class MainForm
         ManagerLocalization.Translate("Files-only update • Foothold {0}", release);
     private void ShowMissionFilesView()
     {
+        _missionFilesWarehouses!.Checked = false;
         var scroll = _missionFilesState.ScrollPosition;
         var layouts = new Control[] { _updatesPanel!, _missionFilesPanel!, _missionFilesPage!, _missionFilesColumns!, _missionFilesLeft!, _missionFilesGroups!,
             _missionFilesSourcesActions!, _missionFilesSourceFolders! }
@@ -1248,6 +1259,7 @@ internal sealed partial class MainForm
     {
         if (generation < _missionFilesGeneration) return;
         var newReview = generation != _missionFilesGeneration;
+        if (newReview) _missionFilesWarehouses!.Checked = false;
         _missionFilesGeneration = generation;
         var incoming = rows.ToDictionary(row => Path.GetFullPath(row.Path), StringComparer.OrdinalIgnoreCase);
         var removed = _missionFileRows.Keys.Where(path => !incoming.ContainsKey(path)).ToArray();
@@ -1465,6 +1477,13 @@ internal sealed partial class MainForm
         }
         RefreshMissionFilesSelection();
     }
+    private void RefreshWarehouseDescription()
+    {
+        _missionFilesKeptDetails!.Text = ManagerLocalization.Translate(_missionFilesWarehouses!.Checked
+            ? "•  Weather, date and time\n•  Briefings and pictures"
+            : "•  Weather, date and time\n•  Briefings, pictures and warehouses");
+    }
+
     private void RefreshMissionFilesSelection()
     {
         RefreshServerRegistrationChoices();
@@ -1542,6 +1561,14 @@ internal sealed partial class MainForm
             var updatePaths = _missionFilesState.Selected.Where(path => _missionFilesState.Candidates[path] is { ProposedOutputName: not null } candidate
                 && (candidate.IsCurrentVersion || candidate.State == FileUpdateInspectionState.Compatible)).ToArray();
             var reinstalls = updatePaths.Count(path => _missionFilesState.Candidates[path].IsCurrentVersion);
+            var canUseWarehouses = updatePaths.Length > 0 && updatePaths.Length == _missionFilesState.Selected.Count
+                && updatePaths.All(path => _missionFilesPreparation?.Compatible.GetValueOrDefault(path)?.Warehouse is not null);
+            if (!canUseWarehouses) _missionFilesWarehouses!.Checked = false;
+            _missionFilesWarehouses!.Enabled = canUseWarehouses && !_missionDownloadBusy && !_configLoadingOperation;
+            _missionFilesReleaseWarehouseHint!.Text = ManagerLocalization.Translate(canUseWarehouses || updatePaths.Length == 0
+                ? "Replaces stock and dynamic spawn assignments in the new copies."
+                : "Select only updates with a matching release mission to use its warehouses.");
+            RefreshWarehouseDescription();
             _missionFilesScriptNotice!.Visible = updatePaths.Any(path =>
                 _missionFilesPreparation?.Compatible.GetValueOrDefault(path)?.Copy is not null);
             _missionFilesOriginalsHint!.Text = reinstalls > 0 ? ManagerLocalization.Translate("Reinstallation asks before replacing a current mission.")
@@ -1587,9 +1614,10 @@ internal sealed partial class MainForm
             var width = Math.Max(100, _missionFilesPage.Width - _missionFilesPage.Padding.Horizontal);
             var configChoice = _missionFilesCard!.Controls.OfType<WeatherCheckBox>().Single(check => check.Name == "MissionFilesUpdateConfigs");
             configChoice.Font = MissionPresentationFont(1f, FontStyle.Regular);
+            _missionFilesWarehouses!.Font = configChoice.Font;
             _missionFilesCard.Padding = new Padding(Zoomed(16));
             if (_missionFilesRegisterServer is not null) _missionFilesRegisterServer.Font = configChoice.Font;
-            var minimumCardWidth = Math.Max(configChoice.GetPreferredSize(Size.Empty).Width,
+            var minimumCardWidth = Math.Max(Math.Max(configChoice.GetPreferredSize(Size.Empty).Width, _missionFilesWarehouses.GetPreferredSize(Size.Empty).Width),
                 (CanOfferFilesServerRegistration ? _missionFilesRegisterServer?.GetPreferredSize(Size.Empty).Width ?? 0 : 0)) + _missionFilesCard.Padding.Horizontal + configChoice.Margin.Horizontal;
             var narrow = width < Zoomed(860) || width * 39 / 100 < minimumCardWidth;
             _missionFilesColumns!.SuspendLayout();
@@ -1937,7 +1965,7 @@ internal sealed partial class MainForm
         methodTitle.Anchor = AnchorStyles.Left;
         methodHeading.Controls.AddRange([methodTitle, _missionFilesBadge!]);
         AddMissionFilesControl(existing, methodHeading);
-        AddMissionFilesControl(existing, LocalizedMissionFilesLabel("Apply verified updates while keeping your weather, briefings, pictures and warehouses."));
+        AddMissionFilesControl(existing, LocalizedMissionFilesLabel("Keep weather, briefings and pictures. Choose whether to replace warehouses."));
         _missionFilesUpdatesScanStatus = MissionFilesLabel("", .9f);
         AddMissionFilesControl(existing, _missionFilesUpdatesScanStatus);
         _missionFilesUpdatesOpen = LocalizedMissionFilesButton("FilesUpdatesOpen", "Update existing missions", openFiles);

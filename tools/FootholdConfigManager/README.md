@@ -1,4 +1,4 @@
-# Foothold Config Manager 2.8.3
+# Foothold Config Manager 2.8.4
 
 This is the Windows desktop Manager source. The project builds the User edition by default. Run these commands from the repository root with the .NET 8 SDK on Windows.
 
@@ -11,7 +11,7 @@ The published EXE requires the .NET 8 Windows Desktop Runtime. Keep the sibling 
 
 ## DCSServerBot web integration
 
-The Manager prefers a verified mission update from `foothold-mission-updates-v2.json` or its earlier format when one covers the installed map and version. It checks the original and new release ZIPs and their missions, then reviews local changes before creating a copy. Files-only updates replace the bundled Foothold gameplay scripts, including any local edits to them. The Manager asks for confirmation before carrying over supported aircraft changes, custom missions or additional Lua scripts. It also flags changes to embedded Config settings for review. The mission keeps its own warehouse, weather, pictures, audio and briefing.
+The Manager prefers a verified mission update from `foothold-mission-updates-v2.json` or its earlier format when one covers the installed map and version. It checks the original and new release ZIPs and their missions, then reviews local changes before creating a copy. Files-only updates replace the bundled Foothold gameplay scripts, including any local edits to them. The Manager asks for confirmation before carrying over supported aircraft changes, custom missions or additional Lua scripts. It also flags changes to embedded Config settings for review. The mission keeps its weather, pictures, audio and briefing. It also keeps its warehouses by default. Select **Use warehouses from the new mission** to replace stock and dynamic spawn assignments in the updated copies. This option requires a matching release mission for each selection. If a linked aircraft group is missing or has the wrong aircraft type, clear the option to keep your existing warehouses.
 
 When no verified transition is listed, the Manager can still use a certified script-only update from `foothold-files.json` and its matching payload. A failed verification blocks the copy. A filename or version label alone never authorizes an update.
 

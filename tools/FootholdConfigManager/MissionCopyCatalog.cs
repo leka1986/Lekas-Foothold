@@ -19,6 +19,7 @@ internal sealed class MissionCopyCatalog
     internal sealed record LayoutDetails(int Moved, Dictionary<string,string> Keys);
     private readonly Dictionary<MissionVersionStamp, Transition> _rules = new();
     private readonly Dictionary<Transition, MissionCopyPlan> _plans = new();
+    private readonly Dictionary<Package, MissionWarehouseService.ReleaseWarehouse> _warehouses = new();
     private readonly Dictionary<string, byte[]> _scripts = new(StringComparer.Ordinal);
     internal bool HasLayouts { get; }
     internal long RetainedBytes { get; private set; }
@@ -119,6 +120,7 @@ internal sealed class MissionCopyCatalog
     }
 
     internal Transition? Find(MissionVersionStamp stamp) => _rules.GetValueOrDefault(stamp);
+    internal MissionWarehouseService.ReleaseWarehouse? Warehouse(Transition rule) => _warehouses.GetValueOrDefault(rule.Target);
 
     // Narrow the candidates only. The plan must still prove an exact Config body.
     internal MissionVersionStamp? UnstampedCandidate(string path,IReadOnlySet<string> members)
@@ -141,6 +143,15 @@ internal sealed class MissionCopyCatalog
         plan = MissionCopyPlan.Create(rule, source, target, token);
         var unique = plan.Defaults.Values.Where(b => !_scripts.ContainsKey(b.Sha256)).DistinctBy(b => b.Sha256).ToArray();
         var length = unique.Sum(b => b.Length) + plan.LayoutBytes;
+        // Keep one verified MIZ per target on disk. Only open its warehouses on demand.
+        if (!_warehouses.ContainsKey(rule.Target) && target.Length <= _limits.StagedBytes - _stage.StagedBytes &&
+            target.Members.SingleOrDefault(m => m.Name == "warehouses") is { Length: > 0 } member)
+        {
+            var path = Path.Combine(_stage.StageDirectory, Guid.NewGuid().ToString("N") + ".miz");
+            File.Move(Path.Combine(scratch.StageDirectory, "target"), path);
+            _stage.ReserveStagedBytes(target.Length);
+            _warehouses.Add(rule.Target, new(path, member));
+        }
         _stage.ReserveCapturedBytes(length);
         RetainedBytes += length;
         foreach (var blob in unique) _scripts.Add(blob.Sha256, target.Captures[blob.Name]);

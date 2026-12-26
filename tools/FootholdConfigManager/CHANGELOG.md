@@ -1,4 +1,9 @@
-# Foothold Config Manager 2.8.3
+# Foothold Config Manager 2.8.4
+
+**2.8.4**
+
+- Added **Use warehouses from the new mission** to files-only updates. Leave it unchecked to keep your stock and dynamic spawn assignments.
+- Fixed large batches of mission updates running out of preparation memory.
 
 **2.8.3**
 

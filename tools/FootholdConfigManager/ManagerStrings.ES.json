@@ -1,4 +1,10 @@
 {
+  "Source:Use warehouses from the new mission": "Usar los almacenes de la nueva misión",
+  "Source:Replaces stock and dynamic spawn assignments in the new copies.": "Reemplaza las existencias y las asignaciones de aparición dinámica en las nuevas copias.",
+  "Source:Select only updates with a matching release mission to use its warehouses.": "Para usar los almacenes, selecciona solo actualizaciones con una misión publicada correspondiente.",
+  "Source:•  Weather, date and time\n•  Briefings and pictures": "•  Clima, fecha y hora\n•  Informes de misión e imágenes",
+  "Source:Keep weather, briefings and pictures. Choose whether to replace warehouses.": "Conserva el clima, los informes de misión y las imágenes. Puedes reemplazar los almacenes.",
+  "Source:The new warehouses need {0} in group {1}. Clear the warehouse option and try again.": "Los nuevos almacenes requieren {0} en el grupo {1}. Desmarca la opción de almacenes e inténtalo de nuevo.",
   "Source:Aircraft changes detected": "Se detectaron cambios en las aeronaves",
   "Source:Aircraft added": "Aeronaves añadidas",
   "Source:Aircraft removed": "Aeronaves eliminadas",

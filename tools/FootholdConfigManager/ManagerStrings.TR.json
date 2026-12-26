@@ -1,4 +1,10 @@
 {
+  "Source:Use warehouses from the new mission": "Yeni görevin depolarını kullan",
+  "Source:Replaces stock and dynamic spawn assignments in the new copies.": "Yeni kopyalarda stokları ve dinamik doğma atamalarını değiştirir.",
+  "Source:Select only updates with a matching release mission to use its warehouses.": "Depoları kullanmak için yalnızca sürümde eşleşen bir görevi olan güncellemeleri seçin.",
+  "Source:•  Weather, date and time\n•  Briefings and pictures": "•  Hava durumu, tarih ve saat\n•  Brifingler ve resimler",
+  "Source:Keep weather, briefings and pictures. Choose whether to replace warehouses.": "Hava durumu, brifingler ve resimler korunur. Depoları değiştirebilirsiniz.",
+  "Source:The new warehouses need {0} in group {1}. Clear the warehouse option and try again.": "Yeni depolar için {1} grubunda {0} gerekiyor. Depo seçeneğinin işaretini kaldırıp tekrar deneyin.",
   "Source:Aircraft changes detected": "Hava aracı değişiklikleri algılandı",
   "Source:Aircraft added": "Eklenen hava araçları",
   "Source:Aircraft removed": "Kaldırılan hava araçları",

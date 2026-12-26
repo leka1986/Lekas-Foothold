@@ -1,4 +1,10 @@
 {
+  "Source:Use warehouses from the new mission": "Использовать склады новой миссии",
+  "Source:Replaces stock and dynamic spawn assignments in the new copies.": "Заменяет запасы и привязки динамического появления в новых копиях.",
+  "Source:Select only updates with a matching release mission to use its warehouses.": "Для замены складов выберите только обновления с соответствующей миссией в выпуске.",
+  "Source:•  Weather, date and time\n•  Briefings and pictures": "•  Погода, дата и время\n•  Брифинги и изображения",
+  "Source:Keep weather, briefings and pictures. Choose whether to replace warehouses.": "Погода, брифинги и изображения сохраняются. Склады можно заменить.",
+  "Source:The new warehouses need {0} in group {1}. Clear the warehouse option and try again.": "Для новых складов требуется {0} в группе {1}. Снимите флажок замены складов и повторите попытку.",
   "Source:Aircraft changes detected": "Обнаружены изменения воздушных судов",
   "Source:Aircraft added": "Добавленные воздушные суда",
   "Source:Aircraft removed": "Удалённые воздушные суда",

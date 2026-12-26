@@ -1,4 +1,10 @@
 {
+  "Source:Use warehouses from the new mission": "Use warehouses from the new mission",
+  "Source:Replaces stock and dynamic spawn assignments in the new copies.": "Replaces stock and dynamic spawn assignments in the new copies.",
+  "Source:Select only updates with a matching release mission to use its warehouses.": "Select only updates with a matching release mission to use its warehouses.",
+  "Source:•  Weather, date and time\n•  Briefings and pictures": "•  Weather, date and time\n•  Briefings and pictures",
+  "Source:Keep weather, briefings and pictures. Choose whether to replace warehouses.": "Keep weather, briefings and pictures. Choose whether to replace warehouses.",
+  "Source:The new warehouses need {0} in group {1}. Clear the warehouse option and try again.": "The new warehouses need {0} in group {1}. Clear the warehouse option and try again.",
   "Source:Aircraft changes detected": "Aircraft changes detected",
   "Source:Aircraft added": "Aircraft added",
   "Source:Aircraft removed": "Aircraft removed",

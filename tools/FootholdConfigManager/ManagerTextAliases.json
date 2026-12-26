@@ -1,4 +1,10 @@
 {
+  "Ui.FilesWarehouses.Use": "Use warehouses from the new mission",
+  "Ui.FilesWarehouses.Stock": "Replaces stock and dynamic spawn assignments in the new copies.",
+  "Ui.FilesWarehouses.Unavailable": "Select only updates with a matching release mission to use its warehouses.",
+  "Ui.FilesWarehouses.Kept": "•  Weather, date and time\n•  Briefings and pictures",
+  "Ui.FilesWarehouses.Summary": "Keep weather, briefings and pictures. Choose whether to replace warehouses.",
+  "Ui.FilesWarehouses.Missing": "The new warehouses need {0} in group {1}. Clear the warehouse option and try again.",
   "Ui.MissionReview.AircraftChanges": "Aircraft changes detected",
   "Ui.MissionReview.Added": "Aircraft added",
   "Ui.MissionReview.Removed": "Aircraft removed",

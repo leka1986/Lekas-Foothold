@@ -284,6 +284,7 @@ internal sealed record MissionFilesPreparedRow(MissionPathIdentity Identity, Dat
     IReadOnlyDictionary<string, MissionScriptReferenceFacts.Binding> Bindings)
 {
     internal MissionCopyEdits? Copy { get; init; }
+    internal MissionWarehouseService.ReleaseWarehouse? Warehouse { get; init; }
     public IReadOnlyList<string> SourceScriptVersions { get; init; } = [];
     public string? DefaultOutputDirectory { get; init; }
     public string? CompletionName { get; init; }
@@ -423,7 +424,8 @@ internal sealed class MissionFileUpdateService : IDisposable
         IReadOnlySet<MissionPathIdentity>? keepAircraftSettings = null,
         IReadOnlySet<MissionPathIdentity>? allowCustomMissions = null,
         IReadOnlySet<MissionPathIdentity>? keepRoster = null,
-        IReadOnlySet<MissionPathIdentity>? keepScripts = null)
+        IReadOnlySet<MissionPathIdentity>? keepScripts = null,
+        bool useReleaseWarehouses = false)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_busy) throw new InvalidOperationException("A files-only operation is already running.");
@@ -444,6 +446,8 @@ internal sealed class MissionFileUpdateService : IDisposable
                 throw new InvalidDataException("Confirm replacement of the modified embedded Config in " + path);
             if (row.IsCurrentVersion && !allowCurrentReinstallation)
                 throw new InvalidDataException("Allow script reinstallation before selecting a currently installed mission.");
+            if (useReleaseWarehouses && row.Warehouse is null)
+                throw new InvalidDataException(ManagerLocalization.Translate("Select only updates with a matching release mission to use its warehouses."));
             return row;
         }).ToArray();
         string? directory = null;
@@ -487,7 +491,7 @@ internal sealed class MissionFileUpdateService : IDisposable
                     if (token.IsCancellationRequested) { cancelled = true; break; }
                     MissionFilesApplyItem item;
                     var replaceCurrent = row.IsCurrentVersion && directory is null;
-                    try { item = WriteCopy(row, merge, token, directory ?? (row.IsCurrentVersion ? Path.GetDirectoryName(row.Identity.Path)! : row.DefaultOutputDirectory ?? Path.GetDirectoryName(row.Identity.Path)!), names?[row.Identity.Path], replaceCurrent); }
+                    try { item = WriteCopy(row, merge, token, directory ?? (row.IsCurrentVersion ? Path.GetDirectoryName(row.Identity.Path)! : row.DefaultOutputDirectory ?? Path.GetDirectoryName(row.Identity.Path)!), names?[row.Identity.Path], replaceCurrent, useReleaseWarehouses); }
                     catch (OperationCanceledException) when (token.IsCancellationRequested) { cancelled = true; break; }
                     catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or System.Text.DecoderFallbackException)
                     {
@@ -511,7 +515,7 @@ internal sealed class MissionFileUpdateService : IDisposable
     }
 
     private MissionFilesApplyItem WriteCopy(MissionFilesPreparedRow row,
-        Func<PreparedConfigMember, byte[], string, byte[]> merge, CancellationToken token, string outputDirectory, string? outputName, bool replaceCurrent = false)
+        Func<PreparedConfigMember, byte[], string, byte[]> merge, CancellationToken token, string outputDirectory, string? outputName, bool replaceCurrent, bool useReleaseWarehouses)
     {
         using var source = new FileStream(row.Identity.Path, FileMode.Open, FileAccess.Read, replaceCurrent ? FileShare.Read | FileShare.Delete : FileShare.Read);
         try { row.Identity.RequireUnchanged(); }
@@ -544,7 +548,8 @@ internal sealed class MissionFileUpdateService : IDisposable
                     expected.Add(blob.Name,bytes);
                 }
                 if (copyPlan.Mapping is not null) expected.Add(MissionCopyCatalog.MapFile,copyPlan.Mapping);
-                if (copyPlan.Changes.Length > 0 || copyPlan.ScriptEdits.Length > 0)
+                var editMission = copyPlan.Changes.Length > 0 || copyPlan.ScriptEdits.Length > 0;
+                if (editMission || useReleaseWarehouses)
                 {
                     using var original = new System.IO.Compression.ZipArchive(source,System.IO.Compression.ZipArchiveMode.Read,true);
                     var member = original.GetEntry("mission") ?? throw new InvalidDataException("Missing mission.");
@@ -552,10 +557,16 @@ internal sealed class MissionFileUpdateService : IDisposable
                     using var input = member.Open();
                     using var raw = new MemoryStream(checked((int)member.Length));
                     MissionDownloadService.CopyBounded(input,raw,member.Length,_limits.MemberBytes,member.Crc32,token);
-                    var result = copyPlan.Apply(raw.GetBuffer());
-                    _quota.ReserveCapturedBytes(result.Length);
-                    if (FilePatchEnvelope.Digest(result) != copyPlan.ResultHash) throw new InvalidDataException("Mission edits changed.");
-                    expected.Add("mission",result);
+                    var result = raw.GetBuffer();
+                    if (editMission)
+                    {
+                        result = copyPlan.Apply(result);
+                        _quota.ReserveCapturedBytes(result.Length);
+                        if (FilePatchEnvelope.Digest(result) != copyPlan.ResultHash) throw new InvalidDataException("Mission edits changed.");
+                        expected.Add("mission",result);
+                    }
+                    if (useReleaseWarehouses)
+                        expected.Add("warehouses", row.Warehouse!.ForCopy(result, _quota, token));
                 }
             }
             else foreach (var replacement in row.Target.Replacements)
@@ -934,7 +945,8 @@ internal sealed class MissionFileUpdateService : IDisposable
                     var prepared = new MissionFilesPreparedRow(new(source.Path,true,archive.Length,archive.Sha256),
                         source.LastWriteTimeUtc,plan.Target,archive.Members,[embedded],new Dictionary<string,MissionScriptReferenceFacts.Binding>())
                     {
-                        Copy = edits, DefaultOutputDirectory = defaultOutputDirectory, SourceScriptVersions = [identity.Version],
+                        Copy = edits, Warehouse = members.ContainsKey("warehouses") ? _copies.Warehouse(rule) : null,
+                        DefaultOutputDirectory = defaultOutputDirectory, SourceScriptVersions = [identity.Version],
                         CompletionName = MissionUpdateProgress.CompletionName(source.Path,plan.Target,[embedded]),
                         ContentSha256 = MissionUpdateProgress.ContentIdentity(archive.Members)
                     };

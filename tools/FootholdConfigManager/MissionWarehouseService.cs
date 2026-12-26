@@ -28,6 +28,44 @@ internal static class MissionWarehouseService
     internal sealed record SourceSnapshot(MissionPathIdentity Identity, byte[] Bytes, string Sha256,
         WarehouseReferences References, MissionReferences Mission);
 
+    // Files-only updates use the release member verbatim, never the older stock comparison.
+    internal sealed record ReleaseWarehouse(string Path, MissionArchiveMember Member)
+    {
+        private HashSet<(long Id, string Type)>? _links;
+
+        internal byte[] ForCopy(byte[] mission, PreparedMissionDownload quota, CancellationToken token)
+        {
+            quota.ReserveCapturedBytes(Member.Length);
+            using var archive = ZipFile.OpenRead(Path);
+            var entry = RootEntry(archive, "warehouses");
+            var bytes = ReadMember(entry, Member.Length, token);
+            if (bytes.LongLength != Member.Length || !FilePatchEnvelope.Digest(bytes).Equals(Member.Sha256, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException(ManagerLocalization.Translate("The staged warehouses failed verification."));
+            _links ??= AircraftLinks(bytes, token);
+            if (_links.Count == 0) return bytes;
+
+            var doc = MissionCopyTable.Parse(Utf8.GetString(mission), "mission", token);
+            var missing = _links.ToHashSet();
+            foreach (var side in doc.Table("coalition").Tables)
+            foreach (var country in side.Table("country").Tables)
+            foreach (var (kind, category) in country)
+            {
+                if (kind is not ("plane" or "helicopter") || category is not MissionCopyTable records ||
+                    records.GetValueOrDefault("group") is not MissionCopyTable groups) continue;
+                foreach (var group in groups.Tables)
+                {
+                    var id = group.Id("groupId");
+                    foreach (var unit in group.Table("units").Tables)
+                        missing.Remove((id, unit.Text("type")));
+                    if (missing.Count == 0) return bytes;
+                }
+            }
+            var link = missing.First();
+            throw new InvalidDataException(ManagerLocalization.Translate(
+                "The new warehouses need {0} in group {1}. Clear the warehouse option and try again.", link.Type, link.Id));
+        }
+    }
+
     internal static string? GetMapVariant(string name)
     {
         var fileName = Path.GetFileName(name);
@@ -226,7 +264,46 @@ internal static class MissionWarehouseService
         throw new InvalidDataException("Expected a literal nonnegative ID for " + name + ".");
     }
 
-    private static WarehouseReferences ReadWarehouseReferences(byte[] bytes, CancellationToken token)
+    private static HashSet<(long Id, string Type)> AircraftLinks(byte[] bytes, CancellationToken token)
+    {
+        // DCS writes a separate aircrafts table per location. Parse only the tables
+        // containing links, avoiding a full syntax tree for tens of MB of weapon stock.
+        HashSet<(long, string)> links = [];
+        ReadOnlySpan<byte> rest = bytes;
+        ReadOnlySpan<byte> header = "\n\t\t\t[\"aircrafts\"] = "u8;
+        ReadOnlySpan<byte> end = "\n\t\t\t},"u8;
+        int pos;
+        while ((pos = rest.IndexOf("linkDynTempl"u8)) >= 0)
+        {
+            token.ThrowIfCancellationRequested();
+            int start = rest[..pos].LastIndexOf(header);
+            int stop = rest[pos..].IndexOf(end);
+            if (start < 0 || stop < 0 || rest[..pos].LastIndexOf(end) > start)
+            {
+                // Compact or reformatted packages use the general literal reader.
+                links.Clear();
+                ReadWarehouseReferences(bytes, token, links);
+                break;
+            }
+            int next = pos + stop + end.Length;
+            var raw = Utf8.GetString(rest[(start + header.Length)..(next - 1)]);
+            var aircraft = MissionCopyTable.Parse("aircrafts=" + raw, "aircrafts", token);
+            foreach (var category in aircraft.Tables)
+            foreach (var (type, record) in category)
+            {
+                if (record is not MissionCopyTable row || !row.ContainsKey("linkDynTempl")) continue;
+                var id = row.Id("linkDynTempl");
+                if (type is not string name || id < 0)
+                    throw new InvalidDataException("Invalid dynamic warehouse link.");
+                if (id > 0) links.Add((id, name));
+            }
+            rest = rest[next..];
+        }
+        return links;
+    }
+
+    private static WarehouseReferences ReadWarehouseReferences(byte[] bytes, CancellationToken token,
+        HashSet<(long Id, string Type)>? links = null)
     {
         var table = ReadRoot(bytes, "warehouses");
         HashSet<long> Keys(string name)
@@ -254,7 +331,16 @@ internal static class MissionWarehouseService
             if (node is TableFieldSyntax field && MissionWeather.FieldName(field) == "linkDynTempl")
             {
                 var id = Id(MissionWeather.FieldValue(field), "linkDynTempl");
-                if (id > 0) groups.Add(id); // DCS writes zero when no dynamic template is linked.
+                if (id > 0)
+                {
+                    groups.Add(id); // DCS writes zero when no dynamic template is linked.
+                    if (links is not null)
+                    {
+                        if (field.Parent?.Parent is not TableFieldSyntax aircraft || MissionWeather.FieldName(aircraft) is not { } type)
+                            throw new InvalidDataException("Expected an aircraft name for a dynamic warehouse link.");
+                        links.Add((id, type));
+                    }
+                }
             }
             if (node is ExpressionSyntax expression && expression is not TableConstructorExpressionSyntax
                 and not LiteralExpressionSyntax and not UnaryExpressionSyntax and not ParenthesizedExpressionSyntax)
