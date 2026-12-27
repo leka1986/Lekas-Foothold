@@ -300,13 +300,36 @@ internal static class MissionWarehouseService
         var block = prefix + Utf8.GetString(raw[start..end]);
         Dictionary<long,(int Start,int End)> spans = [];
         MissionCopyTable.Parse(block,"units",token,numericSpans:spans);
-        var removals = spans.Where(pair=>retired.Contains(pair.Key))
-            .Select(pair=>new MissionCopyPlan.Edit(pair.Value.Start,pair.Value.End,"")).OrderBy(e=>e.Start).ToArray();
-        if (removals.Length == 0) return null;
-        var cleaned = MissionCopyEdits.Splice(block,removals).AsSpan(prefix.Length);
-        int length = Utf8.GetBytes(cleaned,bytes.AsSpan(start,end-start));
-        bytes.AsSpan(end).CopyTo(bytes.AsSpan(start+length));
-        Array.Resize(ref bytes,bytes.Length-(end-start)+length);
+        List<MissionCopyPlan.Edit> edits = [];
+        bool removedImplicit = false;
+        foreach (var (id, span) in spans.OrderBy(pair => pair.Value.Start))
+        {
+            bool implicitId = block[span.Start] != '[';
+            if (retired.Contains(id))
+            {
+                edits.Add(new(span.Start,span.End,""));
+                removedImplicit |= implicitId;
+            }
+            else if (removedImplicit && implicitId)
+            {
+                // Lua renumbers list entries after a deletion. Keep each surviving unit's original ID.
+                edits.Add(new(span.Start,span.Start,$"[{id}] = "));
+            }
+        }
+        if (edits.Count == 0) return null;
+        var cleaned = MissionCopyEdits.Splice(block,edits).AsSpan(prefix.Length);
+        int length = Utf8.GetByteCount(cleaned);
+        int tail = bytes.Length - end;
+        int size = checked(start + length + tail);
+        if (size > maximum) throw new InvalidDataException("The mission archive member is too large: " + entry.FullName);
+        if (size > bytes.Length)
+        {
+            quota.ReserveCapturedBytes(size - bytes.Length);
+            Array.Resize(ref bytes,size);
+        }
+        bytes.AsSpan(end,tail).CopyTo(bytes.AsSpan(start+length));
+        Utf8.GetBytes(cleaned,bytes.AsSpan(start,length));
+        if (size < bytes.Length) Array.Resize(ref bytes,size);
         return bytes;
     }
 

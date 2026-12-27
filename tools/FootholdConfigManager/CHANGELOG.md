@@ -1,4 +1,9 @@
-# Foothold Config Manager 2.8.6
+# Foothold Config Manager 2.8.7
+
+**2.8.7**
+
+- Fixed warehouse stock shifting to the wrong unit when a files-only update removes ships from a mission saved with an unnumbered warehouse list.
+- Fixed files-only updates failing to add a new script to a mission saved by DCSServerBot MizEdit.
 
 **2.8.6**
 

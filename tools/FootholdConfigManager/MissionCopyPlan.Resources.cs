@@ -59,6 +59,7 @@ internal sealed partial class MissionCopyPlan
         if (_links.Added.Count!=0)
         {
             long last=doc.Id("maxDictId");
+            Require(last>=0,"Invalid mission resource counter.");
             foreach (string key in parsed.Keys)
                 if (Regex.Match(key,@"_(\d+)(?:__reference)?\z") is { Success:true } m)
                     last=Math.Max(last,long.Parse(m.Groups[1].Value));
@@ -83,7 +84,7 @@ internal sealed partial class MissionCopyPlan
         if (added.Count==0) return patch;
         var input=archive.Captures["mission"];
         var text=Table.Utf8.GetString(patch.Apply(input));
-        var doc=Table.Parse(text,"mission",token);
+        var doc=Table.Parse(text,"mission",token,captureRootFields:true);
         var trig=doc.Table("trig");
         var rules=doc.Table("trigrules");
         var local=slots.ToDictionary(p=>rule.Layout!.Keys.GetValueOrDefault(p.Key,p.Key),p=>p.Value);
@@ -129,10 +130,8 @@ internal sealed partial class MissionCopyPlan
             rules.Table(i)["actions"]=Table.Parse("actions="+body,"actions",token);
         }
         var highest=added.Values.Max(k=>long.Parse(k.Split('_').Last()));
-        var counter=Regex.Matches(text,"\\[\"maxDictId\"\\]\\s*=\\s*([0-9]+)");
-        Require(counter.Count==1,"Ambiguous resource counter.");
-        var number=counter[0].Groups[1];
-        edits.Add(new(number.Index,number.Index+number.Length,highest.ToString()));
+        var counter=doc.Fields!["maxDictId"];
+        edits.Add(new(counter.Left,counter.Right,highest.ToString()));
         doc["maxDictId"]=highest;
         var final=patch with {ScriptEdits=edits.OrderBy(e=>e.Start).ToArray()};
         var result=final.Apply(input);
