@@ -2,6 +2,7 @@
 
 **2.8.5**
 
+- Changed Open, Save and Browse to use Windows dialogs again so you can use pinned folders and shortcuts.
 - Fixed files-only updates getting blocked when a release moves a ship group or removes unused ships.
 - Changed files-only updates to remove stock attached to retired units while keeping other local stock by default.
 
