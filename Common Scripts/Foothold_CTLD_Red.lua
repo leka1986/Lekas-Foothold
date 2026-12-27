@@ -58,6 +58,7 @@ function Foothold_redCtld:GetFootholdLocalizedCargoLabel(translator, label)
     return ctldLocalizedCargoLabel(translator or L10N, label)
 end
 
+Foothold_redCtld.cratecountry = country.id.CJTF_RED
 Foothold_redCtld.dropcratesanywhere = true
 Foothold_redCtld.forcehoverload = false
 Foothold_redCtld.CrateDistance = 65

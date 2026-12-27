@@ -461,12 +461,15 @@ AddWeightToPlaneBlue = {
 -- removing or adding more planes here will change the amount of cap since they will
 -- be counted as active players or not.
 
+-- @gui editor="checkboxTable" installPolicy="mergeRows"
 CapCountIgnoreTypes = {
 }
 
+-- @gui editor="checkboxTable" installPolicy="mergeRows"
 RedCasCountIgnoreTypes = {
 }
 
+-- @gui editor="checkboxTable" installPolicy="mergeRows"
 BlueCasCountIgnoreTypes = {
 }
 

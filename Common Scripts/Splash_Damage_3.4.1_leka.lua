@@ -79,7 +79,7 @@ splash_damage_options = {
 	["only_players_weapons"] = true, --track only weapons launched by players
 	
     ---------------------------------------------------------------------- Rockets ---------------------------------------------------------------------------
-    ["rocket_multiplier"] = 1.3, --multiplied by the explTable value for rockets
+    ["rocket_multiplier"] = 1.2, --multiplied by the explTable value for rockets
 
     ---------------------------------------------------------------------- Shaped Charge ---------------------------------------------------------------------    
     ["apply_shaped_charge_effects"] = true, --apply reduction in blastwave etc for shaped charge munitions
@@ -104,8 +104,8 @@ splash_damage_options = {
     ["cargo_damage_threshold"] = 25, --Health % below which cargo explodes (0 = destroyed only)
     ["debris_effects"] = true, --Enable debris from cargo cook-offs
     ["debris_power"] = 1, --Power of each debris explosion
-    ["debris_count_min"] = 6, --Minimum debris pieces per cook-off
-    ["debris_count_max"] = 12, --Maximum debris pieces per cook-off
+    ["debris_count_min"] = 3, --Minimum debris pieces per cook-off
+    ["debris_count_max"] = 6, --Maximum debris pieces per cook-off
     ["debris_max_distance"] = 8, --Max distance debris can travel (meters), the min distance from the vehicle will be 10% of this
 	
     ["cookoff_flares_enabled"] = true, --Enable/disable flare effects for cook-offs, this applies to allvehicles too.
@@ -809,22 +809,22 @@ explTable = {
     --*** ROCKETS ***
     ["M8rocket"] = { explosive = 2 }, --US, 18 kg 4.5-inch-rocket, ca. 13 kg warhead, 2 kg explosives, fragmentation
     ["HVAR USN Mk28 Mod4"] = { explosive = 3.5 }, --US, 5 inch 61 kg high velocity aircraft rocket, 21 kg warhead, 3.5 kg explosives, penetration, fragmentation
-    ["HYDRA_70M15"] = { explosive = 5 },
-    ["HYDRA_70_MK1"] = { explosive = 5 },
-    ["HYDRA_70_MK5"] = { explosive = 8 },
-    ["HYDRA_70_M151"] = { explosive = 5 },
-    ["HYDRA_70_M151_M433"] = { explosive = 5 },
-    ["HYDRA_70_M229"] = { explosive = 10 },
+    ["HYDRA_70M15"] = { explosive = 4 },
+    ["HYDRA_70_MK1"] = { explosive = 4 },
+    ["HYDRA_70_MK5"] = { explosive = 4 },
+    ["HYDRA_70_M151"] = { explosive = 4 },
+    ["HYDRA_70_M151_M433"] = { explosive = 4 },
+    ["HYDRA_70_M229"] = { explosive = 7 },
     ["FFAR Mk1 HE"] = { explosive = 5 },
     ["FFAR Mk5 HEAT"] = { explosive = 8 },
     ["HVAR"] = { explosive = 5 },
-    ["Zuni_127"] = { explosive = 8 },
+    ["Zuni_127"] = { explosive = 10 },
     ["ARAKM70BHE"] = { explosive = 5 },
     ["ARAKM70BAP"] = { explosive = 8 },
     ["SNEB_TYPE251_F1B"] = { explosive = 4 },
     ["SNEB_TYPE252_F1B"] = { explosive = 4 },
-    ["SNEB_TYPE253_F1B"] = { explosive = 5 },
-    ["SNEB_TYPE256_F1B"] = { explosive = 6 },
+    ["SNEB_TYPE253_F1B"] = { explosive = 4 },
+    ["SNEB_TYPE256_F1B"] = { explosive = 5 },
     ["SNEB_TYPE257_F1B"] = { explosive = 8 },
     ["SNEB_TYPE251_F4B"] = { explosive = 4 },
     ["SNEB_TYPE252_F4B"] = { explosive = 4 },
@@ -849,27 +849,27 @@ explTable = {
     ["UB-16-57UMP"] = { explosive = 6 },
     ["UB-16_S5M"] = { explosive = 6 },
     ["UG_90MM"] = { explosive = 8 },
-    ["S-24A"] = { explosive = 24 },
-    ["S_24B"] = { explosive = 24 },
-    ["S-25OF"] = { explosive = 194 },
-    ["S-25OFM"] = { explosive = 150 },
+    ["S-24A"] = { explosive = 60 },
+    ["S_24B"] = { explosive = 60 },
+    ["S-25OF"] = { explosive = 90 },
+    ["S-25OFM"] = { explosive = 90 },
     ["S-25O"] = { explosive = 150 },
     ["S-25-O"] = { explosive = 150 },
-    ["S_25L"] = { explosive = 190 },
+    ["S_25L"] = { explosive = 90 },
     ["S-5M"] = { explosive = 3 },
-    ["C_5"] = { explosive = 8 },
+    ["C_5"] = { explosive = 3 },
     ["C5"] = { explosive = 5 },
-    ["C_8"] = { explosive = 5 },
+    ["C_8"] = { explosive = 4 },
     ["C_8OFP2"] = { explosive = 5 },
-    ["C_13"] = { explosive = 21 },
-    ["C_24"] = { explosive = 123 },
-    ["C_25"] = { explosive = 151 },
+    ["C_13"] = { explosive = 15 },
+    ["C_24"] = { explosive = 60 },
+    ["C_25"] = { explosive = 90 },
   
     --*** LASER ROCKETS ***
-    ["AGR_20"] = { explosive = 8 },
-    ["AGR_20A"] = { explosive = 8 },
-    ["AGR_20_M282"] = { explosive = 8 },
-    ["Hydra_70_M282_MPP"] = { explosive = 5, shaped_charge = true },
+    ["AGR_20"] = { explosive = 4 },
+    ["AGR_20A"] = { explosive = 4 },
+    ["AGR_20_M282"] = { explosive = 4 },
+    ["Hydra_70_M282_MPP"] = { explosive = 4, shaped_charge = true },
     ["BRM-1_90MM"] = { explosive = 8 },
 
     --*** JF17 weapons changes as per Kurdes ***
@@ -918,13 +918,13 @@ explTable = {
 	["weapons.shells.Sprgr_43_L71"] = { explosive = 0.0000001, groundordnance = true }, --WWII German 88mm Flak 43
 	
 	["weapons.shells.M_105mm_HE"] = { explosive = 12, groundordnance = true }, --105mm HE shell, M119/M102 (~10-15 kg TNT equiv)
-	["weapons.shells.M_155mm_HE"] = { explosive = 60, groundordnance = true }, --155mm HE shell, M777/M109 (~50-70 kg TNT equiv)
+	["weapons.shells.M_155mm_HE"] = { explosive = 11, groundordnance = true }, --155mm HE shell, M777/M109
 	["weapons.shells.2A60_120"] = { explosive = 18, groundordnance = true }, --120mm HE shell, 2B11 mortar (~15-20 kg TNT equiv)
 	["weapons.shells.2A18_122"] = { explosive = 22, groundordnance = true }, --122mm HE shell, D-30 (~20-25 kg TNT equiv)
-	["weapons.shells.2A33_152"] = { explosive = 50, groundordnance = true }, --152mm HE shell, SAU Akatsia (~40-60 kg TNT equiv)
-	["weapons.shells.PLZ_155_HE"] = { explosive = 60, groundordnance = true }, --155mm HE shell, PLZ05 (~50-70 kg TNT equiv)
-	["weapons.shells.M185_155"] = { explosive = 60, groundordnance = true }, --155mm HE shell, M109 (~50-70 kg TNT equiv)
-	["weapons.shells.2A64_152"] = { explosive = 50, groundordnance = true }, --152mm HE shell, SAU Msta (~40-60 kg TNT equiv) 
+	["weapons.shells.2A33_152"] = { explosive = 10, groundordnance = true }, --152mm HE shell, SAU Akatsia
+	["weapons.shells.PLZ_155_HE"] = { explosive = 11, groundordnance = true }, --155mm HE shell, PLZ05
+	["weapons.shells.M185_155"] = { explosive = 11, groundordnance = true }, --155mm HE shell, M109
+	["weapons.shells.2A64_152"] = { explosive = 10, groundordnance = true }, --152mm HE shell, SAU Msta
 	
 	["weapons.shells.2A46M_125_HE"] = { explosive = 5, groundordnance = true }, --125mm HE shell, T-90 (~5-6 kg TNT equiv)
 	["weapons.shells.HESH_105"] = { explosive = 6, groundordnance = true }, --105mm HESH shell, M1128 Stryker (~4-6 kg TNT equiv)
@@ -2148,7 +2148,7 @@ local function scheduleAdvancedEffectSequence(unitID, coords, effectData, fromDe
                     local minDist = splash_damage_options.debris_max_distance * 0.1
                     local maxDist = splash_damage_options.debris_max_distance
                     local r = math.random() * (maxDist - minDist) + minDist
-                    local debrisDelay = (j - 1) * (effectData.cookOffDuration / debrisCount)
+                    local debrisDelay = j == 1 and 0.1 or (j - 1) * (effectData.cookOffDuration / debrisCount)
                     timer.scheduleFunction(function(debrisArgs)
                         local currentPos = getUnitPosition()
                         local debrisBaseCoords = {x = currentPos.x, y = land.getHeight({x = currentPos.x, y = currentPos.z}) + 1, z = currentPos.z}
@@ -2219,12 +2219,13 @@ end
 
 
 --Schedule cargo effects
-local function scheduleCargoEffects(unitType, unitName, unitID, effectIndex, fromDeadEvent)
+local function scheduleCargoEffects(unitType, unitName, unitID, effectIndex, fromDeadEvent, cargoData)
     if not unitID then
         return
     end
     
-    local cargoData = cargoUnits[unitType] or {
+    local isAllUnitsVehicle = not cargoData and splash_damage_options.smokeandcookoffeffectallvehicles
+    cargoData = cargoData or {
         cargoExplosionPower = splash_damage_options.allunits_explode_power,
         cargoExplosion = true,
         cookOff = splash_damage_options.allunits_enable_cookoff,
@@ -2237,9 +2238,7 @@ local function scheduleCargoEffects(unitType, unitName, unitID, effectIndex, fro
         flameSize = splash_damage_options.allunits_default_flame_size,
         flameDuration = splash_damage_options.allunits_default_flame_duration
     }
-    cargoData.cookOff = cargoUnits[unitType] and cargoUnits[unitType].cargoCookOff ~= nil and cargoUnits[unitType].cargoCookOff or cargoData.cookOff
 
-    local isAllUnitsVehicle = not cargoUnits[unitType] and splash_damage_options.smokeandcookoffeffectallvehicles
     local useAdvancedSequence = false
 
     if isAllUnitsVehicle and splash_damage_options.allunits_advanced_effect_sequence then
@@ -2257,7 +2256,7 @@ local function scheduleCargoEffects(unitType, unitName, unitID, effectIndex, fro
         coords = {x = 0, y = 0, z = 0},
         power = cargoData.cargoExplosionPower or splash_damage_options.allunits_explode_power,
         explosion = cargoData.cargoExplosion,
-        cookOff = cargoData.cookOff, -- Initially set, may be modified
+        cookOff = cargoData.cargoCookOff or cargoData.cookOff, -- Initially set, may be modified
         cookOffCount = useAdvancedSequence and splash_damage_options.allunits_advanced_effect_cookoff_count or cargoData.cookOffCount,
         cookOffPower = useAdvancedSequence and splash_damage_options.allunits_advanced_effect_cookoff_power or cargoData.cookOffPower,
         cookOffDuration = useAdvancedSequence and splash_damage_options.allunits_advanced_effect_cookoff_duration or cargoData.cookOffDuration,
@@ -2358,7 +2357,7 @@ local function scheduleCargoEffects(unitType, unitName, unitID, effectIndex, fro
                         local minDist = splash_damage_options.debris_max_distance * 0.1
                         local maxDist = splash_damage_options.debris_max_distance
                         local r = math.random() * (maxDist - minDist) + minDist
-                        local debrisDelay = (j - 1) * (eff.cookOffDuration / debrisCount)
+                        local debrisDelay = j == 1 and effectIndex == 0 and 0.1 or (j - 1) * (eff.cookOffDuration / debrisCount)
                         timer.scheduleFunction(function(debrisArgs)
                             local coords = getUnitPosition(debrisArgs[1])
                             local debrisX = coords.x + r * math.sin(phi) * math.cos(theta)
@@ -2669,7 +2668,7 @@ function triggerGiantExplosion(params)
                                         local debrisY = terrainY + math.random() * maxDist
                                         local debrisPos = {x = debrisX, y = debrisY, z = debrisZ}
                                         local debrisPower = splash_damage_options.debris_power
-                                        local debrisDelay = (j - 1) * (effect.cookOffDuration / debrisCount)
+                                        local debrisDelay = j == 1 and otherIndex == 0 and 0.1 or (j - 1) * (effect.cookOffDuration / debrisCount)
                                         timer.scheduleFunction(function(debrisArgs)
                                             trigger.action.explosion(debrisArgs[1], debrisArgs[2])
                                         end, {debrisPos, debrisPower}, timer.getTime() + otherIndex + debrisDelay)
@@ -2820,13 +2819,15 @@ function track_wpns()
                 wpnData.pos = weaponPosition.p
                 wpnData.dir = weaponPosition.x
                 wpnData.speed = weaponVelocity
-                local skipPreExplosionScan = false
-                if splash_damage_options.track_pre_explosion and splash_damage_options.track_pre_explosion_agl_gate then
+                local heightAGL
+                local scanEnabled = splash_damage_options.track_pre_explosion
+                if scanEnabled and splash_damage_options.track_pre_explosion_agl_gate then
                     local groundHeight = land.getHeight({x = wpnData.pos.x, y = wpnData.pos.z})
-                    skipPreExplosionScan = wpnData.pos.y - groundHeight > splash_damage_options.track_pre_explosion_agl_limit
+                    heightAGL = wpnData.pos.y - groundHeight
+                    scanEnabled = heightAGL <= splash_damage_options.track_pre_explosion_agl_limit
                 end
-                --Scan potential blast zone in the last frame before impact
-                if splash_damage_options.track_pre_explosion and not skipPreExplosionScan then
+                local tightRadius = scanEnabled and wpnData.tightRadius
+                if scanEnabled and not tightRadius then
                     local base_explosive, isShapedCharge = getWeaponExplosive(wpnData.name)
                     base_explosive = base_explosive * splash_damage_options.overall_scaling
                     if splash_damage_options.rocket_multiplier and wpnData.cat == Weapon.Category.ROCKET then
@@ -2841,16 +2842,17 @@ function track_wpns()
                         explosionPower = explosionPower * splash_damage_options.shaped_charge_multiplier
                     end
 
-                    local blastRadius = splash_damage_options.blast_search_radius * 2 --Wider post-scan (180m default)
-                    if splash_damage_options.use_dynamic_blast_radius then
-                        blastRadius = math.pow(explosionPower, 1/3) * 10 * splash_damage_options.dynamic_blast_radius_modifier 
-                    end
-
-                    --Set tightRadius, use 50m for ground ordnance if enabled
-                    local tightRadius = blastRadius
                     if wpnData.isGroundUnitOrdnance and splash_damage_options.scan_50m_for_groundordnance then
-                        tightRadius = 50 --Fixed 50m radius for ground ordnance
+                        tightRadius = 50
+                    elseif splash_damage_options.use_dynamic_blast_radius then
+                        tightRadius = math.pow(explosionPower, 1/3) * 10 * splash_damage_options.dynamic_blast_radius_modifier
+                    else
+                        tightRadius = splash_damage_options.blast_search_radius * 2
                     end
+                    wpnData.tightRadius = tightRadius
+                end
+                -- Keep a 40 m margin above the search sphere for the approach to impact.
+                if tightRadius and (not heightAGL or heightAGL <= tightRadius + 40) then
                     local volS = {
                         id = world.VolumeType.SPHERE,
                         params = { 
@@ -2886,6 +2888,8 @@ function track_wpns()
                     end
                     world.searchObjects({Object.Category.UNIT, Object.Category.STATIC}, volS, function(obj) ifFound(obj, tightTargets, wpnData.pos) end)
                     wpnData.tightTargets = tightTargets --Store for impact
+                elseif wpnData.tightTargets then
+                    wpnData.tightTargets = nil
                 end
                 --Submunition impact handling
                 local weaponData = explTable[wpnData.parent or wpnData.name] or { submunition_name = "unknown" }
@@ -2983,7 +2987,7 @@ function track_wpns()
                         end)
                     end
                     if safeToBlast then
-                        local base_explosive, isShapedCharge = getWeaponExplosive(wpnData.name)
+                        local base_explosive, isShapedCharge = weaponData.explosive, weaponData.shaped_charge
                         base_explosive = base_explosive * splash_damage_options.overall_scaling
                         if splash_damage_options.rocket_multiplier and wpnData.cat == Weapon.Category.ROCKET then
                             base_explosive = base_explosive * splash_damage_options.rocket_multiplier
@@ -3037,7 +3041,7 @@ function track_wpns()
                                 addRecentExplosion(explosionPoint, blastRadius)
                             end
                             if not (weaponData.Skip_blast_wave or false) then
-                                blastWave(explosionPoint, splash_damage_options.blast_search_radius, wpnData.name, explosionPower, isShapedCharge)
+                                blastWave(explosionPoint, splash_damage_options.blast_search_radius, weaponData, explosionPower, isShapedCharge)
                             end
                         end
                         --detect_ordnance_destruction comes before recent_large_explosion_snap in original
@@ -3138,7 +3142,7 @@ function track_wpns()
                                 --Sort pre-explosion targets by distance
                                 table.sort(chosenTargets, function(a, b) return a.distance < b.distance end)
                                 if not (weaponData.Skip_blast_wave or false) then
-                                    blastWave(explosionPoint, splash_damage_options.blast_search_radius, wpnData.name, explosionPower, isShapedCharge)
+                                    blastWave(explosionPoint, splash_damage_options.blast_search_radius, weaponData, explosionPower, isShapedCharge)
                                 end
                                 --Post-explosion analysis
                                 if splash_damage_options.track_pre_explosion then
@@ -3212,7 +3216,8 @@ function track_wpns()
                                             if wasFullyDestroyed then
                                             elseif healthPercent < splash_damage_options.cargo_damage_threshold then
                                                 -- Trigger effects for units below threshold if in cargoUnits
-                                                if splash_damage_options.enable_cargo_effects and not processedCookoffs[preTarget.id] and cargoUnits[preTarget.name] then
+                                                local cargoData = splash_damage_options.enable_cargo_effects and not processedCookoffs[preTarget.id] and cargoUnits[preTarget.name]
+                                                if cargoData then
                                                     markProcessedCookoff(preTarget.id)
                                                     if not CargoCookoffPendingTable[preTarget.id] then
                                                         CargoCookoffPendingTable[preTarget.id] = {
@@ -3227,7 +3232,7 @@ function track_wpns()
                                                             isDead = postHealth <= 0
                                                         }
                                                     end
-                                                    scheduleCargoEffects(preTarget.name, preTarget.unitName, preTarget.id, 0)
+                                                    scheduleCargoEffects(preTarget.name, preTarget.unitName, preTarget.id, 0, false, cargoData)
                                                 end
                                             else
                                             end
@@ -3255,7 +3260,8 @@ function track_wpns()
                                                               (healthPercent < splash_damage_options.cargo_damage_threshold and "WAS DAMAGED BELOW THRESHOLD" or 
                                                               "SURVIVED (Health: " .. postTarget.health .. ")")
                                                 -- Trigger effects for new units below threshold if in cargoUnits
-                                                if splash_damage_options.enable_cargo_effects and status == "WAS DAMAGED BELOW THRESHOLD" and not processedCookoffs[postTarget.id] and cargoUnits[postTarget.name] then
+                                                local cargoData = splash_damage_options.enable_cargo_effects and status == "WAS DAMAGED BELOW THRESHOLD" and not processedCookoffs[postTarget.id] and cargoUnits[postTarget.name]
+                                                if cargoData then
                                                     markProcessedCookoff(postTarget.id)
                                                     if not CargoCookoffPendingTable[postTarget.id] then
                                                         CargoCookoffPendingTable[postTarget.id] = {
@@ -3270,7 +3276,7 @@ function track_wpns()
                                                             isDead = postTarget.health <= 0
                                                         }
                                                     end
-                                                    scheduleCargoEffects(postTarget.name, postTarget.unitName, postTarget.id, 0)
+                                                    scheduleCargoEffects(postTarget.name, postTarget.unitName, postTarget.id, 0, false, cargoData)
                                                 end
                                             end
                                         end
@@ -3972,15 +3978,16 @@ end
 
 --A10 MurderMode action block
 function logEvent(eventName, eventData)
+    local unitID, unitName, unitType, unitDesc
     --Skip all DEAD events with invalid initiator
     if eventName == "DEAD" then
         if not eventData.initiator then
             return
         else
-            local initiatorID = safeGet(function() return eventData.initiator:getID() end, "unavailable")
-            local initiatorName = safeGet(function() return eventData.initiator:getName() end, "unknown")
-            local initiatorType = safeGet(function() return eventData.initiator:getTypeName() end, "unknown")
-            if initiatorID == "unavailable" or type(initiatorName) ~= "string" then
+            unitID = safeGet(function() return eventData.initiator:getID() end, "unavailable")
+            unitName = safeGet(function() return eventData.initiator:getName() end, "unknown")
+            unitType = safeGet(function() return eventData.initiator:getTypeName() end, "unknown")
+            if unitID == "unavailable" or type(unitName) ~= "string" then
                 return
             else
             end
@@ -4198,15 +4205,17 @@ function logEvent(eventName, eventData)
 		
 		--Process GU_Explode_on_Death for ground units
 		if splash_damage_options.GU_Explode_on_Death and (eventName == "HIT" or eventName == "DEAD") then
-			local unit, unitID, unitName, unitType, unitPosition, rawCoords, unitCategory
-			unit = eventName == "DEAD" and eventData.initiator or eventData.target
-			unitCategory = safeGet(function() return unit:getDesc().category end, "unknown")
-			if unitCategory == Unit.Category.GROUND_UNIT then
+			local unitPosition, rawCoords
+			local unit = eventName == "DEAD" and eventData.initiator or eventData.target
+			unitDesc = safeGet(function() return unit:getDesc() end, false)
+			if unitDesc and unitDesc.category == Unit.Category.GROUND_UNIT then
 			--local status, err = pcall(function()
 			do
-				unitID = safeGet(function() return unit:getID() end, "unavailable")
-				unitName = safeGet(function() return unit:getName() end, "unknown")
-				unitType = safeGet(function() return unit:getTypeName() end, "unknown")
+				if unitID == nil then
+					unitID = safeGet(function() return unit:getID() end, "unavailable")
+					unitName = safeGet(function() return unit:getName() end, "unknown")
+					unitType = safeGet(function() return unit:getTypeName() end, "unknown")
+				end
 				if eventPosition == nil then
 				    eventPosition = safeGet(function() return unit:getPosition().p end, false) or false
 				end
@@ -4225,7 +4234,7 @@ function logEvent(eventName, eventData)
 				end
 			--end)
 			end
-			local isInfantry = safeGet(function() return unit:hasAttribute("Infantry") end, false)
+			local isInfantry = unitDesc.attributes and unitDesc.attributes.Infantry
 			if unitID ~= "unavailable" and type(unitName) == "string" and (not splash_damage_options.GU_Explode_Exclude_Infantry or not isInfantry) then
         if GUProcessedUnits[unitID] then
 				else
@@ -4332,84 +4341,46 @@ function logEvent(eventName, eventData)
 	
 		--Process Cargo Cookoff units
 		if splash_damage_options.enable_cargo_effects then
-			local unit, unitID, unitName, unitType, unitPosition, unitLife, maxHealth, rawCoords
-			local isCargoCandidate = false
-			local isCargoUnit = false
-			--local status, err = pcall(function()
-			local status = true
-			local err = true
-			do
-				if eventName == "HIT" or eventName == "KILL" then
-					unit = eventData.target
-					unitID = safeGet(function() return unit:getID() end, "unavailable")
-					unitName = safeGet(function() return unit:getName() end, "unknown")
-					unitType = safeGet(function() return unit:getTypeName() end, "unknown")
-					if eventPosition == nil then
-					    eventPosition = safeGet(function() return unit:getPosition().p end, false) or false
-					end
-					if eventPositionText == nil then
-					    eventPositionText = eventPosition and string.format("x=%.0f, y=%.0f, z=%.0f", eventPosition.x, eventPosition.y, eventPosition.z) or "unavailable"
-					end
-					unitPosition = eventPositionText
-					rawCoords = eventPosition and {x = eventPosition.x, y = eventPosition.y, z = eventPosition.z} or {x = 0, y = 0, z = 0}
-					unitLife = safeGet(function() return unit:getLife() end, 0)
-					maxHealth = safeGet(function() return unit:getDesc().life end, 1)
-				elseif eventName == "DEAD" then
-					unit = eventData.initiator
-					unitID = safeGet(function() return unit:getID() end, "unavailable")
-					unitName = safeGet(function() return unit:getName() end, "unknown")
-					unitType = safeGet(function() return unit:getTypeName() end, "unknown")
-					if eventPosition == nil then
-					    eventPosition = safeGet(function() return unit:getPosition().p end, false) or false
-					end
-					if eventPositionText == nil then
-					    eventPositionText = eventPosition and string.format("x=%.0f, y=%.0f, z=%.0f", eventPosition.x, eventPosition.y, eventPosition.z) or "unavailable"
-					end
-					unitPosition = eventPositionText
-					rawCoords = eventPosition and {x = eventPosition.x, y = eventPosition.y, z = eventPosition.z} or {x = 0, y = 0, z = 0}
-					--Fallback to CargoCookoffPendingTable coords if available
-					if rawCoords.x == 0 and rawCoords.y == 0 and rawCoords.z == 0 then
-						local pendingEntry = CargoCookoffPendingTable[unitID]
-						if pendingEntry and pendingEntry.coords then
-							rawCoords = pendingEntry.coords
-							unitPosition = string.format("x=%.0f, y=%.0f, z=%.0f", rawCoords.x, rawCoords.y, rawCoords.z)
-						end
-					end
-					unitLife = safeGet(function() return unit:getLife() end, 0)
-					maxHealth = safeGet(function() return unit:getDesc().life end, 1)
-				end
-				unitName = tostring(unitName)
-				--Exclude static objects and fortifications unless explicitly in cargoUnits or named CargoCookoffTarget
-				local objectCategory = safeGet(function() return Object.getCategory(unit) end, "unknown")
-					if (objectCategory == Object.Category.STATIC or objectCategory == Object.Category.FORTIFICATION) and not (cargoUnits[unitType] or unitName:find("CargoCookoffTarget")) then
-						err = false
-					end
-				if err ~= false then
-					if cargoUnits[unitType] then
-						isCargoCandidate = true
-						isCargoUnit = true
-					elseif unitName:find("CargoCookoffTarget") then
-						isCargoCandidate = true
-					elseif splash_damage_options.smokeandcookoffeffectallvehicles then
-						local isTruck = safeGet(function() return unit:hasAttribute("Trucks") end, false)
-						local isUnarmedVehicle = safeGet(function() return unit:hasAttribute("Unarmed vehicles") end, false)
-						if isTruck and isUnarmedVehicle then
-							isCargoCandidate = true
-						end
-					end
-				end
-				--return true
-			--end)
+			local unit = eventName == "DEAD" and eventData.initiator or eventData.target
+			if unitID == nil then
+				unitID = safeGet(function() return unit:getID() end, "unavailable")
+				unitName = safeGet(function() return unit:getName() end, "unknown")
+				unitType = safeGet(function() return unit:getTypeName() end, "unknown")
 			end
-			if not status or err == false then
-			elseif unitID == "unavailable" then
-			elseif processedCookoffs[unitID] then
-			elseif not isCargoCandidate then
-			else
+			if unitID == "unavailable" or processedCookoffs[unitID] then return end
+			if unitDesc == nil then
+				unitDesc = safeGet(function() return unit:getDesc() end, false)
+			end
+			unitName = tostring(unitName)
+			local cargoData = cargoUnits[unitType]
+			local isCargoCandidate = cargoData or unitName:find("CargoCookoffTarget", 1, true)
+			if not isCargoCandidate and splash_damage_options.smokeandcookoffeffectallvehicles then
+				local attrs = unitDesc and unitDesc.category == Unit.Category.GROUND_UNIT and unitDesc.attributes
+				isCargoCandidate = attrs and not (attrs.Infantry or attrs["SAM TR"] or attrs["SAM SR"] or attrs.EWR)
+					and (attrs.Tanks or attrs.IFV or attrs.Artillery or attrs.MLRS or attrs["SAM LL"])
+			end
+			if isCargoCandidate then
+				if eventPosition == nil then
+				    eventPosition = safeGet(function() return unit:getPosition().p end, false) or false
+				end
+				if eventPositionText == nil then
+				    eventPositionText = eventPosition and string.format("x=%.0f, y=%.0f, z=%.0f", eventPosition.x, eventPosition.y, eventPosition.z) or "unavailable"
+				end
+				local unitPosition = eventPositionText
+				local rawCoords = eventPosition and {x = eventPosition.x, y = eventPosition.y, z = eventPosition.z} or {x = 0, y = 0, z = 0}
+				if eventName == "DEAD" and rawCoords.x == 0 and rawCoords.y == 0 and rawCoords.z == 0 then
+					local pendingEntry = CargoCookoffPendingTable[unitID]
+					if pendingEntry and pendingEntry.coords then
+						rawCoords = pendingEntry.coords
+						unitPosition = string.format("x=%.0f, y=%.0f, z=%.0f", rawCoords.x, rawCoords.y, rawCoords.z)
+					end
+				end
+				local unitLife = safeGet(function() return unit:getLife() end, 0)
 				if eventName == "HIT" then
+					local maxHealth = unitDesc and unitDesc.life or 1
 					local healthPercent = maxHealth > 0 and (unitLife / maxHealth * 100) or 0
-			            local damageThreshold = isCargoUnit and splash_damage_options.cargo_damage_threshold or splash_damage_options.allunits_damage_threshold
-			            if healthPercent <= damageThreshold or unitLife <= 0 then
+					local damageThreshold = cargoData and splash_damage_options.cargo_damage_threshold or splash_damage_options.allunits_damage_threshold
+					if healthPercent <= damageThreshold or unitLife <= 0 then
 						CargoCookoffPendingTable[unitID] = {
 							id = unitID,
 							name = unitName,
@@ -4432,7 +4403,7 @@ function logEvent(eventName, eventData)
 							time = timer.getTime()
 						})
 						markProcessedCookoff(unitID)
-						scheduleCargoEffects(unitType, unitName, unitID, 0, false) --Pass fromDeadEvent = false
+						scheduleCargoEffects(unitType, unitName, unitID, 0, false, cargoData) --Pass fromDeadEvent = false
 					end
 				elseif eventName == "KILL" then
 					CargoCookoffPendingTable[unitID] = {
@@ -4456,7 +4427,7 @@ function logEvent(eventName, eventData)
 						time = timer.getTime()
 					})
 					markProcessedCookoff(unitID)
-					scheduleCargoEffects(unitType, unitName, unitID, 0, false) --Pass fromDeadEvent = false
+					scheduleCargoEffects(unitType, unitName, unitID, 0, false, cargoData) --Pass fromDeadEvent = false
 				elseif eventName == "DEAD" then
 					local coords = CargoCookoffPendingTable[unitID] and CargoCookoffPendingTable[unitID].coords or rawCoords
 					if unitPosition ~= "unavailable" and coords.x == 0 and coords.y == 0 and coords.z == 0 then
@@ -4492,7 +4463,7 @@ function logEvent(eventName, eventData)
 							time = timer.getTime()
 						})
 						markProcessedCookoff(unitID)
-						scheduleCargoEffects(unitType, unitName, unitID, 0, true) --Pass fromDeadEvent = true
+						scheduleCargoEffects(unitType, unitName, unitID, 0, true, cargoData) --Pass fromDeadEvent = true
 						CargoCookoffPendingTable[unitID] = nil
 					end
 				end
@@ -4644,10 +4615,10 @@ function explodeObject(args)
 end
   
 function blastWave(_point, _radius, weapon, power, isShapedCharge)
-    local weaponData = explTable[weapon] or { Skip_blast_wave = false, Skip_larger_explosions = false }
+    local weaponData = type(weapon) == "table" and weapon or explTable[weapon]
     local isWaveEnabled = splash_damage_options.wave_explosions
     local isBlastStunEnabled = splash_damage_options.blast_stun
-    local useGroundOrdnanceBlastWaveModifier = splash_damage_options.track_groundunitordnance and weaponData.groundordnance
+    local useGroundOrdnanceBlastWaveModifier = splash_damage_options.track_groundunitordnance and weaponData and weaponData.groundordnance
     if isShapedCharge then
         _radius = _radius * splash_damage_options.shaped_charge_multiplier
     end
@@ -4681,7 +4652,6 @@ function blastWave(_point, _radius, weapon, power, isShapedCharge)
             local timing = dist / 500
             if obj:isExist() and tableHasKey(desc, "box") then
                 local box = desc.box
-                local typeName = obj:getTypeName()
                 local length = (box.max.x + math.abs(box.min.x))
                 local height = (box.max.y + math.abs(box.min.y))
                 local depth = (box.max.z + math.abs(box.min.z))
@@ -4706,32 +4676,17 @@ function blastWave(_point, _radius, weapon, power, isShapedCharge)
                         explosion_size = intensity * splash_damage_options.static_damage_boost
                     end
                     if explosion_size > power then explosion_size = power end
-                    local triggerExplosion = false
-                    if splash_damage_options.always_cascade_explode then
-                            triggerExplosion = true
-                        else
-                            if desc.life then
-                                local health = obj:getLife() or 0
-                                local maxHealth = desc.life or 1
-                                local healthPercent = (health / maxHealth) * 100
-                                if healthPercent <= splash_damage_options.cascade_explode_threshold then
-                                    triggerExplosion = true
-                                end
-                            else
-                                triggerExplosion = true
-                            end
-                            if not triggerExplosion and descCategory == Unit.Category.GROUND_UNIT then
-                                local health = obj:getLife() or 0
-                                if health <= 0 then
-                                    triggerExplosion = true
-                                end
-                            end
-                        end
-                            --Queue cargo effects for units below
-                        if desc.life then
-                            local healthPercent = (obj:getLife() / desc.life) * 100
+                    local triggerExplosion = true
+                    if desc.life then
+                        local health = obj:getLife() or 0
+                        local healthPercent = (health / desc.life) * 100
+                        triggerExplosion = splash_damage_options.always_cascade_explode
+                            or healthPercent <= splash_damage_options.cascade_explode_threshold
+                            or (descCategory == Unit.Category.GROUND_UNIT and health <= 0)
+                        if splash_damage_options.enable_cargo_effects and healthPercent <= splash_damage_options.cargo_damage_threshold then
+                            local typeName = obj:getTypeName()
                             local cargoData = cargoUnits[typeName]
-                            if cargoData and healthPercent <= splash_damage_options.cargo_damage_threshold and splash_damage_options.enable_cargo_effects then
+                            if cargoData then
                                 local cargoPower = power
                                 table.insert(cargoEffectsQueue, {
                                     name = typeName,
@@ -4750,10 +4705,19 @@ function blastWave(_point, _radius, weapon, power, isShapedCharge)
                                     flameDuration = cargoData.flameDuration
                                 })
                             end
+                        end
                     end
                     if triggerExplosion then
-                            local final_power = explosion_size * splash_damage_options.cascade_scaling
-                            timer.scheduleFunction(explodeObject, {obj_location, dist, final_power}, timer.getTime() + timing)
+                        local final_power = explosion_size * splash_damage_options.cascade_scaling
+                        if descCategory == Unit.Category.GROUND_UNIT and intensity < 2.5 then
+                            local attrs = desc.attributes
+                            if attrs and attrs.HeavyArmoredUnits then
+                                final_power = final_power * 0.40
+                            elseif attrs and attrs.LightArmoredUnits then
+                                final_power = final_power * 0.45
+                            end
+                        end
+                        timer.scheduleFunction(explodeObject, {obj_location, dist, final_power}, timer.getTime() + timing)
                     end
                 end
             end

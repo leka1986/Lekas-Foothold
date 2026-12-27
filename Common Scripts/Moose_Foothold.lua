@@ -28260,7 +28260,7 @@ return self
 end
 return nil
 end
-function CONTROLLABLE:TaskRouteToVec2(Vec2,Speed,Formation)
+function CONTROLLABLE:TaskRouteToVec2(Vec2,Speed,Formation,CustomFormationTemplate)
 local DCSControllable=self:GetDCSObject()
 if DCSControllable then
 local ControllablePoint=self:GetVec2()
@@ -28274,7 +28274,10 @@ local PointTo={}
 PointTo.x=Vec2.x
 PointTo.y=Vec2.y
 PointTo.type="Turning Point"
-if Formation then
+if CustomFormationTemplate then
+PointTo.action="Custom"
+PointTo.formation_template=CustomFormationTemplate
+elseif Formation then
 PointTo.action=Formation
 else
 PointTo.action="Cone"
@@ -29237,7 +29240,7 @@ self:SetOption(AI.Option.Air.id.OPTION_RADIO_USAGE_KILL,Objects)
 end
 return self
 end
-function CONTROLLABLE:RelocateGroundRandomInRadius(speed,radius,onroad,shortcut,formation,onland)
+function CONTROLLABLE:RelocateGroundRandomInRadius(speed,radius,onroad,shortcut,formation,onland,customFormationTemplate)
 self:F2({self.ControllableName})
 if self:IsShip()then
 return self
@@ -29264,7 +29267,7 @@ if onroad then
 _grptsk,_candoroad=self:TaskGroundOnRoad(_tocoord,_speed,_formation,_shortcut)
 self:Route(_grptsk,5)
 else
-self:TaskRouteToVec2(_tocoord:GetVec2(),_speed/3.6,_formation)
+self:TaskRouteToVec2(_tocoord:GetVec2(),_speed/3.6,_formation,customFormationTemplate)
 end
 return self
 end
@@ -39839,13 +39842,16 @@ function SEAD:_SuppressionStart(Rec)
 if Rec.started or Rec.stopped then return end
 Rec.started=true
 local grp=Rec.group
-self:T(string.format("*** SEAD - %s Radar Off & Relocating",Rec.name))
 if grp and grp:IsAlive()then
 if self.UseEmissionsOnOff then
 grp:EnableEmission(false)
 end
 grp:OptionAlarmStateGreen()
+local relocate=not self.UseCallBack or not self.CallBack.OnBeforeRelocate or self.CallBack:OnBeforeRelocate(grp,Rec.name,Rec.attacker)~=false
+self:T(string.format("*** SEAD - %s Radar Off%s",Rec.name,relocate and " & Relocating" or ""))
+if relocate then
 grp:RelocateGroundRandomInRadius(72,300,false,false,"Diamond",true)
+end
 end
 if self.UseCallBack then
 self.CallBack:SeadSuppressionStart(grp,Rec.name,Rec.attacker)
@@ -60774,6 +60780,9 @@ if not untiltime then return false end
 if untiltime>timer.getTime()then return true end
 self._armDefenseUntil[name]=nil
 return false
+end
+function MANTIS:OnBeforeRelocate(Group,Name,Attacker)
+return true
 end
 function MANTIS:SetSAMShootAndScoot(onoff,delay,radius,hold,speed,types)
 self.SAMScoot=onoff and true or false

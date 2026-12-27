@@ -2790,7 +2790,6 @@ function PatrolAhead(group)
                 state.escortMode = "patrol_ahead"
             end
             MESSAGE:New(T:Get("WELCOME_ESCORT_COPY"), 20):ToGroup(group)
-            MESSAGE:New(T:Get("WELCOME_ESCORT_PATROLLING_NOSE"), 20):ToGroup(group)
         end
     else
         MESSAGE:New(T:Get("WELCOME_ESCORT_NOT_FOUND"), 20):ToGroup(group)

@@ -4763,6 +4763,19 @@ function CustomZone._newUpgradeSpawner(template, groupName, alias)
 	return spawn
 end
 
+function CustomZone._bindSamFormation(group, zoneName, templateName, template)
+	if templateName ~= "Red SAM SA-6" and templateName ~= "Red SAM SA-11" and templateName ~= "Red SAM HQ-7" then return end
+	local formation
+	if not (CustomSamSpawnSlots and CustomSamSpawnSlots[zoneName] == true) then
+		local source = template or FetchMETemplate(templateName, true)
+		local point = source and source.route and source.route.points and source.route.points[1]
+		if point and point.action == "Custom" and point.formation_template ~= "" then
+			formation = point.formation_template
+		end
+	end
+	group:SetProperty("FOOTHOLD_SAM_FORMATION", formation)
+end
+
 function SpawnCustom(grname, zoneName, side, requestedAlias, revealedSam)
 	spawnCounter[grname] = (spawnCounter[grname] or 0) + 1
 	local alias = requestedAlias or string.format("%s # %d", grname, spawnCounter[grname])
@@ -4814,7 +4827,7 @@ function SpawnCustom(grname, zoneName, side, requestedAlias, revealedSam)
 		if gr and gciSpawnPlan then
 			ApplySpawnedGciTask(gciSpawnPlan, gr)
 		end
-		return gr
+		return gr, gciSource
 		end
 	end
 
@@ -5391,6 +5404,7 @@ function SpawnCustom(grname, zoneName, side, requestedAlias, revealedSam)
 
 	local customSamGroup, customSamAttempted, customSamPlacement = spawnCustomSamSlots(self, grname, side, requestedPlacement, requestedAlias, ownedPlacement, revealedSam)
 	if customSamGroup then
+		customSamGroup:SetProperty("FOOTHOLD_SAM_FORMATION", nil)
 		return { name = customSamGroup:GetName(), spawnPlacement = customSamPlacement, group = revealedSam ~= nil and customSamGroup or nil }
 	elseif customSamAttempted then
 		trigger.action.outText(L10N:Format("SPAWN_FAILED_GROUP_IN_ZONE", grname, self.name),5)
@@ -5448,8 +5462,9 @@ function SpawnCustom(grname, zoneName, side, requestedAlias, revealedSam)
 			end
 		end
 		if savedZoneValid and not INVALID_SPAWN_SUB_ZONES[savedPlacement.subZone] then
-			local restored = SpawnCustom(grname, savedPlacement.subZone, side, requestedAlias, revealedSam)
+			local restored, template = SpawnCustom(grname, savedPlacement.subZone, side, requestedAlias, revealedSam)
 			if restored then
+				CustomZone._bindSamFormation(restored, self.name, templateName, template)
 				self.usedSpawnZones = self.usedSpawnZones or {}
 				self.usedSpawnZones[savedPlacement.subZone] = true
 				USED_SUB_ZONES[savedPlacement.subZone] = true
@@ -5469,8 +5484,9 @@ function SpawnCustom(grname, zoneName, side, requestedAlias, revealedSam)
 	while #zonePool>0 do
 		local idx       = math.random(1, #zonePool)
 		local spawnzone = table.remove(zonePool, idx)
-		local g         = SpawnCustom(grname, spawnzone, side, requestedAlias, revealedSam)
+		local g, template = SpawnCustom(grname, spawnzone, side, requestedAlias, revealedSam)
 		if g then
+			CustomZone._bindSamFormation(g, self.name, templateName, template)
 			self.usedSpawnZones            = self.usedSpawnZones or {}
 			self.usedSpawnZones[spawnzone] = true
 			USED_SUB_ZONES[spawnzone]      = true
@@ -9346,7 +9362,7 @@ function SetUpCAP_DefaultAA(group, knownController)
 	--controller:setOption(AI.Option.Air.id.ROE, AI.Option.Air.val.ROE.OPEN_FIRE)
 	controller:setOption(AI.Option.Air.id.MISSILE_ATTACK, AI.Option.Air.val.MISSILE_ATTACK.TARGET_THREAT_EST)
 	controller:setOption(AI.Option.Air.id.RTB_ON_OUT_OF_AMMO, 268402688) -- AnyMissile
-	--controller:setOption(37, true)
+	controller:setOption(37, AIRunwayLineUp == "On")
 end
 
 
@@ -12421,6 +12437,13 @@ function dc.ResolveSurfaceCommanders(list)
 	for _, zoneObj in ipairs((bc and bc.zones) or {}) do
 		for _, c in ipairs(zoneObj.groups or {}) do
 			resolved[#resolved+1] = c
+		end
+	end
+	-- Passive surface capabilities are indexed separately from the zone's live groups.
+	local surface = bc.directorCapabilitiesByType.surface
+	if surface then
+		for _, capability in ipairs(surface) do
+			resolved[#resolved+1] = capability
 		end
 	end
 	return resolved
@@ -27429,6 +27452,9 @@ end
 			regularSupplySortieOrigin = gc._regularSupplySortieOrigin,
 			paidSupplyStockpileDelivery = gc._paidSupplyStockpileDelivery == true,
 		}
+		if gc._supplyReturnHome == true and gc.unitCategory == Unit.Category.HELICOPTER then
+			rec.supplyReturnHomeLandingCommitted = gc._supplyReturnHomeLandingCommitted == true
+		end
 		if gc.MissionType == 'CAP' then
 			if gc._capAssignment then rec.capSamReturn = Frontline.CapSamReturnState(gc._capAssignment, now) end
 			if gc._currentCapHoldingPoint and gc._currentCapHoldingPoint.x and (gc._currentCapHoldingPoint.z or gc._currentCapHoldingPoint.y) then
@@ -27561,6 +27587,434 @@ end
 		end
 		return point, heading
 	end
+
+	-- The map selects PvP after the engine loads. Only install these handlers in PvE.
+	function BattleCommander:_initRoadblocks()
+		local distance = dc.PlayerGroundAttackDistanceMeters
+		local serial = 0
+
+		local function linked(bc, origin, target, follow)
+			if not origin or not target or not origin.active or not target.active
+				or origin.isHidden or target.isHidden or origin.side ~= 1 then return false end
+			if target.side ~= 2 and not (follow and target.side == 1 and ZONE_CONNECTED_TO_BLUE[target.zone]) then return false end
+			local links = bc.connectionMap[origin.zone]
+			return links and links[target.zone] and not bc:IsGroundConvoyBlocked(origin.zone, target.zone)
+		end
+
+		local function groundConvoy(g)
+			return g.type == 'surface' and g.unitCategory == Unit.Category.GROUND_UNIT
+				and (g.mission == 'attack' or g.mission == 'supply')
+				and g.MissionType ~= 'ARTY' and g.MissionType ~= 'BATTLESHIP'
+				and not g.playerGroundAttack and not g.ShopLaunchOnly and not g._dynamicHybridRetired
+				and not g._directorDisposed and (g.side == 1 or (g.template and g:_templateSupportsSide(1)))
+		end
+
+		local function hasConvoy(bc, origin)
+			for _, g in ipairs(origin.groups) do
+				if groundConvoy(g) then return true end
+			end
+			local capabilities = bc.directorCapabilitiesByOrigin[origin.zone]
+			if capabilities then
+				for _, c in ipairs(capabilities) do
+					if groundConvoy(bc.directorCapabilityFactsById[c.id].view) then return true end
+				end
+			end
+			return false
+		end
+
+		-- Read the prewarmed direction only. A route getter can build a path on a miss.
+		local function road(entry)
+			if not entry or entry.checkEntry or not entry.task or not entry.startV2 then return end
+			local first
+			for _, p in ipairs(entry.task.params.route.points) do
+				if p.action == 'On Road' then
+					if first then
+						if distance(first.x, first.y, p.x, p.y) > 600 then return entry.startV2, first, p end
+						return
+					end
+					first = p
+				end
+			end
+		end
+
+		local function route(bc, origin, target, follow, best)
+			if not linked(bc, origin, target, follow) then return end
+			local row = ZONE_DISTANCES[origin.zone]
+			local span = row and row[target.zone]
+			if not span or span > 30 * NM or (best and span >= best.span) then return end
+			local key = keyPair(origin.zone, target.zone)
+			local home, entry, exit = road(dc.ROUTE_CACHE.attack[key])
+			if not home then home, entry, exit = road(dc.ROUTE_CACHE.supply[key]) end
+			if not home or not hasConvoy(bc, origin) then return end
+			local approach = distance(home.x, home.y, entry.x, entry.y)
+			local limit = math.min(span / 2, 10 * NM) - approach
+			if limit < 650 then return end
+			return {origin=origin, target=target, home=home, entry=entry, exit=exit, span=span,
+				approach=approach, limit=limit, speed=math.min(entry.speed, dc.DEFAULT_SPEED)}
+		end
+
+		local function live(slot)
+			if not slot then return end
+			local g = Group.getByName(slot.name)
+			if g and g:isExist() and g:getID() == slot.id and g:getSize() > 0 then return g end
+		end
+
+		local function spawn(job, role, units, points)
+			local name = job.name .. '-' .. role
+			if Group.getByName(name) then return end
+			for i, unit in ipairs(units) do
+				unit.name = name .. '-' .. i
+				unit.skill = 'Average'
+				unit.playerCanDrive = false
+			end
+			local group = coalition.addGroup(country.id.CJTF_RED, Group.Category.GROUND, {
+				name=name, task='Ground Nothing', units=units, route=points and {points=points}
+			})
+			if group and group:isExist() and group:getSize() > 0 then
+				job[role] = {name=name, id=group:getID()}
+				return true
+			end
+		end
+
+		local function wp(job, point, action, step)
+			local p = ground_buildWP(point, action or 'On Road', job.speed * 3.6)
+			p.speed_locked = true
+			if step then
+				ground_addScriptTask(p, string.format('local g=...; bc:_roadblockWaypoint(%q,%q,g)', job.origin.zone, step))
+			end
+			return p
+		end
+
+		local function outbound(job, pos)
+			local points = {}
+			if job.phase == 'approach' then
+				points[1] = wp(job, pos, 'Off Road')
+				points[2] = wp(job, job.entry, 'On Road', 'entry')
+			else
+				points[1] = wp(job, pos)
+			end
+			points[#points+1] = wp(job, job.exit, 'On Road', 'exit')
+			return points
+		end
+		local function returnRoute(job, pos)
+			local offRoad = job.approach > 10
+			local points = {wp(job, pos, job.homeLeg and 'Off Road' or 'On Road')}
+			if offRoad and not job.homeLeg then
+				points[2] = wp(job, job.entry, 'On Road', 'leaving')
+			end
+			points[#points+1] = wp(job, job.home, offRoad and 'Off Road' or 'On Road', 'home')
+			return points
+		end
+
+		local function sendHome(job, group, pos)
+			job.phase = 'returning'
+			group:getController():setTask({id='Mission', params={route={points=returnRoute(job, pos)}}})
+		end
+
+		function BattleCommander:_roadblockWaypoint(origin, step, group)
+			local job = self._roadblocks[origin]
+			if not job or not job.convoy or not group or not group:isExist()
+				or group:getID() ~= job.convoy.id or group:getSize() == 0 then return end
+			if step == 'entry' and job.phase == 'approach' then
+				job.phase = 'out'
+			elseif step == 'exit' and job.phase == 'out' then
+				sendHome(job, group, group:getUnit(1):getPoint())
+			elseif job.phase == 'returning' then
+				if step == 'leaving' then
+					job.homeLeg = true
+				elseif step == 'home' then
+					local p = group:getUnit(1):getPoint()
+					if distance(p.x, p.z, job.home.x, job.home.y) > 40 then return end
+					job.phase = 'home'
+					timer.setFunctionTime(job.timer, timer.getTime() + 2)
+				end
+			end
+		end
+
+		-- The moving lead supplies the road axis before it turns back. Project only the placement.
+		local function place(job, post, lead, p)
+			local v = lead:getVelocity()
+			if v.x*v.x + v.z*v.z < 9 or land.getSurfaceType({x=p.x,y=p.z}) ~= land.SurfaceType.ROAD then return end
+			local x, y = land.getClosestPointOnRoads('roads', p.x, p.z)
+			if not x or (x-p.x)^2 + (y-p.z)^2 > 36
+				or land.getSurfaceType({x=x,y=y}) ~= land.SurfaceType.ROAD then return end
+			local d = distance(x, y, job.entry.x, job.entry.y)
+			if d >= job.limit or job.bc:getZoneOfPoint({x=x,z=y}) then return end
+			local forward = lead:getPosition().x
+			local heading = math.atan2(forward.z, forward.x)
+			local cos, sin = math.cos(heading), math.sin(heading)
+			local units = {}
+			local function add(kind, along, across)
+				units[#units+1] = {type=kind, heading=heading,
+					x=x + along*cos - across*sin, y=y + along*sin + across*cos}
+			end
+			if post then
+				add('outpost_road', 0, 0)
+				add('Infantry AK ver3', -10, 11)
+				add('Infantry AK ver3', 10, -12)
+				add('Infantry AK ver3', 12, 13)
+				if job.extra then add(job.extra, -18, 24) end
+			else
+				add('Infantry AK ver3', -6, -10)
+				add('Infantry AK ver3', 6, -13)
+				if job.third then add('Infantry AK ver3', 14, -11) end
+			end
+			for _, unit in ipairs(units) do
+				local s = land.getSurfaceType(unit)
+				if s ~= land.SurfaceType.LAND and s ~= land.SurfaceType.ROAD then return end
+			end
+			return spawn(job, post and 'post' or 'guard', units)
+		end
+
+		local function remove(slot)
+			local group = live(slot)
+			if group then group:destroy() end
+		end
+
+		local function watch(job, now)
+			local bc, origin, target = job.bc, job.origin, job.target
+			if bc._roadblocks[origin.zone] ~= job then return end
+			local group = live(job.convoy)
+			if not linked(bc, origin, target, job.follow) then
+				remove(job.guard)
+				remove(job.post)
+				job.guard, job.post = nil, nil
+				if not group or origin.side ~= 1 or not origin.active or job.phase == 'approach' then
+					if group then group:destroy() end
+					bc._roadblocks[origin.zone] = nil
+					return
+				end
+				if job.phase == 'out' then sendHome(job, group, group:getUnit(1):getPoint()) end
+			end
+
+			if not group or job.phase == 'home' or now >= job.deadline then
+				if group then group:destroy() end
+				job.convoy = nil
+				if not live(job.post) and not live(job.guard) then
+					bc._roadblocks[origin.zone] = nil
+					return
+				end
+				job.phase = 'deployed'
+				return now + 120
+			end
+			if job.phase == 'returning' then return now + 60 end
+			if job.phase == 'approach' then return now + 10 end
+			local lead = group:getUnit(1)
+			local p = lead:getPoint()
+			local d = distance(p.x, p.z, job.entry.x, job.entry.y)
+			if d >= job.limit or distance(p.x, p.z, job.exit.x, job.exit.y) < 120 then
+				sendHome(job, group, p)
+				return now + 60
+			end
+			if d >= job.goal then
+				if place(job, true, lead, p) then
+					sendHome(job, group, p)
+					return now + 60
+				end
+			elseif not job.trailDone and d >= job.goal * .48 and d < job.goal - 90 then
+				if place(job, false, lead, p) then job.trailDone = true end
+			end
+			local nextDrop = (job.trailDone or d >= job.goal * .48) and job.goal or job.goal * .48
+			return now + math.max(5, math.min(120, (nextDrop - d) / job.speed))
+		end
+
+		local function register(job, now, delay)
+			job.bc._roadblocks[job.origin.zone] = job
+			job.timer = timer.scheduleFunction(watch, job, now + delay)
+		end
+
+		local function identify(bc, job, follow)
+			serial = serial + 1
+			job.bc = bc
+			job.follow = follow
+			job.name = 'Red-attack-Roadblock-' .. serial
+			bc._roadblocks = bc._roadblocks or {}
+		end
+
+		function BattleCommander:_considerRoadblock(target, now)
+			if GlobalSettings.pvpEnabled == true or isNormandyMap() or self._persistenceResetPending
+				or self._pendingRoadblocks or not target.active or target.isHidden then return end
+			local b = target.zone
+			local follow = target.side == 1
+			if target.side ~= 2 and not (follow and ZONE_CONNECTED_TO_BLUE[b]) then return end
+			local links = self.connectionMap[b]
+			if not links then return end
+			local key = target.side .. '>' .. b
+			local rolls = self._roadblockRolls
+			if rolls and rolls[key] and rolls[key] > now then
+				-- Continuing pressure is one opportunity, not a new roll every scan.
+				rolls[key] = math.max(rolls[key], now + 150)
+				return
+			end
+			local jobs = self._roadblocks
+			if jobs then
+				for _, active in pairs(jobs) do
+					if active.target == target then return end
+				end
+			end
+			local job
+			for a in pairs(links) do
+				local origin = self.indexedZones[a]
+				if origin and not origin.suspended and not (jobs and jobs[a]) then
+					job = route(self, origin, target, follow, job) or job
+				end
+			end
+			if not job then return end
+			if not rolls then rolls = {}; self._roadblockRolls = rolls end
+			rolls[key] = now + 600
+			if math.random(100) > (follow and 30 or 50) then return end
+			identify(self, job, follow)
+			local center = job.origin._cz
+			local clearance = (center.radius or 0) + 120 - distance(job.entry.x, job.entry.y, center.point.x, center.point.z)
+			local fraction = (follow and math.random(550,920) or math.random(220,590)) / 1000
+			job.goal = math.min(job.limit * .94, math.max(650, clearance * 2.2, job.limit * fraction))
+			local escort = math.random(4)
+			job.extra = escort == 1 and 'HL_KORD' or escort == 2 and 'BTR-80' or nil
+			job.third = math.random(2) == 1
+			job.phase = job.approach > 10 and 'approach' or 'out'
+			local home = job.home
+			local points = outbound(job, home)
+			local h = math.atan2(points[2].y - home.y, points[2].x - home.x)
+			local units = {
+				{type='BTR-80',x=home.x,y=home.y,heading=h},
+				{type='Ural-375',x=home.x-16*math.cos(h),y=home.y-16*math.sin(h),heading=h},
+			}
+			if not spawn(job, 'convoy', units, points) then return end
+			job.deadline = now + math.max(600, (job.goal + job.approach) * 6 / job.speed + 300)
+			register(job, now, math.max(5, math.min(90, (job.approach + job.goal * .48) / job.speed)))
+		end
+
+		local function survivors(slot)
+			local group = live(slot)
+			if not group then return end
+			local units = {}
+			for _, unit in ipairs(group:getUnits()) do
+				if unit:isExist() and unit:getLife() > 0 then
+					local p, heading = getPersistenceAiPose(unit, slot.name)
+					if p then
+						units[#units+1] = {type=unit:getTypeName(), x=p.x, y=p.z, heading=math.rad(heading)}
+					end
+				end
+			end
+			if #units > 0 then return units end
+		end
+
+		local function point(p)
+			return {x=p.x, y=p.y}
+		end
+
+		function BattleCommander:_roadblockState()
+			local pending = self._pendingRoadblocks
+			if pending then
+				-- Ownership has loaded, but the cached roads may not be ready yet.
+				local active = {}
+				for source, rec in pairs(pending.active) do
+					if type(rec) == 'table' and linked(self, self.indexedZones[source], self.indexedZones[rec.target], false) then
+						active[source] = rec
+					end
+				end
+				return {version=pending.version, map=pending.map, active=active, rolls=pending.rolls}
+			end
+			if not self._roadblocks and not self._roadblockRolls then return end
+			local now = timer.getTime()
+			local state = {version=1, map=env.mission.theatre, active={}, rolls={}}
+			for key, expires in pairs(self._roadblockRolls) do
+				if expires > now then state.rolls[key] = expires - now
+				else self._roadblockRolls[key] = nil end
+			end
+			for source, job in pairs(self._roadblocks or {}) do
+				if linked(self, job.origin, job.target, job.follow) then
+					local record = {target=job.target.zone, guard=survivors(job.guard), post=survivors(job.post)}
+					if job.convoy and job.phase ~= 'home' and job.deadline > now then
+						record.convoy = survivors(job.convoy)
+						if record.convoy then
+							record.phase = job.phase
+							record.homeLeg = job.homeLeg
+							record.trailDone = job.trailDone
+							record.follow = job.follow
+							record.remaining = job.deadline - now
+							record.goal, record.extra, record.third = job.goal, job.extra, job.third
+							record.home, record.entry, record.exit = point(job.home), point(job.entry), point(job.exit)
+						end
+					end
+					if record.convoy or record.guard or record.post then state.active[source] = record end
+				end
+			end
+			if next(state.active) or next(state.rolls) then return state end
+		end
+
+		local function samePoint(old, current)
+			return type(old) == 'table' and isFinitePersistencePoseNumber(old.x) and isFinitePersistencePoseNumber(old.y)
+				and distance(old.x, old.y, current.x, current.y) <= 60
+		end
+
+		local function validUnits(units, max)
+			if units == nil then return true end
+			if type(units) ~= 'table' or #units == 0 or #units > max then return false end
+			for _, u in ipairs(units) do
+				if type(u) ~= 'table' or not isFinitePersistencePoseNumber(u.x)
+					or not isFinitePersistencePoseNumber(u.y) or not isFinitePersistencePoseNumber(u.heading) then return false end
+				local t = u.type
+				if t ~= 'BTR-80' and t ~= 'Ural-375' and t ~= 'Infantry AK ver3'
+					and t ~= 'outpost_road' and t ~= 'HL_KORD' then return false end
+			end
+			return true
+		end
+
+		local function restore(bc, source, rec, now)
+			if type(rec) ~= 'table' or (bc._roadblocks and bc._roadblocks[source]) then return end
+			-- A second-line dispatch is only retained once its destination has turned Blue.
+			local job = route(bc, bc.indexedZones[source], bc.indexedZones[rec.target], false)
+			if not job or not validUnits(rec.convoy, 2) or not validUnits(rec.guard, 3) or not validUnits(rec.post, 5) then return end
+			identify(bc, job, false)
+			job.phase = 'deployed'
+			if rec.convoy and isFinitePersistencePoseNumber(rec.remaining) and rec.remaining > 0
+				and isFinitePersistencePoseNumber(rec.goal) and rec.goal > 0
+				and samePoint(rec.home, job.home) and samePoint(rec.entry, job.entry) and samePoint(rec.exit, job.exit) then
+				local pos = rec.convoy[1]
+				job.goal = math.min(rec.goal, job.limit)
+				job.deadline = now + rec.remaining
+				job.trailDone = rec.trailDone == true or rec.guard ~= nil
+				job.third = rec.third == true
+				if rec.extra == 'HL_KORD' or rec.extra == 'BTR-80' then job.extra = rec.extra end
+				local points
+				if rec.phase == 'returning' or rec.post then
+					if distance(pos.x, pos.y, job.home.x, job.home.y) > 40 then
+						job.phase = 'returning'
+						job.homeLeg = rec.homeLeg == true
+						points = returnRoute(job, pos)
+					end
+				elseif rec.phase == 'out' or rec.phase == 'approach' then
+					job.phase = rec.phase
+					points = outbound(job, pos)
+				end
+				if points and not spawn(job, 'convoy', rec.convoy, points) then job.phase = 'deployed' end
+			end
+			if rec.guard then spawn(job, 'guard', rec.guard) end
+			if rec.post then spawn(job, 'post', rec.post) end
+			if job.convoy or job.guard or job.post then register(job, now, job.convoy and 5 or 120) end
+		end
+
+		function BattleCommander:_restoreRoadblocks()
+			local pending = self._pendingRoadblocks
+			self._pendingRoadblocks = nil
+			if not pending or pending.version ~= 1 or pending.map ~= env.mission.theatre
+				or GlobalSettings.pvpEnabled == true or isNormandyMap() or self._persistenceResetPending then return end
+			local now = timer.getTime()
+			self._roadblockRolls = {}
+			for key, seconds in pairs(pending.rolls) do
+				if isFinitePersistencePoseNumber(seconds) and seconds > 0 then
+					self._roadblockRolls[key] = now + math.min(600, seconds)
+				end
+			end
+			for source, rec in pairs(pending.active) do restore(self, source, rec, now) end
+		end
+
+		if self._pendingRoadblocks then
+			-- The setup prewarms DynamicConvoy after init. Do not query or build roads during load.
+			timer.scheduleFunction(function(owner) owner:_restoreRoadblocks() end, self, timer.getTime() + 5)
+		end
+	end -- roadblock convoys
 
 	function BattleCommander:_collectPersistenceZoneCommanders(states, zc, now)
 		now = tonumber(now) or timer.getAbsTime()
@@ -27715,6 +28169,10 @@ end
 	assert(not self._playerPersistenceLoadFailed, "Player persistence did not load successfully")
 	self:_ensureRankSave()
     states.accounts = self.accounts
+	if self.exportCampaignLayout then states.campaignLayout = self:exportCampaignLayout() end
+	if GlobalSettings.pvpEnabled ~= true and (self._roadblockRolls or self._pendingRoadblocks) then
+		states.roadblocks = self:_roadblockState()
+	end
 
     local shopState = {}
     for side,items in pairs(self.shops) do
@@ -32459,6 +32917,7 @@ end
 	end
 	self:_schedulePendingAirAiRestore()
 	self:_schedulePendingSurfaceAiRestore()
+	if GlobalSettings.pvpEnabled ~= true then self:_initRoadblocks() end
 	self:_schedulePendingCarrierNavigationRestore()
 	self:_schedulePendingCaptureRestore()
 	self._builtMaintenanceEpoch = timer.getTime()
@@ -33480,6 +33939,10 @@ function BattleCommander:_redReactiveBuildPressureByPlayers()
 					activityByZone[zoneName] = activity
 				end
 				activity.pressure = activity.pressure + contribution
+				if isHelicopter and player.playerName and occupiedZone and occupiedZone.zone == zoneName
+					and not BlueCasCountIgnoreTypes[unitType] then
+					activity.roadblockPressure = true
+				end
 				if isCapPlayer then
 					activity.capPressure = activity.capPressure + contribution
 				else
@@ -33950,6 +34413,7 @@ function BattleCommander:_redReactiveTick(_, time)
 		if redZone and redZone.side == 1 and redZone.active and not redZone.suspended and not redZone.isHidden then
 			local activity = self._redReactiveActivityByZone[redZone.zone] or { capPressure = 0, strikePressure = 0 }
 			processed = processed + 1
+			if activity.roadblockPressure then self:_considerRoadblock(redZone, now) end
 
 			if row.pressure >= r.config.minPressureSoft then
 				local boostedSupply, boostedCap = self:_redReactiveApplySoftBoostForZone(redZone.zone, now, activity.capPressure > 0, redZone)
@@ -45237,6 +45701,11 @@ end
 					else
 					self:_handleRewardEnemyKill(unit,unitCategory,pname,side,groupid,groupname,target,tgtName,intelligenceEnabled,mt,gtab)
 					end
+				elseif tgtCoal == 0 and gtab and gtab.flag and ActiveMission[gtab.flag] and gtab.alive[tgtName]
+					and side == coalition.side.BLUE and GlobalSettings.pvpEnabled ~= true
+					and Object.getCategory(target) == Object.Category.STATIC then
+					-- Neutral objectives count toward the strike only.
+					self:registerMissionTargetKill(pname, side, tgtName, mt, gtab)
 				end
 			end
 		elseif intelligenceEnabled then
@@ -47068,6 +47537,7 @@ function BattleCommander:loadFromDisk()
 		self._pendingBlueDirectorPersistence = nil
 		self._pendingBlueAreaCommitment = nil
 		self._pendingRunwayPlaneSpawnBlocks = nil
+		if GlobalSettings.pvpEnabled ~= true then self._pendingRoadblocks = nil end
 
 		local function _parseAirAiPersistence(raw)
 			if type(raw) ~= "table" then return nil end
@@ -47102,6 +47572,7 @@ function BattleCommander:loadFromDisk()
 					templateSet = entry.templateSet,
 					templateName = entry.templateName,
 					supplyReturnHome = entry.supplyReturnHome == true,
+					supplyReturnHomeLandingCommitted = entry.supplyReturnHomeLandingCommitted == true,
 					airReturnHome = entry.airReturnHome == true,
 					ShopLaunchOnly = entry.ShopLaunchOnly == true,
 					regularSupplySortieOrigin = type(entry.regularSupplySortieOrigin) == "string" and entry.regularSupplySortieOrigin or nil,
@@ -47391,6 +47862,7 @@ function BattleCommander:loadFromDisk()
 
 		self:loadRanksFromDisk()
 		Utils.loadTable(self.saveFile)
+		if self.prepareCampaignLayout then self:prepareCampaignLayout(zonePersistance) end
 		if zonePersistance then
 			if GlobalSettings.pvpEnabled == true then
 				local savedUnlock = zonePersistance.globalExtraUnlock
@@ -48220,6 +48692,12 @@ function BattleCommander:loadFromDisk()
 			local parsedSurfaceAiPersistence = _parseSurfaceAiPersistence(zonePersistance.surfaceAiPersistence)
 			if parsedSurfaceAiPersistence then
 				self._pendingSurfaceAiPersistence = parsedSurfaceAiPersistence
+			end
+			if GlobalSettings.pvpEnabled ~= true then
+				local roadblocks = zonePersistance.roadblocks
+				if type(roadblocks) == 'table' and type(roadblocks.active) == 'table' and type(roadblocks.rolls) == 'table' then
+					self._pendingRoadblocks = roadblocks
+				end
 			end
 			local parsedCarrierNavigation = self:_normalizeCarrierNavigationPersistence(zonePersistance.carrierNavigation)
 			if parsedCarrierNavigation then
@@ -50730,12 +51208,15 @@ function ZoneCommander:suspend(idle)
 					if typeName == ".Ammunition depot" then
 						shapeName = shapeName or "SkladC"
 					end
+					local _, _, _, countryId = _DATABASE:GetStaticGroupTemplate(name)
+					assert(type(countryId) == "number", "Missing country for upgrade static: " .. name)
 					table.insert(self.newStatics, {
 						name = name,
 						point = point,
 						type = typeName,
 						heading = staticObj:GetHeading(),
 						country = staticObj:GetCoalition(),
+						countryId = countryId,
 						shapeName = shapeName,
 					})
 					seen[name] = true
@@ -53445,6 +53926,7 @@ local function RespawnZoneRepairTarget(ZoneObject, RepairTargetName, LogPrefixTe
 		local revealedSam
 		if BuiltIndex then revealedSam = ZoneObject:_isSamMfdRevealed(BuiltIndex, RepairTemplateName) end
 		local spawned = CustomRespawn(RepairTargetName, ZoneObject.side, TargetGroup, DCSGroup, revealedSam)
+		if spawned then CustomZone._bindSamFormation(spawned, ZoneObject.zone, RepairTemplateName) end
 		if spawned and revealedSam ~= nil then
 			ZoneObject.built[BuiltIndex] = spawned:GetName()
 			ZoneObject:_bindSamMfdGroup(spawned, BuiltIndex, RepairTemplateName)
@@ -53475,7 +53957,7 @@ local function RespawnZoneRepairTarget(ZoneObject, RepairTargetName, LogPrefixTe
 			local existingCore = StaticObject.getByName(BaseTargetName)
 			return existingCore ~= nil and existingCore:isExist() and (existingCore:getLife() or 0) >= 1
 		end
-		local SpawnCountry = StaticDefinition.country == 1 and country.id.RUSSIA or country.id.USA
+		local SpawnCountry = StaticDefinition.countryId
 		local SpawnTemplate = {
 			name = StaticDefinition.name,
 			type = StaticDefinition.type,
@@ -59940,7 +60422,7 @@ function ZoneCommander:upgrade(silent, repairTargetName, upgradeTargetIndex, kno
 							self:_markRegularSupplyEfficiencyDirty()
 							exactUpgradeCompleted = true
 						else
-							local spawnCountry = stData.country == 1 and country.id.RUSSIA or country.id.USA
+							local spawnCountry = stData.countryId
 							local spawnTemplate = {
 								name       = stData.name,
 								type       = stData.type,
@@ -69645,11 +70127,20 @@ function GroupCommander:evaluateSpawnEligibility(ignore, knownExcludedAssignment
 					end
 				else
 					zoneDistances, capMeta = getClosestCapZonesToPlayers('patrol', self.side, capMetaSeed)
-					zoneDistances = Director:getForSide(self.side):rankCapZones('patrol', zoneDistances)
+					zoneDistances = director:rankCapZones('patrol', zoneDistances)
 				end
 				if #zoneDistances==0 then return true end
                 local capWindow = math.min(#zoneDistances, capLeft)
-                local tgRank=nil; for i=1,#zoneDistances do if zoneDistances[i].zone==tg.zone then tgRank=zoneDistances[i].baseRank or i break end end
+                local tgRank
+                for i, row in ipairs(zoneDistances) do
+                    if row.zone == tg.zone then
+                        -- A later loss must not undo rank compaction for an existing permit.
+                        local permit = row.patrolDelayed and director.routineCapPermits[self.name]
+                        local routine = not row.patrolDelayed or (permit and permit.targetZone == tg.zone)
+                        tgRank = routine and row.routineRank or row.baseRank or i
+                        break
+                    end
+                end
                 
 				local enemyAdj = (capMeta and capMeta.enemyAdj and capMeta.enemyAdj[tg.zone]) or false
                 
@@ -70799,7 +71290,7 @@ end
 			local returnZone = originZone or self.zoneCommander.zone
 			local validSupplyTarget = targetZone and targetZone.active and (targetZone.side == 0 or targetZone.side == side)
 			local restoreReturnHome = self._restoreSupplyReturnHome == true
-			local restoreReturningHelo = self.unitCategory == Unit.Category.HELICOPTER and restoreReturnHome
+			local restoreLandingCommitted = restoreReturnHome and self._supplyReturnHomeLandingCommitted == true
 			self._restoreSupplyReturnHome = nil
 			local restoreAdvanceCapture = self._restoreAdvanceCapture == true
 				or self._advanceCaptureWaitingForNeutral == true
@@ -70862,7 +71353,7 @@ end
 					self:_assignHeloRoute(groupName, self.targetzone, nil, nil, gr, gmoose, targetZone or false)
 				else
 					local assigned = self:_assignHeloRoute(groupName, returnZone, nil, nil, gr, gmoose)
-					if restoreReturningHelo and assigned == true then
+					if restoreLandingCommitted and assigned == true then
 						self._supplyReturnHomeLandingCommitted = true
 					end
 				end
@@ -71674,6 +72165,9 @@ end
 			local blueCap = self.MissionType == 'CAP' and self.side == coalition.side.BLUE and GlobalSettings.pvpEnabled ~= true
 			if blueCap then self._capReturnHome = nil end
 			self._restoreSupplyReturnHome = restoreData.supplyReturnHome == true
+			if self.mission == 'supply' and self.unitCategory == heli then
+				self._supplyReturnHomeLandingCommitted = restoreData.supplyReturnHomeLandingCommitted == true or nil
+			end
 			local protectCapRestoreRoute = blueCap or restoreData.redPackageCapOperationId ~= nil or restoreData.redSupplyEscortCap == true
 			self._restoreAirReturnHome = restoreData.airReturnHome == true
 			timer.scheduleFunction(GroupCommander._assignRestoredAirMission, {
@@ -74773,6 +75267,13 @@ do
 	Director.AGGREGATE_PLAYER_INTENT_CAP_MAX = 60
 	Director.CAP_ROUTINE_REVECTOR_MAX_ETA_SEC = 15 * 60
 	Director.CAP_REPLACEMENT_REQUEST_TTL_SEC = 20 * 60
+	Director.PATROL_LOSS_DELAY_ENABLED = true
+	-- Seconds after loss, for 5-6, 7-9 and 10+ qualifying Blue pilots.
+	Director.PATROL_LOSS_DELAYS = {
+		{ quiet = 900, covered = 720, low = 480, moderate = 300, high = 180 },
+		{ quiet = 600, covered = 540, low = 360, moderate = 240, high = 120 },
+		{ quiet = 420, covered = 360, low = 240, moderate = 180, high = 60 },
+	}
 	Director.CAP_RTB_SLOT_RETENTION_MAX_SEC = Director.CAP_REPLACEMENT_REQUEST_TTL_SEC
 	Director.CAP_REPLACEMENT_MAX_SOURCE_NM = 75
 	Director.CAP_REPLACEMENT_MIN_DISTANCE_GAIN_NM = 30
@@ -75562,6 +76063,7 @@ do
 		obj.zoneUpgradeCooldownUntil = obj.zoneUpgradeCooldownUntil or 0
 		obj.routineCapPermits = obj.routineCapPermits or {}
 		obj.routineCapCooldownByName = obj.routineCapCooldownByName or {}
+		obj.patrolLossByZone = {}
 		obj.groundAttackPermits = obj.groundAttackPermits or {}
 		obj.groundReuseCooldownById = obj.groundReuseCooldownById or {}
 		obj.groundHistory = obj.groundHistory or {}
@@ -75953,6 +76455,7 @@ do
 		end
 		slot.ownerName = nil
 		slot.leaseKind = nil
+		slot.patrolSupport = nil
 		slot.authorizedAt = nil
 		slot.authorizationDeadline = nil
 		self:_clearCapLossRecovery(slot)
@@ -78569,6 +79072,7 @@ do
 		local zoneObj = director.battleCommander:getZoneByName(zoneName)
 		if not zoneObj or isCarrierZoneName(zoneName) then return false end
 		now = now or timer.getAbsTime()
+		if director.patrolLossByZone[zoneName] then director:_setPatrolLoss(zoneName, nil) end
 		local memory = director:_ensureCampaignFrontMemory(now)
 		table.insert(memory.events, 1, {
 			zone = zoneName,
@@ -84192,7 +84696,14 @@ do
 		end
 
 		local ranked = {}
+		local losses = not pvpEnabled and self.side == coalition.side.RED and missionType == 'patrol'
+			and self.patrolLossByZone
+		local skipped = 0
 		for baseRank, entry in ipairs(zoneDistances or {}) do
+			-- Compact only the routine window. Explicit reactions still use the original base rank.
+			local routineRank = skipped > 0 and ((entry.baseRank or baseRank) - skipped) or nil
+			local patrolDelayed = losses and losses[entry.zone] and true or nil
+			if patrolDelayed then skipped = skipped + 1 end
 			local priority = playerScores[entry.zone] or 0
 			local zoneObj = self.battleCommander:getZoneByName(entry.zone)
 			local connections = 0
@@ -84243,6 +84754,8 @@ do
 				distance = entry.distance,
 				directorPriority = priority,
 				baseRank = entry.baseRank or baseRank,
+				routineRank = routineRank,
+				patrolDelayed = patrolDelayed,
 			}
 		end
 		table.sort(ranked, function(a, b)
@@ -84320,10 +84833,89 @@ do
 		slot.authorizationDeadline = nil
 	end
 
-	function Director:_releaseCapAfterLoss(slot, now)
+	-- Only a change of membership affects the two cached Patrol rankings.
+	function Director:_setPatrolLoss(zoneName, loss)
+		self.patrolLossByZone[zoneName] = loss
+		if self.capRankingCache then
+			self.capRankingCache['patrol:base'] = nil
+			self.capRankingCache['patrol:defensive'] = nil
+		end
+		-- Pending redirects are checked at execution so an explicit support request keeps its turn.
+		if loss and self.routineCapReplacementRequest and self.routineCapReplacementRequest.targetZone == zoneName then
+			self.routineCapReplacementRequest = nil
+		end
+	end
+
+	function Director:_patrolLossPolicy()
+		local bcObj = self.battleCommander
+		local reactive = bcObj.redReactive
+		local roster = CapLiveMeta and CapLiveMeta[self.side].patrol
+		local players = roster and roster.bluePlayers or 0
+		if Director.PATROL_LOSS_DELAY_ENABLED ~= true or players <= 4
+			or not reactive or not reactive.config.enabled then return nil end
+		local pressure = bcObj._redReactivePressureUntil and bcObj._redReactivePressureUntil >= timer.getTime()
+			and bcObj._redReactivePressureByZone
+		return self.PATROL_LOSS_DELAYS[players >= 10 and 3 or players >= 7 and 2 or 1], pressure
+	end
+
+	function Director:_updatePatrolLossDelays(now)
+		local bcObj = self.battleCommander
+		local reactive = bcObj.redReactive
+		local delays, pressure = self:_patrolLossPolicy()
+		local airThreat, attacks, cover
+		for name, loss in pairs(self.patrolLossByZone) do
+			local zone = delays and loss.untilAt > now and bcObj:getZoneByName(name)
+			if not zone or not self:_zoneUsable(zone, self.side) then
+				self:_setPatrolLoss(name, nil)
+			elseif pressure and not zone.suspended then
+				-- RedReactive counts proximity. Confirm a real air threat before waiving a hub delay.
+				if not airThreat then
+					local _, scores = self:_playerFrontlineActivityScores(now, true)
+					airThreat = scores
+					attacks = bcObj:getActiveBlueAirCombatByTargetzone()
+				end
+				local attack = attacks[name]
+				local threatened = (airThreat[name] or 0) > 0
+					or attack and ((attack.CAS or 0) > 0 or (attack.SEAD or 0) > 0)
+				local area = self.areaByZone[name]
+				local member = area and area.zoneByName[name]
+				local hub = member and member.operationalRoles.hub
+				local score = pressure[name] or 0
+				local delay
+				if score >= reactive.config.minPressureHard then
+					delay = hub and threatened and 0 or delays.high
+				elseif threatened or score >= reactive.config.minPressureSoft then
+					delay = delays.moderate
+				elseif hub then
+					delay = delays.low
+				elseif score == 0 then
+					delay = delays.quiet
+				else
+					cover = cover or self:_routineCapCoverageSnapshot(now).patrol.targets
+					delay = (cover[name] or 0) > 0 and delays.covered or delays.low
+				end
+				loss.untilAt = math.min(loss.untilAt, loss.lostAt + delay)
+				if loss.untilAt <= now then self:_setPatrolLoss(name, nil) end
+			end
+		end
+	end
+
+	function Director:_releaseCapAfterLoss(slot, now, groupCommander)
 		if GlobalSettings.pvpEnabled ~= true and self.side == coalition.side.RED and slot.reaction ~= true
 			and slot.mission == 'patrol'
 		then
+			-- A loss holds the defended zone, never the Attack capacity it may have borrowed.
+			if not slot.patrolSupport
+				and not groupCommander._redSupplyEscortCap and not groupCommander._directorOperationId
+				and not groupCommander._directorSeadIngressOperationId and not groupCommander._redPackageCapOperationId
+				and not groupCommander._capReturnHome and not groupCommander._airReturnHome then
+				local target = groupCommander._capAssistRetaskedTargetzone or groupCommander.targetzone
+				local delays, pressure = self:_patrolLossPolicy()
+				local zone = pressure and target and not self.patrolLossByZone[target] and self.battleCommander:getZoneByName(target)
+				if zone and not zone.suspended and self:_zoneUsable(zone, self.side) then
+					self:_setPatrolLoss(target, { lostAt = now, untilAt = now + delays.quiet })
+				end
+			end
 			return self:_releaseCapSlot(slot, now, 'patrol-loss', 0)
 		end
 		local delaySec = self:_capSlotLossDelay(slot.mission)
@@ -84539,9 +85131,9 @@ do
 		return ranked, capMeta
 	end
 
-	function Director:_capTargetRankAllowed(rankedRow, capMeta, capWindow)
-		local baseRank = rankedRow and rankedRow.baseRank or nil
-		if not baseRank then return false end
+	function Director:_capTargetRankAllowed(rankedRow, capMeta, capWindow, routine)
+		local baseRank = rankedRow and (routine and rankedRow.routineRank or rankedRow.baseRank) or nil
+		if not baseRank or (routine and rankedRow.patrolDelayed) then return false end
 		capWindow = math.max(1, math.floor(tonumber(capWindow) or 1))
 		if baseRank <= capWindow then return true end
 		local enemyAdjacent = capMeta and capMeta.enemyAdj
@@ -84928,7 +85520,7 @@ do
 	end
 
 	function Director:_routineCapMissionDemand(now, mission, knownLimit, knownCurrentCap, knownLivePatrols)
-		local retainedPatrols = GlobalSettings.pvpEnabled == true and mission == 'patrol' and knownLivePatrols or nil
+		local retainedPatrols = mission == 'patrol' and knownLivePatrols or nil
 		local ranked, capMeta
 		if GlobalSettings.pvpEnabled == true and (knownLimit ~= nil or knownCurrentCap ~= nil) then
 			ranked, capMeta = self:_rankCapTargets(mission, 1, nil, knownLimit, knownCurrentCap)
@@ -84962,13 +85554,16 @@ do
 		local awarenessTarget = strikeTarget or awareness and awareness.observedAt == now
 			and awareness.source ~= 'aien' and awareness.targetZone or nil
 		local awarenessSeen = awarenessTarget == nil
+		local inspected = 0
 		for rank, rankedRow in ipairs(ranked or {}) do
 			local isAwarenessTarget = rankedRow.zone == awarenessTarget
 			if isAwarenessTarget then awarenessSeen = true end
-			if rank > 12 and awarenessSeen and not isAwarenessTarget then break end
-			if (rank <= 12 or isAwarenessTarget)
-				and (self:_capTargetRankAllowed(rankedRow, capMeta, 1)
-					or isAwarenessTarget)
+			local support = airSupportRequest and airSupportRequest.targetZone == rankedRow.zone
+			if not rankedRow.patrolDelayed or support then inspected = inspected + 1 end
+			if inspected > 12 and awarenessSeen and not isAwarenessTarget then break end
+			if (inspected <= 12 or isAwarenessTarget)
+				and (self:_capTargetRankAllowed(rankedRow, capMeta, 1, not support)
+					or (isAwarenessTarget and not rankedRow.patrolDelayed))
 			then
 				local context = targetMap[rankedRow.zone]
 				local available = false
@@ -85060,7 +85655,7 @@ do
 			local targetMap = capMeta and capMeta.targets
 				or (CapTargets[self.side] and CapTargets[self.side][mission]) or {}
 			for tacticalRank, rankedRow in ipairs(ranked or {}) do
-				if self:_capTargetRankAllowed(rankedRow, capMeta, 1) then
+				if self:_capTargetRankAllowed(rankedRow, capMeta, 1, true) then
 					local context = targetMap[rankedRow.zone]
 					for candidateRank, record in ipairs(context and context.candidates or {}) do
 						local groupCommander = self.battleCommander:_capRecordCandidate(record)
@@ -85474,17 +86069,17 @@ do
 			end
 			if ((not pvpEnabled and keepPreparing) or selectedCount < pendingNeeded)
 				and groupCommander and slot and canonical and not self:_groupIsLive(groupCommander) then
+				local permitRow = rankedByZone[permit.targetZone]
 				local usable = not pvpEnabled and keepPreparing
 					or self:_capCandidateUsable(
 						groupCommander,
 						mission,
 						permit.targetZone,
 						now
-					) and ((pvpEnabled and keepPreparing) or self:_capTargetRankAllowed(
-						rankedByZone[permit.targetZone],
-						capMeta,
-						math.max(1, pendingNeeded)
-					) or permit.targetZone == awarenessTarget)
+					) and ((pvpEnabled and keepPreparing)
+						or (permitRow and permitRow.patrolDelayed)
+						or self:_capTargetRankAllowed(permitRow, capMeta, math.max(1, pendingNeeded), true)
+						or permit.targetZone == awarenessTarget)
 				if usable then
 					if pvpEnabled then permit.cohortGeneration = cohortGeneration end
 					selected[groupName] = permit
@@ -85512,15 +86107,14 @@ do
 			local targetRowByZone = {}
 			local considerTargetCount = math.max(4, pendingNeeded * 3)
 			local maximumInspected = math.max(considerTargetCount, considerTargetCount * 3)
-			local function addTargetRow(rankedRow, rank)
+			local function addTargetRow(rankedRow, rank, support)
 				if targetRowByZone[rankedRow.zone] then return end
-				if not self:_capTargetRankAllowed(rankedRow, capMeta, pendingNeeded)
-					and rankedRow.zone ~= awarenessTarget
+				if not self:_capTargetRankAllowed(rankedRow, capMeta, pendingNeeded, not support)
+					and (rankedRow.zone ~= awarenessTarget or rankedRow.patrolDelayed)
 				then return end
 				local context = targetMap[rankedRow.zone]
 				if not context then return end
-				local reactionTarget = supportExtra > 0 and airSupportRequest
-					and airSupportRequest.targetZone == rankedRow.zone
+				local reactionTarget = supportExtra > 0 and support
 				local available = {}
 				local existingPermits = 0
 				local slotAvailable = (pvpEnabled or self.side == coalition.side.BLUE) and canSelectNew or nil
@@ -85606,13 +86200,16 @@ do
 			end
 
 			local awarenessSeen = awarenessTarget == nil
+			local inspected = 0
 			for rank, rankedRow in ipairs(ranked or {}) do
 				local isAwarenessTarget = rankedRow.zone == awarenessTarget
 				if isAwarenessTarget then awarenessSeen = true end
-				if (rank <= maximumInspected and #targetRows < considerTargetCount)
+				local support = airSupportRequest and airSupportRequest.targetZone == rankedRow.zone
+				if not rankedRow.patrolDelayed or support then inspected = inspected + 1 end
+				if (inspected <= maximumInspected and #targetRows < considerTargetCount)
 					or isAwarenessTarget
 				then
-					addTargetRow(rankedRow, rank)
+					addTargetRow(rankedRow, rank, support)
 				elseif awarenessSeen then
 					break
 				end
@@ -85839,6 +86436,12 @@ do
 				local groupName = supportRows[index].name
 				airSupportRequest.groupNames[groupName] = true
 				airSupportRequest.groupName = airSupportRequest.groupName or groupName
+				-- The support group may already have held a routine permit before this request.
+				local permit = selected[groupName]
+				if Director.PATROL_LOSS_DELAY_ENABLED == true and permit.targetZone == airSupportRequest.targetZone then
+					local slot = self:_capSlotForGroup(permit.groupRef)
+					if not slot.reaction then slot.patrolSupport = true end
+				end
 			end
 			airSupportRequest.extraAllowance = airSupportRequest.groupName
 				and supportExtra or 0
@@ -85935,7 +86538,7 @@ do
 				self.AGGREGATE_PLAYER_INTENT_CAP_MAX,
 				retainedIntent * 0.30
 			)
-			if (pressure > 0 or lossResponse >= self.AIR_COMBAT_LOSS_RESPONSE_THRESHOLD)
+			if not row.patrolDelayed and (pressure > 0 or lossResponse >= self.AIR_COMBAT_LOSS_RESPONSE_THRESHOLD)
 				and self:_zoneUsable(self.battleCommander:getZoneByName(row.zone), self.side)
 			then
 				local intelligence = self:_airCombatRevectorScore(row.zone, now, intelligenceRow)
@@ -86063,7 +86666,8 @@ do
 		now = now or timer.getAbsTime()
 		self:_reconcileRoutineCapRevectorReturns(now)
 		local targetZoneName, pressure, awarenessSource = self:_routineCapAwarenessTarget(now)
-		if not targetZoneName then
+		local delayEnabled = Director.PATROL_LOSS_DELAY_ENABLED == true
+		if not targetZoneName or (delayEnabled and awarenessSource ~= 'aien' and self.patrolLossByZone[targetZoneName]) then
 			self.routineCapRevectorPending = nil
 			return false
 		end
@@ -86222,6 +86826,10 @@ do
 		candidateCommander._currentCapBufferNm = safeDistanceNm
 		candidateCommander._capAssistRetaskedThisSortie = true
 		candidateCommander._capAssistRetaskedTargetzone = targetZoneName
+		local slot = delayEnabled and self:_capSlotForGroup(candidateCommander)
+		if slot and slot.mission == 'patrol' and not slot.reaction then
+			slot.patrolSupport = awarenessSource == 'aien' or nil
+		end
 		if candidate.originalTargetZone ~= targetZoneName then
 			self.routineCapCoverageCache = nil
 		end
@@ -95517,7 +96125,7 @@ do
 		if pvpEnabled then
 			demand = self:_routineCapMissionDemand(now, 'patrol', allocation.baseLimit, allocation.usage.patrol.active, livePatrols)
 		else
-			demand = self:_routineCapMissionDemand(now, 'patrol')
+			demand = self:_routineCapMissionDemand(now, 'patrol', nil, nil, livePatrols)
 		end
 		if not demand.zone or (tonumber(demand.score) or 0) <= 0 then
 			consumeTargetStateGeneration()
@@ -97221,6 +97829,17 @@ do
 				departed = escortRequest.departed == true, release = escortRequest.release == true,
 			}
 		end
+		if not pvpEnabled and self.side == coalition.side.RED and Director.PATROL_LOSS_DELAY_ENABLED == true then
+			for zoneName, loss in pairs(self.patrolLossByZone) do
+				if loss.untilAt > now then
+					saved.patrolLossByZone = saved.patrolLossByZone or {}
+					saved.patrolLossByZone[zoneName] = {
+						elapsedSec = math.max(0, now - loss.lostAt),
+						remainingSec = loss.untilAt - now,
+					}
+				end
+			end
+		end
 		local capSlotIds = {}
 		for slotId in pairs(self.capSlots or {}) do capSlotIds[#capSlotIds + 1] = slotId end
 		table.sort(capSlotIds)
@@ -97240,6 +97859,7 @@ do
 					and slotOwner._directorInstanceGeneration or nil,
 				side = self.side,
 				leaseKind = slot.leaseKind,
+				patrolSupport = slot.patrolSupport,
 				lastReleaseReason = slot.lastReleaseReason,
 				readyRemainingSec = slot.readyAt
 					and math.max(0, slot.readyAt - now) or nil,
@@ -97707,6 +98327,19 @@ do
 					+ math.max(0, tonumber(cooldown.remainingSec) or 0)
 			end
 		end
+		for name in pairs(self.patrolLossByZone) do self:_setPatrolLoss(name, nil) end
+		if not pvpEnabled and self.side == coalition.side.RED and Director.PATROL_LOSS_DELAY_ENABLED == true
+			and type(saved.patrolLossByZone) == 'table' then
+			for name, loss in pairs(saved.patrolLossByZone) do
+				if type(name) == 'string' and type(loss) == 'table' then
+					local elapsed = math.max(0, tonumber(loss.elapsedSec) or 0)
+					local remaining = math.min(tonumber(loss.remainingSec) or 0, self.PATROL_LOSS_DELAYS[1].quiet - elapsed)
+					if remaining > 0 and self:_zoneUsable(self.battleCommander:getZoneByName(name), self.side) then
+						self:_setPatrolLoss(name, { lostAt = now - elapsed, untilAt = now + remaining })
+					end
+				end
+			end
+		end
 		self.capSlots = {}
 		self.capSlotsSynchronized = nil
 		self.capAuthorizationNextAt = now
@@ -97770,6 +98403,9 @@ do
 					state = state,
 					ownerName = ownerName,
 					supplyEscort = supplyEscort or nil,
+					patrolSupport = ownerName and not pvpEnabled and self.side == coalition.side.RED
+						and Director.PATROL_LOSS_DELAY_ENABLED == true and mission == 'patrol'
+						and not reaction and sourceSlot.patrolSupport == true or nil,
 					enabled = supplyEscort or nil,
 					leaseKind = leaseKind,
 					lastReleaseReason = type(sourceSlot.lastReleaseReason) == 'string'
@@ -100555,6 +101191,7 @@ do
 		end
 		self:_updateDefensivePlan(now)
 		self:_consumeAirCombatIntelligence(now)
+		if next(self.patrolLossByZone) then self:_updatePatrolLossDelays(now) end
 		self.routineCapAwareness = nil
 		self:_routineCapAwarenessTarget(now)
 		self:_reconcileRoutineCaps(now)
@@ -100825,7 +101462,7 @@ do
 				elseif currentState == 'dead' then
 					if previousState == 'takeoff' or previousState == 'inair'
 						or previousState == 'enroute' or previousState == 'atdestination' then
-						self:_releaseCapAfterLoss(capSlot, now)
+						self:_releaseCapAfterLoss(capSlot, now, groupCommander)
 					elseif previousState == 'landed' then
 						self:_releaseCapAfterHandover(capSlot, now, 'landed')
 					elseif previousState == 'preparing' then
@@ -107190,6 +107827,10 @@ function LogisticCommander:_handleBirth(event, un, player, unitName, groupObj, g
 							return
 						else
 							self:_handleAllowedAircraftZoneSpawn(player, un, groupObj, unitCat, zn, unitType)
+							if GlobalSettings.pvpEnabled ~= true and playerCoalition == coalition.side.BLUE
+								and unitCat == Unit.Category.HELICOPTER and not BlueCasCountIgnoreTypes[unitType] then
+								bc:_considerRoadblock(zn, timer.getTime())
+							end
 						end
 					else
 						zn=getEscortFarpZoneOfUnit(groupname, groupObj, playerCoalition)
@@ -117736,6 +118377,14 @@ SCHEDULER:New(nil, function()
 
 -- Temporary test: include Red AWACS and start MANTIS after the AWACS spawn.
 FootholdMantis = MANTIS:New("Foothold MANTIS","Red SAM",GlobalSettings.pvpEnabled == true and { "Red EWR", "Red GCI" } or "Red EWR",nil,"red",true,"AWACS_RED")
+
+function FootholdMantis:OnBeforeRelocate(group)
+	local formation = group:GetProperty("FOOTHOLD_SAM_FORMATION")
+	if formation then
+		group:RelocateGroundRandomInRadius(72, 300, false, false, "Off Road", true, formation)
+	end
+	return false
+end
 
 local inheritedSamRange = FootholdMantis._GetSAMRange
 function FootholdMantis:_GetSAMRange(groupName, group, isShip, DCSGroup, Units)

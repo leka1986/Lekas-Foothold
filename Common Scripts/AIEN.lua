@@ -98,9 +98,6 @@ AIEN.config.withrawDist                       = 3500             -- m, maximum d
 
 --## MAIN VARIABLES
 
--- Mark id addition
-local markIdStart                       = 12345000000
-
 -- DSMC version of the script check: if already there due to DSMC version, the script won't be loaded.
 if AIEN.performPhaseCycle then
     env.info(("AIEN already there in another way, stopping"))
@@ -8215,7 +8212,14 @@ local AIEN_REACTION_MESSAGE_KEYS = {
     ["We got the enemy position and asked for indirect fire mission."] = "AIEN_REACTION_INDIRECT_FIRE",
 }
 
-local function aienThreatLabel(cls)
+local function aienThreatLabel(cls, category)
+    if category == 0 then return aienText("AIEN_THREAT_PLANE", "enemy plane!") end
+    if category == 1 then return aienText("AIEN_THREAT_HELICOPTER", "enemy helicopter!") end
+    if category == 2 and (cls == "UNKN" or not AIEN_THREAT_LABEL_KEYS[cls]) then
+        return aienText("AIEN_THREAT_GROUND_UNITS", "enemy ground units!")
+    end
+    if category == 3 then return aienText("AIEN_THREAT_SHIP", "enemy ship!") end
+    if category == 4 then return aienText("AIEN_THREAT_STRUCTURE", "enemy structure!") end
     local class = tostring(cls or "UNKN")
     local key = AIEN_THREAT_LABEL_KEYS[class] or AIEN_THREAT_LABEL_KEYS.UNKN
     local fallback = AIEN_THREAT_LABEL_FALLBACKS[class] or AIEN_THREAT_LABEL_FALLBACKS.UNKN
@@ -8389,11 +8393,19 @@ tostringLL = function(lat, lon, acc, DMS)
 		if latSec == 60 then
 			latSec = 0
 			latMin = latMin + 1
+			if latMin == 60 then
+				latMin = 0
+				latDeg = latDeg + 1
+			end
 		end
 
 		if lonSec == 60 then
 			lonSec = 0
 			lonMin = lonMin + 1
+			if lonMin == 60 then
+				lonMin = 0
+				lonDeg = lonDeg + 1
+			end
 		end
 
 		local secFrmtStr -- create the formatting string for the seconds place
@@ -9152,6 +9164,9 @@ end
 -- AIEN_DELEGATED_GROUND_ATTACKER_ELIGIBILITY_END
 
 local function hasGroupNameTag(groupName, tags)
+    -- Syria's interception convoys have scripted waypoint actions.
+    if (groupName == "GroundConvoy1" or groupName == "GroundConvoy2" or groupName == "GroundConvoy3")
+        and tags == AIEN.config.AIEN_xcl_tag then return true end
     for _, tag in ipairs(tags) do
         if string.find(groupName, tag, 1, true) then return true end
     end
@@ -10363,6 +10378,18 @@ do
 end
 
 -- AIEN_ARTILLERY_TASK_CLEANUP_BEGIN
+local fireMissionMarkers = {count = 0}
+function fireMissionMarkers.clear(owner)
+    local marks = owner.fireMarkers
+    if not marks then return end
+    owner.fireMarkers = nil
+    fireMissionMarkers.count = fireMissionMarkers.count - 1
+    if marks.timer then timer.removeFunction(marks.timer) end
+    for i = 1, #marks do
+        trigger.action.removeMark(marks[i])
+    end
+end
+
 local function popArtilleryTask(group)
     if group and group:isExist() then
         local controller = group:getController()
@@ -10495,8 +10522,8 @@ local function groupfireAtPoint(var)
             if AIEN.config.message_feed == true then
                 local zTgt = bc:getZoneOfPoint(vec3)
                 local zoneName = zTgt and zTgt.zone or ""
-                local coal = group:getCoalition()
-                local groupName = group:getName()
+                local coal = var.owner.coa
+                local groupName = var.owner.n
                 local unit = group:getUnit(1)
                 local shooterType = unit and unit:getTypeName() or groupName
                 local batchKey = "coal:" .. tostring(coal)
@@ -10589,27 +10616,26 @@ local function groupfireAtPoint(var)
                 end
             end
 
-            -- mark on map for coalition
+            -- One set of points per firing group. A guided salvo shares one expiry.
+            local owner, marks = var.owner, var.marks
+            if owner and not marks and owner.fireMarkers then fireMissionMarkers.clear(owner) end
             if AIEN.config.mark_on_f10_map == true then
-
-                local lat, lon = coord.LOtoLL(vec3)
-                local MGRS = coord.LLtoMGRS(coord.LOtoLL(vec3))
-                if lat and lon then
-
-                    local LL_string = tostringLL(lat, lon, 0, true)
-                    local MGRS_string = tostringMGRS(MGRS ,4)
-                    local txt = ""
-                    txt = txt .. tostring(group:getName())
-                    txt = txt .. "\n" .. aienText("AIEN_FIRE_MISSION", "Fire mission")
-                   -- txt = txt .. "\n" .. tostring(MGRS_string) .. "\n" .. tostring(LL_string)
-
-                    markIdStart = markIdStart + 1
-                    trigger.action.markToCoalition(markIdStart, txt, vec3, group:getCoalition(), false, false)
-
+                if not marks then
+                    marks = {}
+                    owner.fireMarkers = marks
+                    fireMissionMarkers.count = fireMissionMarkers.count + 1
+                    marks.timer = timer.scheduleFunction(function(expired)
+                        if owner.fireMarkers ~= expired then return end
+                        expired.timer = nil
+                        fireMissionMarkers.clear(owner)
+                    end, marks, owner.taskTime + 600)
                 end
+                local txt = owner.n .. "\n" .. aienText("AIEN_FIRE_MISSION", "Fire mission")
+                local markId = UTILS.GetMarkID()
+                trigger.action.markToCoalition(markId, txt, vec3, owner.coa, false, false)
+                marks[#marks+1] = markId
+                return marks
             end
-
-
         else
             env.info((tostring(ModuleName) .. ", groupfireAtPoint, missing controller or for: " .. tostring(group:getName())))
         end	
@@ -11039,7 +11065,7 @@ end
 
 --###### COUNTER BATTERY FIRE ######################################################################
 
-local function counterBattery(hitPos, tgtPos, coa, helicopterHit) -- this function emulates counter battery fire
+local function counterBattery(hitPos, tgtPos, coa, attackerCategory, hitGroupName, attackerClass, threatTxt) -- this function emulates counter battery fire
     -- this function is not about simulating the counter battery fire process, which involves projectiles radar detection,
     -- balistic calculations and then defining a shooter position. Instead, for performance purposes, the process is "hinted" using the following method, and start only if the shooter is an "indirect fire" attributes units
     -- this way:
@@ -11109,31 +11135,17 @@ local function counterBattery(hitPos, tgtPos, coa, helicopterHit) -- this functi
                                 pickedOg.firePoint = tgtPos
                                 local counterBatteryTaskTime = pickedOg.taskTime
                                 local t
-                                if helicopterHit then
+                                if attackerCategory == 1 then
                                     t = aie_random(60, 120)
                                 else
                                     t = aie_random(math.floor(AIEN.config.counterBatteryPlanDelay*0.65), math.floor(AIEN.config.counterBatteryPlanDelay*1.35))
                                 end
                                 
                                 if AIEN.config.message_feed == true then
-
-                                    local lat, lon = coord.LOtoLL(hitPos)
-                                    local MGRS = coord.LLtoMGRS(coord.LOtoLL(hitPos))
-                                    if lat and lon then
-                    
-                                        local LL_string = tostringLL(lat, lon, 0, true)
-                                        local MGRS_string = tostringMGRS(MGRS ,4)
-                    
-                                        local txt = ""
-                                        txt = txt .. aienFormat("AIEN_COUNTER_BATTERY_DETECTED", "C2, %s, identified enemy artillery fire. coordinates:", tostring(arty:getName()))
-                                        txt = txt .. "\n" .. tostring(MGRS_string) .. "\n" .. tostring(LL_string)                  
-                                        txt = txt .. "\n" .. aienText("AIEN_COUNTER_BATTERY_EVALUATING", "Trying to evaluate enemy position. Please wait")
-                                        
-                                        local vars = {"text", txt, 20, nil, nil, nil, coa}
-                    
-                                        multyTypeMessage(vars)
-                    
-                                    end
+                                    local txt = aienFormat("AIEN_ZONE_UNDER_ATTACK_BY", "C2, %s is under attack by %s %s",
+                                        hitGroupName, threatTxt or aienThreatLabel(attackerClass, attackerCategory),
+                                        aienText("AIEN_COUNTER_BATTERY_EVALUATING", "Trying to evaluate enemy position. Please wait"))
+                                    multyTypeMessage({"text", txt, 20, nil, nil, nil, coa})
                                 end
 
                                 local func = function()
@@ -11141,7 +11153,7 @@ local function counterBattery(hitPos, tgtPos, coa, helicopterHit) -- this functi
                                     pickedOg.tasked = true
                                     pickedOg.taskTime = timer.getTime()
                                     popArtilleryTask(arty)
-                                    groupfireAtPoint({arty, fpos, 20, "Counter battery fire"})
+                                    groupfireAtPoint({arty, fpos, 20, "Counter battery fire", owner=pickedOg})
                                 end
                                 timer.scheduleFunction(func, nil, timer.getTime() + t)
                                 return true
@@ -12581,7 +12593,7 @@ local function ac_fireMissionOnShooter(group, ownPos, tgtPos, resume, sa, skill)
                                 og.taskTime = timer.getTime()
                                 og.firePoint = tgtPos
                                 popArtilleryTask(og.group)
-                                groupfireAtPoint({og.group, tgtPos, 20, "Immediate suppression"})
+                                groupfireAtPoint({og.group, tgtPos, 20, "Immediate suppression", owner=og})
                                 if AIEN.config.AIEN_debugProcessDetail == true then
                                     env.info((tostring(ModuleName) .. ", ac_fireMissionOnShooter return true, planning the fire mission"))
                                 end
@@ -13450,7 +13462,7 @@ local function executeReactions(gr, ownPos, tgtPos, actTbl, saTbl, skill, eventC
                      if success and success == true then
                         if neighbourCurrent then return aData.name end
                         if aData.resume == true and not AIEN.isBlueSamReactionProtected(gr) then trigger.action.groupContinueMoving(gr) end
-                        local reactionZone = nil
+                        local reactionZone, threatTxt
                         if AIEN.config.message_feed == true or airSupportAttackerType then
                             reactionZone = knownZone
                             if reactionZone == nil then reactionZone = bc:getZoneOfPoint(ownPos) end
@@ -13461,37 +13473,37 @@ local function executeReactions(gr, ownPos, tgtPos, actTbl, saTbl, skill, eventC
                             bc:reportAIENAirSupportAttack(reactionZone, eventCat, airSupportAttackerType, airSupportPlayerName)
                         end
                         if AIEN.config.message_feed == true then
-                            local threatTxt = nil
-                            local groundThreatTxt = aienText("AIEN_THREAT_GROUND_UNITS", "enemy ground units!")
-                            local function mapCat(c)
-                                if c==0 then return aienText("AIEN_THREAT_PLANE", "enemy plane!") end
-                                if c==1 then return aienText("AIEN_THREAT_HELICOPTER", "enemy helicopter!") end
-                                if c==2 then return groundThreatTxt end
-                                if c==3 then return aienText("AIEN_THREAT_SHIP", "enemy ship!") end
-                                if c==4 then return aienText("AIEN_THREAT_STRUCTURE", "enemy structure!") end
-                            end
-                            if type(eventCat)=="number" then threatTxt = mapCat(eventCat) end
+                            -- An unrelated contact cannot override the attacker identified by this hit.
+                            if eventCat ~= nil then
+                                threatTxt = aienThreatLabel(eventCls, eventCat)
+                            else
+                                local contactCategory
                                 for _, s in pairs((saTbl and saTbl.targets) or {}) do
-                                local cat = s.category or s.cat or s.objCat or s.ucat
-                                if type(cat) ~= "number" then
-                                    local o = s.object or s.obj
-                                    if o and o.isExist and o:isExist() then
-                                        local d = o.getDesc and o:getDesc()
-                                        cat = (d and d.category) or (o.getCategory and o:getCategory())
+                                    local cat = s.category or s.cat or s.objCat or s.ucat
+                                    if type(cat) ~= "number" then
+                                        local o = s.object or s.obj
+                                        if o and o.isExist and o:isExist() then
+                                            local d = o.getDesc and o:getDesc()
+                                            cat = (d and d.category) or (o.getCategory and o:getCategory())
+                                        end
+                                    end
+                                    if type(cat) == "number" and cat >= 0 and cat <= 4 then
+                                        contactCategory = cat
+                                        break
                                     end
                                 end
-                                threatTxt = mapCat(cat)
-                                if threatTxt then break end
-                            end
-                            if (not threatTxt) or (threatTxt == groundThreatTxt) then
-                                local cls = eventCls or (saTbl and saTbl.lastHitCls)
-                                if not cls then
-                                    for _, s in pairs((saTbl and saTbl.targets) or {}) do
-                                        cls = s.cls or s.class
-                                        if cls then break end
+                                if not contactCategory or contactCategory == 2 then
+                                    local cls = eventCls or (saTbl and saTbl.lastHitCls)
+                                    if not cls then
+                                        for _, s in pairs((saTbl and saTbl.targets) or {}) do
+                                            cls = s.cls or s.class
+                                            if cls then break end
+                                        end
                                     end
+                                    if contactCategory or AIEN_THREAT_LABEL_KEYS[cls] then threatTxt = aienThreatLabel(cls, contactCategory) end
+                                else
+                                    threatTxt = aienThreatLabel(nil, contactCategory)
                                 end
-                                if cls and AIEN_THREAT_LABEL_KEYS[cls] then threatTxt = aienThreatLabel(cls) end
                             end
                             local z = reactionZone
                             local actionMessage = aienReactionMessage(aData)
@@ -13525,7 +13537,7 @@ local function executeReactions(gr, ownPos, tgtPos, actTbl, saTbl, skill, eventC
                                 queueAIENGroupAttackMessage(gr, ownPos, threatTxt, actionMessage, eventCat, eventCls)
                             end
                         end
-                        return aData.name
+                        return aData.name, threatTxt
                     end
                 end
             end
@@ -13793,14 +13805,8 @@ local function populate_Db() -- this one is launched once at mission start and c
 
                         --env.info((tostring(ModuleName) .. ", populate_Db: MLRS guidance " .. tostring(gp:getName() .. ", class " .. tostring(foundGuidance) )))
                     end
-                    local excluded = false
+                    local excluded = hasGroupNameTag(groupName, AIEN.config.AIEN_xcl_tag)
                     local delegationOnly = false
-                    for _, tag in ipairs(AIEN.config.AIEN_xcl_tag) do
-                        if string.find(groupName, tag, 1, true) then
-                            excluded = true
-                            break
-                        end
-                    end
                     for _, tag in ipairs(AIEN.config.AIEN_xcl_tag_delegation) do
                         if string.find(groupName, tag, 1, true) then
                             delegationOnly = true
@@ -14022,6 +14028,8 @@ local function update_GROUND()
                     if AIEN.config.AIEN_debugProcessDetail then
                         env.info((tostring(ModuleName) .. ", update_GROUND, group name " .. tostring(gData.n) .. " missing. Removing it"))
                     end
+                    -- A despawn or a late death event can leave no live unit to resolve.
+                    if gData.fireMarkers then fireMissionMarkers.clear(gData) end
                     groundgroupsDb[phase_index] = nil
                     -- Keep this phase's snapshot and rebuild it at the next boundary.
                     AIEN._groundPhaseKeys = nil
@@ -14671,16 +14679,17 @@ end
                                                 end
                                                 local k = math.min(6, math.max(1, roundsToFire), #candidates)
                                                 local ctrl = gData.group and gData.group:getController(); if ctrl then for j=1,math.min(6, roundsToFire) do ctrl:popTask() end end
+                                                local missionMarks
                                                 for i = 1, k do
                                                     candidates[i].report.targeted = cycleTime
                                                     candidates[i].report.targeted_by = "ARTY"
-                                                    groupfireAtPoint({gData.group, candidates[i].pos, 1, description, radius})
+                                                    missionMarks = groupfireAtPoint({gData.group, candidates[i].pos, 1, description, radius, owner=gData, marks=missionMarks}) or missionMarks
                                                 end
                                             else
                                                 bestReport.artyGroupId = gData.group:getID()
                                                 bestReport.artyTaskTime = cycleTime
                                                 popArtilleryTask(gData.group)
-                                                groupfireAtPoint({gData.group, firePoint, qty, description, radius})
+                                                groupfireAtPoint({gData.group, firePoint, qty, description, radius, owner=gData})
                                             end
                                         end
                                     end
@@ -15324,7 +15333,7 @@ end
                             end
     
                             -- reaction part
-                            local choosenAct = nil
+                            local choosenAct, reportedThreat
                             if firstHit then -- if a group has already been identified as "attacked", it won't repeat all the whole process every time or it could became a freaking mess in case of multiple hits
 
                                 if AIEN.config.AIEN_debugProcessDetail == true then
@@ -15591,7 +15600,7 @@ end
                                             airSupportPlayerName = shooter:getPlayerName()
                                             if airSupportPlayerName then airSupportAttackerType = shooter:getTypeName() end
                                         end
-                                        choosenAct = executeReactions(
+                                        choosenAct, reportedThreat = executeReactions(
                                             group, o_pos, a_pos, bc_ac, db_group.sa, db_group.skill, s_cat, s_cls,
                                             airSupportAttackerType, airSupportPlayerName, nil, reactionRoamZone, db_group, units
                                         )
@@ -15600,9 +15609,9 @@ end
                                     local counterBatteryDone = false
                                     if not blueSamProtected and choosenAct ~= "ac_fireMissionOnShooter" then
                                         if AIEN.config.firemissions == true then
-                                            if shooterKnown and shooter:getPoint() and position then
+                                            if shooterKnown and a_pos and position then
                                                 if s_cat ~= 0 then
-                                                    counterBatteryDone = counterBattery(position, shooter:getPoint(), groupCoalition, s_cat == 1) == true
+                                                    counterBatteryDone = counterBattery(position, a_pos, groupCoalition, s_cat, groupName, s_cls, reportedThreat) == true
                                                 elseif AIEN.config.AIEN_debugProcessDetail == true then
                                                     env.info(("AIEN.event_hit, skipping counterBattery for airplane shooter"))
                                                 end
@@ -15978,14 +15987,8 @@ local function event_birth(initiator)
                             end
                         end
                     end
-                    local excluded = false
+                    local excluded = hasGroupNameTag(gpName, AIEN.config.AIEN_xcl_tag)
                     local delegationOnly = false
-                    for _, tag in ipairs(AIEN.config.AIEN_xcl_tag) do
-                        if string.find(gpName, tag, 1, true) then
-                            excluded = true
-                            break
-                        end
-                    end
                     for _, tag in ipairs(AIEN.config.AIEN_xcl_tag_delegation) do
                         if string.find(gpName, tag, 1, true) then
                             delegationOnly = true
@@ -16061,6 +16064,17 @@ local function event_dead(initiator)
         mountedDb[unitId]   = nil
         infcarrierDb[unitId] = nil
         delegatedAggressorUnitDead(unitId)
+        if fireMissionMarkers.count > 0 and initiator:isExist() then
+            local group = initiator:getGroup()
+            local owner = group and group:isExist() and groundgroupsDb[group:getID()]
+            if owner and owner.fireMarkers then
+                local remaining = group:getSize()
+                local last = remaining == 1 and group:getUnit(1)
+                if remaining == 0 or (last and last:getID() == unitId) then
+                    fireMissionMarkers.clear(owner)
+                end
+            end
+        end
     end
 end
 

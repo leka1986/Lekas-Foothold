@@ -139,6 +139,7 @@ function Foothold_ctld:GetFootholdLocalizedCargoLabel(translator, label)
     end
     return ctldLocalizedCargoLabel(translator or L10N, label)
 end
+Foothold_ctld.cratecountry = country.id.CJTF_BLUE
 Foothold_ctld.dropcratesanywhere = true
 Foothold_ctld.forcehoverload = false
 Foothold_ctld.CrateDistance = 65
@@ -7605,7 +7606,7 @@ do
     timer.scheduleFunction(function(_,now)
       S.zoneChanged()
       if #stories == 0 then return end
-      if generateTransportMission() then return now+300 end
+      if generateTransportMission() then return now+60 end
       return now+120
     end,nil,timer.getTime()+90)
   end)()

@@ -82,6 +82,7 @@ FootholdConfigTrackedScalarNames = {
     "AdminCommands",
     "DisableZeus",
     "PvPSeparateAircraftLists",
+    "AIRunwayLineUp",
     "ewrs_enabled",
     "PlayerZoneSuppliesConsumeStock",
     "RadioMenuStopSupplies",
@@ -899,6 +900,10 @@ EnableHunter = true
 -- @gui label="Red AI Plane Skill" validValues="Average=Average | Good=Good | High=High | Excellent=Excellent | Random=Random"
 AiPlaneSkill            = "Random" -- AI skill used for spawned airplanes Red only (MOOSE SPAWN:InitSkill).
 
+-- Lets AI CAP, bomber escorts and interceptors take off in formation.
+-- @gui label="AI Runway Line Up" validValues="On=On | Off=Off"
+AIRunwayLineUp = "Off"
+
 -- Valid values: "easy" | "medium" | "hard"
 -- Here, you can adjust how many cap should spawn. medium, is the default (Balanaced)
 -- @gui disabledWhen="PvP:true"
@@ -1158,7 +1163,7 @@ BlueSeadSupportStages = {
 -- removing or adding more planes here will change the amount of cap since they will
 -- be counted as active players or not.
 
--- @gui editor="checkboxTable"
+-- @gui editor="checkboxTable" installPolicy="mergeRows"
 CapCountIgnoreTypes = {
 	["A-10C_2"] = true,
 	["Hercules"] = true,
@@ -1169,14 +1174,14 @@ CapCountIgnoreTypes = {
 	["C-130J-30"] = true,
 }
 
--- @gui editor="checkboxTable"
+-- @gui editor="checkboxTable" installPolicy="mergeRows"
 RedCasCountIgnoreTypes = {
 	["Hercules"] = true,
 	["C-130J-30"] = true,
 	["CH-47Fbl1"] = true,
 }
 
--- @gui editor="checkboxTable"
+-- @gui editor="checkboxTable" installPolicy="mergeRows"
 BlueCasCountIgnoreTypes = {
 	["Hercules"] = true,
 	["C-130J-30"] = true,
