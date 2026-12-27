@@ -70,12 +70,6 @@ internal static partial class RemoteWinRm
                     if ($current -ceq $operation.sha256) { return [pscustomobject]@{ status = 'same'; sha256 = $current } }
                     if ($current -cne $operation.expected) { return [pscustomobject]@{ status = 'conflict' } }
                     $stage = Join-Path $saves.FullName ('.foothold-' + [Guid]::NewGuid().ToString('N') + '.tmp')
-                    $backup = [NullString]::Value
-                    $backupName = $null
-                    if ($operation.createBackup) {
-                        $backup = $path + '.foothold-' + [Guid]::NewGuid().ToString('N') + '.bak'
-                        $backupName = [IO.Path]::GetFileName($backup)
-                    }
                     $output = [IO.File]::Open($stage, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
                     $stageOwned = $true
                     try { $output.Write($incoming, 0, $incoming.Length); $output.Flush($true) }
@@ -83,13 +77,12 @@ internal static partial class RemoteWinRm
                     if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -cne $current) {
                         return [pscustomobject]@{ status = 'conflict' }
                     }
-                    [IO.File]::Replace($stage, $path, $backup, $false)
+                    [IO.File]::Replace($stage, $path, [NullString]::Value, $false)
                     $stageOwned = $false
-                    if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -cne $operation.sha256 -or
-                        ($operation.createBackup -and (Get-FileHash -LiteralPath $backup -Algorithm SHA256).Hash -cne $current)) {
-                        return [pscustomobject]@{ status = 'uncertain'; backup = $backupName }
+                    if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -cne $operation.sha256) {
+                        return [pscustomobject]@{ status = 'uncertain' }
                     }
-                    return [pscustomobject]@{ status = 'saved'; sha256 = $operation.sha256; backup = $backupName }
+                    return [pscustomobject]@{ status = 'saved'; sha256 = $operation.sha256 }
                 }
                 catch {
                     $failure = $_.Exception

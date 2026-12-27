@@ -480,7 +480,8 @@ internal sealed partial class MainForm
                 var key = keys[index];
                 var label = role == "Ignored aircraft" ? IgnoredAircraftRole(index)
                     : index == 0 ? "Red" : "Blue";
-                var button = _owner.MakeAiFlightNavigationButton(label, "DifficultyChoice:" + key, topTab: false, () => Open(key));
+                var button = _owner.MakeAiFlightNavigationButton(label, "DifficultyChoice:" + key, topTab: false, () => Open(key),
+                    useEquipmentSizing: role != "Ignored aircraft");
                 button.Tag = key;
                 button.SelectionEmphasis = key == section.Key;
                 button.AccessibleDescription = button.SelectionEmphasis ? ManagerLocalization.Translate("Selected") : null;

@@ -1564,7 +1564,7 @@ internal sealed partial class MainForm : Form
     private readonly RuntimeSettings _settings;
     private ManagerLocalization _localization;
     private readonly StringListCatalogStore _stringListCatalog = StringListCatalogStore.Load();
-    private readonly PendingNewItemStore _pendingNewItemStore = PendingNewItemStore.Load();
+    private readonly PendingNewItemStore _pendingNewItemStore = PendingNewItemStore.CreateSession();
     private PendingNewItemSession? _pendingNewItemSession;
     private bool _pendingNewItemLoadWarningShown;
     private readonly bool _requestAdminOnLoad;
@@ -1589,7 +1589,8 @@ internal sealed partial class MainForm : Form
     private readonly HashSet<string> _dirtyCategoryPanels = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, Point> _categoryScrollPositions = new(StringComparer.OrdinalIgnoreCase);
     private (string Category, long Generation, Point Position)? _pendingCategoryScrollRestore;
-    private readonly Dictionary<string, HashSet<string>> _unseenImportedNewEntryKeysByCategory = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Dictionary<string, HashSet<string>>> _importedNewKeysByConfig = new(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<string, HashSet<string>> _unseenImportedNewEntryKeysByCategory = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _activeImportedNewEntryKeys = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _viewedStageDifficulties = new(StringComparer.Ordinal);
     private readonly List<(ConfigTupleField Field, Control Control)> _tupleControls = new();
@@ -6990,13 +6991,15 @@ internal sealed partial class MainForm : Form
         try
         {
             CancelPendingConfigSearchRefresh();
-            ClearImportedNewMarkers();
             ClearCategoryPanelCache();
             _aiFlightSearchTexts.Clear();
             _userSectionExpansions.Clear();
             _restrictionFilters.Clear();
             _viewedStageDifficulties.Clear();
             _document = candidate;
+            _unseenImportedNewEntryKeysByCategory = ImportedNewKeysFor(path);
+            _activeImportedNewEntryKeys.Clear();
+            _activeImportedNewCategoryName = null;
             var pendingNewItemWarning = ActivatePendingNewItemSession(path, candidate);
             var loadWarnings = _document.LoadWarnings.ToList();
             _pathBox.Text = path;
@@ -11140,52 +11143,27 @@ internal sealed partial class MainForm : Form
         return changed;
     }
 
-    private void ClearImportedNewMarkers()
+    // Each Config owns its pending keys for this Manager session. Viewing a category
+    // consumes keys directly from that Config, including when switching instances.
+    private Dictionary<string, HashSet<string>> ImportedNewKeysFor(string configPath)
     {
-        _unseenImportedNewEntryKeysByCategory.Clear();
-        foreach (var visible in _newCategoryVisibility.Values) visible.EntryKeys.Clear();
-        _activeImportedNewEntryKeys.Clear();
-        _activeImportedNewCategoryName = null;
-        _categoryList.Invalidate();
+        var path = PendingNewItemStore.NormalizeConfigPath(configPath);
+        if (!_importedNewKeysByConfig.TryGetValue(path, out var categories))
+            _importedNewKeysByConfig[path] = categories = new(StringComparer.OrdinalIgnoreCase);
+        return categories;
     }
 
-    private void ApplyImportedNewMarkers(IReadOnlyList<ImportedNewEntryMarker> markers)
+    private void RememberImportedNewMarkers(string configPath, IReadOnlyList<ImportedNewEntryMarker> markers)
     {
-        ClearImportedNewMarkers();
+        var categories = ImportedNewKeysFor(configPath);
         foreach (var marker in markers)
         {
             if (string.IsNullOrWhiteSpace(marker.Category) || string.IsNullOrWhiteSpace(marker.DisplayKey))
-            {
                 continue;
-            }
 
-            if (!_unseenImportedNewEntryKeysByCategory.TryGetValue(marker.Category, out var keys))
-            {
-                keys = new HashSet<string>(StringComparer.Ordinal);
-                _unseenImportedNewEntryKeysByCategory[marker.Category] = keys;
-            }
-
+            if (!categories.TryGetValue(marker.Category, out var keys))
+                categories[marker.Category] = keys = new(StringComparer.Ordinal);
             keys.Add(marker.DisplayKey);
-        }
-
-        foreach (var categoryName in GetVisibleCategoryNames())
-        {
-            if (_newCategoryVisibility.TryGetValue(categoryName, out var visible) && visible.EntryKeys.Count > 0)
-                MarkCategoryPanelDirty(categoryName);
-        }
-
-        if (_unseenImportedNewEntryKeysByCategory.Count == 0)
-        {
-            return;
-        }
-
-        _categoryList.Invalidate();
-        var selectedCategory = GetSelectedCategoryName();
-        if (!string.IsNullOrWhiteSpace(selectedCategory) &&
-            _newCategoryVisibility.TryGetValue(selectedCategory, out var selectedVisible) && selectedVisible.EntryKeys.Count > 0)
-        {
-            PrepareImportedNewMarkersForCategory(selectedCategory);
-            RenderSelectedCategory(force: true);
         }
     }
 
@@ -11913,7 +11891,7 @@ internal sealed partial class MainForm : Form
             using var finishLayout = categoryName == WarehouseWeaponCategory ? WarehouseLayoutProbe.Enter("finish aircraft-weapons layout") : null;
             EditorSection.RunLayoutPass(_formHost.PerformLayout);
         }
-        if (preparing)
+        if (preparing || _updatesPanel is { Visible: true })
         {
             if (HasUnseenImportedNewEntries(categoryName)) _preparedUnviewedCategories.Add(categoryName);
         }
@@ -20679,8 +20657,8 @@ internal sealed partial class MainForm : Form
                     previousCleanDocument,
                     cleanSource);
             UpdateSelectedInstanceConfigPath(targetPath);
+            RememberImportedNewMarkers(targetPath, importedNewMarkers);
             LoadConfig(targetPath);
-            ApplyImportedNewMarkers(importedNewMarkers);
             var importedStatus = ManagerLocalization.Lookup("Ui.UpdateConfig.ImportedMission", storedDefaults.MizName);
             if (presetUpdateResult.UpdatedNames.Count > 0)
                 importedStatus += " " + ManagerLocalization.Lookup("Ui.Common.UpdatedPresets0", string.Join(", ", presetUpdateResult.UpdatedNames)) + ".";
@@ -24104,8 +24082,8 @@ internal sealed partial class MainForm : Form
                     presetTargets,
                     decisions,
                     previousCleanDocument);
+            RememberImportedNewMarkers(currentPath, importedNewMarkers);
             LoadConfig(currentPath);
-            ApplyImportedNewMarkers(importedNewMarkers);
             var importedStatus = ManagerLocalization.Lookup("Ui.UpdateConfig.ImportedConfig", FormatRestoreDefaultsSourceName(storedDefaults));
             if (presetUpdateResult.UpdatedNames.Count > 0)
                 importedStatus += " " + ManagerLocalization.Lookup("Ui.Common.UpdatedPresets0", string.Join(", ", presetUpdateResult.UpdatedNames)) + ".";

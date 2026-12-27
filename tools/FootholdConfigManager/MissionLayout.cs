@@ -126,17 +126,18 @@ internal sealed partial class MissionLayout
         }
     }
 
-    internal static string Protected(Table doc,bool ignoreFormations=false)
+    // Only mission identity and the blocks we can replace determine layout compatibility.
+    internal static Table ManagedLayout(Table doc,bool ignoreFormations=false)
     {
         Table result=new();
         foreach (var (k,v) in doc)
-            if ((!ignoreFormations || k is not FormationKey) &&
-                k is not ("start_time" or "date" or "weather" or "forcedOptions" or "currentKey" or "maxDictId" or "map"
-                or "pictureFileNameN" or "pictureFileNameServer" or "pictureFileNameR" or "pictureFileNameB"
-                or "descriptionBlueTask" or "descriptionRedTask" or "descriptionNeutralsTask" or "descriptionText" or "sortie"))
+            if (k is "theatre" or "version" || Blocks.Contains(k) || (!ignoreFormations && k is FormationKey))
                 result.Add(k,v);
-        return result.Fingerprint();
+        return result;
     }
+
+    internal static string Protected(Table doc,bool ignoreFormations=false) =>
+        ManagedLayout(doc,ignoreFormations).Fingerprint();
 
     // Both releases have already passed the task, trigger and unit link checks.
     // A disappearance is a removal only if the release did not recycle its identities.
@@ -426,24 +427,10 @@ internal sealed partial class MissionLayout
         }
         foreach (var (id,z) in next.zones)
             if (!old.zones.ContainsKey(id)) Check(z.Id("type")==0,"Unsupported new polygon.");
-        // The editor can append disabled aircraft failures on save. Never copy them to the player.
-        bool addedFailures=!Same(a.GetValueOrDefault("failures"),b.GetValueOrDefault("failures"));
-        if (addedFailures)
-        {
-            var before=a.Table("failures");
-            var after=b.Table("failures");
-            Check(before.All(p=>Same(p.Value,after.GetValueOrDefault(p.Key))),"Changed or removed failure.");
-            foreach (var id in after.Keys.Except(before.Keys))
-            {
-                var failure=after.Table(id);
-                Check(failure.GetValueOrDefault("enable") is false &&
-                    Equals(failure.GetValueOrDefault("id",id),id),"Unexpected new failure.");
-            }
-        }
         var formations = CompareFormations(a,b,next,waypoints);
         Check(moved>0 || relocated || planes>0 || vehicles>0 || changedZones>0 || old.zones.Count!=next.zones.Count ||
-            scriptChanges || addedFailures || waypoints.Count>0 ||
-            formations.Any(f => !Same(f.Before,f.After)),"Expected a verified layout change.");
+            scriptChanges || waypoints.Count>0 || formations.Any(f => !Same(f.Before,f.After)) ||
+            Protected(a)==Protected(b),"Expected a verified layout change.");
         foreach (var k in new[]{"trig","trigrules"})
             Check(Same(a.Table(k),b.Table(k),keys),"Unrelated trigger change.");
         foreach (var k in a.Keys.Union(b.Keys))
@@ -550,9 +537,9 @@ internal sealed partial class MissionLayout
         var current = new MissionLayout(local);
         Check(local.Table("triggers").Count==1,"Unknown trigger fields.");
         AlignTemplates(old,current,aligned);
-        foreach (var key in new[] {"failures","groundControl"})
-            if (!Same(source.GetValueOrDefault(key),local.GetValueOrDefault(key)) && local.TryGetValue(key,out var value))
-                Check(value is Table settings && PlainGroupFields(settings),"Invalid custom mission settings.");
+        if (!Same(source.GetValueOrDefault("groundControl"),local.GetValueOrDefault("groundControl")) &&
+            local.TryGetValue("groundControl",out var value))
+            Check(value is Table settings && PlainGroupFields(settings),"Invalid custom mission settings.");
         var oldUnits = old.groups.SelectMany(pair=>pair.Value.Value.Table("units").Tables
             .Select(unit=>(Id:unit.Id("unitId"), Group:pair.Key, Unit:unit))).ToDictionary(unit=>unit.Id);
         foreach (var (id,group) in current.groups)

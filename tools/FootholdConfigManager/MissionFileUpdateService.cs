@@ -269,7 +269,7 @@ internal sealed record MissionFilesApplyItem(string SourcePath, string? OutputPa
 internal sealed record MissionFilesApplyResult(IReadOnlyList<MissionFilesApplyItem> Items, bool Cancelled);
 internal sealed record MissionFilesRoot(string Id, string Name, string MissionsDirectory)
 {
-    public bool IncludeDcsServerBotOriginals { get; init; }
+    public bool IncludeDcsServerBotOriginals { get; init; } = true;
 }
 internal sealed record MissionFilesGroup(string Id, string Name, string Directory, string Status)
 {
@@ -292,7 +292,10 @@ internal sealed record MissionFilesPreparedRow(MissionPathIdentity Identity, Dat
     public bool IsCurrentVersion { get; init; }
 }
 internal sealed record MissionFilesPreparation(IReadOnlyList<FileUpdateInspection> Rows,
-    IReadOnlyList<MissionFilesGroup> Groups, IReadOnlyDictionary<string, MissionFilesPreparedRow> Compatible);
+    IReadOnlyList<MissionFilesGroup> Groups, IReadOnlyDictionary<string, MissionFilesPreparedRow> Compatible)
+{
+    internal bool PreferOriginalsForAddedFiles { get; init; } = true;
+}
 internal sealed record MissionFilesWork(int Downloads, int Inventories, int Archives, int LiteralParses, int BodyParses, int BodyReuses, int TaskExtractions, int TaskBodyHashes, int TaskBodyReuses);
 
 // One release/payload and row cache; no UI callbacks or destination writes belong to this owner.
@@ -334,9 +337,14 @@ internal sealed class MissionFileUpdateService : IDisposable
         _transport = new(client, _stageParent, _limits);
     }
 
-    internal async Task<MissionFilesPreparation> PrepareAsync(FootholdReleaseInfo release, FilePatchEnvelope? envelope,
+    internal Task<MissionFilesPreparation> PrepareAsync(FootholdReleaseInfo release, FilePatchEnvelope? envelope,
         IReadOnlyList<MissionFilesRoot> roots, IProgress<FileUpdateInspection> progress, CancellationToken token,
-        bool refreshInventory = false, IReadOnlyList<string>? externalPaths = null)
+        bool refreshInventory = false, IReadOnlyList<string>? externalPaths = null) =>
+        PrepareSourcesAsync(release, envelope, roots, progress, token, refreshInventory, externalPaths, true);
+
+    internal async Task<MissionFilesPreparation> PrepareSourcesAsync(FootholdReleaseInfo release, FilePatchEnvelope? envelope,
+        IReadOnlyList<MissionFilesRoot> roots, IProgress<FileUpdateInspection> progress, CancellationToken token,
+        bool refreshInventory, IReadOnlyList<string>? externalPaths, bool preferOriginalsForAddedFiles)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_busy) throw new InvalidOperationException("Files preparation is already running.");
@@ -350,7 +358,7 @@ internal sealed class MissionFileUpdateService : IDisposable
         var canonical = new Uri("https://github.com/leka1986/Lekas-Foothold/releases/download/" + release.Tag + "/foothold-files.json");
         var inputs = roots.Select(r => r with { MissionsDirectory = Path.GetFullPath(r.MissionsDirectory) }).ToArray();
         var external = (externalPaths ?? []).Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        var inventoryKey = System.Text.Json.JsonSerializer.Serialize(new { inputs, external });
+        var inventoryKey = System.Text.Json.JsonSerializer.Serialize(new { inputs, external, preferOriginalsForAddedFiles });
         var updatesKey = System.Text.Json.JsonSerializer.Serialize(new { updates, release.Assets });
         var key = (release.Id, release.Tag, envelope?.Payload.Sha256 ?? "", envelope?.ContractSha256 ?? "", updatesKey);
         if (_key == key && _inventoryKey == inventoryKey && Prepared is not null && !refreshInventory
@@ -395,7 +403,7 @@ internal sealed class MissionFileUpdateService : IDisposable
                 }
                 catch { Clear(); throw; }
             }
-            var result = await Task.Run(() => Inventory(release, inputs, external, progress, token, previous, previousRoots), token).ConfigureAwait(false);
+            var result = await Task.Run(() => Inventory(release, inputs, external, progress, token, previous, previousRoots, preferOriginalsForAddedFiles), token).ConfigureAwait(false);
             Prepared = result;
             _inventoryKey = inventoryKey;
             _inventoryRoots = inputs;
@@ -782,27 +790,35 @@ internal sealed class MissionFileUpdateService : IDisposable
         _contract = envelope.Contract;
     }
 
+    internal static string OriginalFor(string path) => Path.Combine(Path.GetDirectoryName(path)!, ".dcssb", Path.GetFileName(path) + ".orig");
+
     private MissionFilesPreparation Inventory(FootholdReleaseInfo release, MissionFilesRoot[] roots, string[] external,
-        IProgress<FileUpdateInspection> progress, CancellationToken token, MissionFilesPreparation? previous, MissionFilesRoot[] previousRoots)
+        IProgress<FileUpdateInspection> progress, CancellationToken token, MissionFilesPreparation? previous, MissionFilesRoot[] previousRoots,
+        bool preferOriginalsForAddedFiles)
     {
         var groups = new List<MissionFilesGroup>();
         var views = new List<FileUpdateInspection>();
         var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var directories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var explicitlyAdded = external.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var addedDirectories = external.Select(path => Path.GetDirectoryName(path)!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var originalFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         // Full packages can identify an installed mission even when there is no script reinstall contract.
         var installedVersions = release.Assets.Where(asset => GitHubUpdateChecker.IsValidReleaseAsset(asset, release.Tag))
             .Select(asset => (Map: MissionWarehouseService.GetMapVariant(asset.Name), Version: MissionUpdateProgress.MissionVersion(asset.Name)))
             .Where(item => item.Map is not null && item.Version is not null)
             .ToHashSet();
+        foreach (var path in external) explicitlyAdded.Add(OriginalFor(path));
         bool IsCandidate(string path) => Path.GetFileName(path).Contains("Foothold", StringComparison.OrdinalIgnoreCase)
             || explicitlyAdded.Contains(path);
         foreach (var root in roots)
         {
             token.ThrowIfCancellationRequested();
-            if (!directories.Add(Path.TrimEndingDirectorySeparator(root.MissionsDirectory))) continue;
-            // Additions extend the admitted inventory. Only explicit Rescan revisits unchanged roots.
-            if (previous is not null && previousRoots.Contains(root))
+            var directory = Path.TrimEndingDirectorySeparator(root.MissionsDirectory);
+            if (!directories.Add(directory)) continue;
+            // Adding a renamed file can make a previously ignored original eligible for this folder.
+            if (previous is not null && previousRoots.Contains(root) && !addedDirectories.Contains(directory)
+                && !previous.Rows.Any(row => row.GroupId == root.Id && !IsCandidate(row.Path)))
             {
                 groups.AddRange(previous.Groups.Where(group => group.Id == root.Id));
                 foreach (var row in previous.Rows.Where(row => row.GroupId == root.Id && IsCandidate(row.Path)))
@@ -813,22 +829,18 @@ internal sealed class MissionFileUpdateService : IDisposable
             var hasBotFolder = false;
             try
             {
-                _inventories++;
                 hasBotFolder = Directory.Exists(botFolder);
-                var sources = MissionWarehouseService.DiscoverSources(root.MissionsDirectory, token)
-                    .Where(source => IsCandidate(source.Path)).ToArray();
-                groups.Add(new(root.Id, root.Name, root.MissionsDirectory, sources.Length == 0 ? "No MIZ files" : sources.Length + " MIZ files")
+                groups.Add(new(root.Id, root.Name, root.MissionsDirectory, "No MIZ files")
                 { HasDcsServerBotFolder = hasBotFolder });
-                foreach (var source in sources) Add(source, root.Id, root.Name, root.MissionsDirectory);
+                // Choose one source per folder before opening any active archives.
                 if (root.IncludeDcsServerBotOriginals && hasBotFolder)
                 {
                     _inventories++;
-                    var sourceCount = sources.Length;
                     foreach (var path in Directory.EnumerateFiles(botFolder, "*.miz.orig", SearchOption.TopDirectoryOnly))
                     {
                         token.ThrowIfCancellationRequested();
                         if (!IsCandidate(path)) continue;
-                        sourceCount++;
+                        originalFolders.Add(directory);
                         var info = new FileInfo(path);
                         try { Add(new(info.FullName, info.LastWriteTimeUtc, info.Length), root.Id, root.Name, botFolder, root.MissionsDirectory); }
                         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -837,8 +849,11 @@ internal sealed class MissionFileUpdateService : IDisposable
                             if (paths.Add(path)) views.Add(new(path, root.Id, root.Name, botFolder, "DCSServerBot original · " + Path.GetFileName(path), FileUpdateInspectionState.Error, error.Message, null));
                         }
                     }
-                    groups[^1] = groups[^1] with { Status = sourceCount == 0 ? "No MIZ files" : sourceCount + " MIZ files" };
                 }
+                if (originalFolders.Contains(directory)) continue;
+                _inventories++;
+                foreach (var source in MissionWarehouseService.DiscoverSources(root.MissionsDirectory, token))
+                    if (IsCandidate(source.Path)) Add(source, root.Id, root.Name, root.MissionsDirectory);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
@@ -846,10 +861,19 @@ internal sealed class MissionFileUpdateService : IDisposable
                 groups.Add(new(root.Id, root.Name, root.MissionsDirectory, error.Message) { HasDcsServerBotFolder = hasBotFolder });
             }
         }
+        // For individually added files outside a scanned folder, consider only the selected names.
+        if (preferOriginalsForAddedFiles)
+            foreach (var path in external)
+            {
+                token.ThrowIfCancellationRequested();
+                var directory = Path.GetDirectoryName(path)!;
+                if (!directories.Contains(directory) && !originalFolders.Contains(directory) && File.Exists(OriginalFor(path)))
+                    originalFolders.Add(directory);
+            }
         foreach (var path in external)
         {
             token.ThrowIfCancellationRequested();
-            if (paths.Contains(path)) continue;
+            if (paths.Contains(path) || paths.Contains(OriginalFor(path))) continue;
             if (path.EndsWith(".orig", StringComparison.OrdinalIgnoreCase))
             {
                 if (!paths.Add(path)) continue;
@@ -858,12 +882,20 @@ internal sealed class MissionFileUpdateService : IDisposable
                     "Enable DCSServerBot originals for this file's discovered owning Missions folder.", null));
                 continue;
             }
-            var info = new FileInfo(path);
-            var owner = roots.FirstOrDefault(root => string.Equals(Path.GetDirectoryName(path),
+            var directory = Path.GetDirectoryName(path)!;
+            var owner = roots.FirstOrDefault(root => string.Equals(directory,
                 Path.TrimEndingDirectorySeparator(root.MissionsDirectory), StringComparison.OrdinalIgnoreCase));
-            try { Add(new(path, info.LastWriteTimeUtc, info.Length), owner?.Id ?? "external", owner?.Name ?? "Added missions", owner?.MissionsDirectory ?? "No instance Config owner"); }
+            var original = OriginalFor(path);
+            if (owner is null && !groups.Any(group => group.Id == "external") && Directory.Exists(Path.GetDirectoryName(original)))
+                groups.Add(new("external", "Added missions", "No instance Config owner", "No MIZ files") { HasDcsServerBotFolder = true });
+            var useOriginal = originalFolders.Contains(directory);
+            if (useOriginal && !File.Exists(original)) continue;
+            var selected = useOriginal ? original : path;
+            var info = new FileInfo(selected);
+            try { Add(new(selected, info.LastWriteTimeUtc, info.Length), owner?.Id ?? "external", owner?.Name ?? "Added missions",
+                owner?.MissionsDirectory ?? "No instance Config owner", useOriginal ? directory : null); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-            { views.Add(new(path, "external", "Added missions", "No instance Config owner", Path.GetFileName(path), FileUpdateInspectionState.Error, error.Message, null)); }
+            { views.Add(new(selected, "external", "Added missions", "No instance Config owner", Path.GetFileName(selected), FileUpdateInspectionState.Error, error.Message, null)); }
         }
         for (var index = 0; index < groups.Count; index++)
             if (groups[index].Status == "No MIZ files" || groups[index].Status.EndsWith(" MIZ files", StringComparison.Ordinal))
@@ -873,7 +905,8 @@ internal sealed class MissionFileUpdateService : IDisposable
             }
         foreach (var path in _rows.Keys.Where(p => !paths.Contains(p)).ToArray()) Evict(path);
         var compatible = _rows.Where(p => paths.Contains(p.Key) && p.Value.Facts is not null).ToDictionary(p => p.Key, p => p.Value.Facts!, StringComparer.OrdinalIgnoreCase);
-        return new(views.AsReadOnly(), groups.AsReadOnly(), System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary(compatible, StringComparer.OrdinalIgnoreCase));
+        return new(views.AsReadOnly(), groups.AsReadOnly(), System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary(compatible, StringComparer.OrdinalIgnoreCase))
+        { PreferOriginalsForAddedFiles = preferOriginalsForAddedFiles };
 
         void Add(MissionWarehouseSource source, string id, string name, string summary, string? defaultOutputDirectory = null)
         {
@@ -973,7 +1006,7 @@ internal sealed class MissionFileUpdateService : IDisposable
                 var installedVersion = identity is null ? MissionUpdateProgress.MissionVersion(localName)
                     : ManagerBuildInfo.TryParseReleaseVersion(identity.Version, out var parsedVersion) ? parsedVersion : null;
                 if (installedMap is not null && installedVersion is not null && installedVersions.Contains((installedMap, installedVersion))
-                    && !_proofs.Any(p => MissionWarehouseService.GetMapVariant(p.Target) == installedMap)
+                    && (defaultOutputDirectory is not null || !_proofs.Any(p => MissionWarehouseService.GetMapVariant(p.Target) == installedMap))
                     && configIdentities.Length == 1 && archive.Captures.Where(p => IsConfig(p.Key)).All(p =>
                         MissionConfigHeaders.ReadFirstLine(p.Key, _ => new MemoryStream(p.Value, writable: false)) == release.Tag))
                 {
@@ -1066,7 +1099,13 @@ internal sealed class MissionFileUpdateService : IDisposable
                 view = checking with { IsCurrentVersion = isCurrent, State = isCurrent ? FileUpdateInspectionState.Updated : FileUpdateInspectionState.Compatible, ObservedMap = MissionWarehouseService.GetMapVariant(target),
                     ObservedMissionVersion = identity?.Version ?? (row.SourceScriptVersions.Count == 1 ? row.SourceScriptVersions[0] : null), Reason = target.FamilyId + (customised ? " · certified release/reference match → " + target.TargetScriptVersion + "; customised scripts will be replaced." : " · certified script content → " + target.TargetScriptVersion),
                     ProposedOutputName = outputName };
-                if (isCurrent) view = view with { Reason = "Currently installed · " + target.TargetScriptVersion + ". Script reinstallation is optional." };
+                if (isCurrent && defaultOutputDirectory is not null)
+                {
+                    // A bot original is an update source, never an in-place reinstall destination.
+                    row = null;
+                    view = view with { ProposedOutputName = null, Reason = ManagerLocalization.Translate("Currently installed") + " · " + target.TargetScriptVersion };
+                }
+                else if (isCurrent) view = view with { Reason = "Currently installed · " + target.TargetScriptVersion + ". Script reinstallation is optional." };
             }
             catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException or System.Text.DecoderFallbackException)
             { view = checking with { State = error is IOException or UnauthorizedAccessException ? FileUpdateInspectionState.Error : FileUpdateInspectionState.Unknown, Reason = error.Message }; }

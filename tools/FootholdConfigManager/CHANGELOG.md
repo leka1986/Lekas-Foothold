@@ -1,4 +1,15 @@
-# Foothold Config Manager 2.8.5
+# Foothold Config Manager 2.8.6
+
+**2.8.6**
+
+- Fixed NEW badges disappearing when switching instances. Each updated Config keeps its unread badges until you review them or close the Manager.
+- Changed the Red and Blue buttons in Difficulty advanced to match the larger buttons in AI Flights.
+- Fixed completed missions staying selected and disabling warehouse options for the next update.
+- Fixed files-only updates asking for custom review when only aircraft failure settings or other unrelated editor settings differ.
+- Fixed files-only updates rejecting missions saved by DCSServerBot MizEdit.
+- Changed files-only scans to use DCSServerBot originals by default in each folder that has them. Folders without originals use active missions. Clear **Scan ORIG files only** to scan active missions everywhere.
+- Fixed access to the mission list when a scan finds only incompatible files or an empty DCSServerBot folder.
+- Changed remote Config publishing to stop creating extra backups.
 
 **2.8.5**
 

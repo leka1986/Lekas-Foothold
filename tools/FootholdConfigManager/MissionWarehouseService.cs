@@ -273,6 +273,13 @@ internal static class MissionWarehouseService
         ReadOnlySpan<byte> raw = bytes;
         ReadOnlySpan<byte> header = "\n\t[\"warehouses\"] ="u8;
         ReadOnlySpan<byte> footer = "\n\t}, -- end of [\"warehouses\"]"u8;
+        if (raw.StartsWith("warehouses = {\n"u8) && raw.IndexOf(header) < 0)
+        {
+            // Compact preset saves omit bracketed field names and closing comments.
+            header = "\n\twarehouses ="u8;
+            footer = raw.IndexOf("\n\tairports ="u8) > raw.IndexOf(header)
+                ? "\n\t},\n\tairports ="u8 : "\n\t},\n}"u8;
+        }
         int start = raw.IndexOf(header), end = raw.IndexOf(footer);
         if (start >= 0 && end > start && start == raw.LastIndexOf(header) && end == raw.LastIndexOf(footer))
         {

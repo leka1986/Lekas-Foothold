@@ -98,7 +98,7 @@ internal sealed partial class MainForm
     private MissionFilesRoot[] _missionFilesPreparedRoots = [];
     private string[] _missionFilesPreparedExternalPaths = [];
     private string[] _missionFilesExternalPaths = [];
-    private bool _missionFilesIncludeDcsServerBotOriginals;
+    private WeatherCheckBox? _missionFilesUpdatesOriginals;
     private WeatherCheckBox? _missionFilesDcsServerBotOriginals;
     private IReadOnlyList<string> _missionSourceFolders = Array.Empty<string>();
     private string? _missionSourceFoldersError;
@@ -108,7 +108,7 @@ internal sealed partial class MainForm
     private long _missionFilesOperationGeneration;
 
     private sealed class MissionFilesScanJob(FootholdReleaseInfo release, FilePatchEnvelope? envelope,
-        MissionFilesRoot[] roots, string[] external, CancellationToken lifetime)
+        MissionFilesRoot[] roots, string[] external, bool preferOriginals, CancellationToken lifetime)
     {
         internal readonly FootholdReleaseInfo Release = release;
         internal readonly FilePatchEnvelope? Envelope = envelope;
@@ -119,8 +119,8 @@ internal sealed partial class MainForm
         internal FileUpdateInspection? Latest;
         internal IProgress<FileUpdateInspection>? Observer;
         internal int Waiters;
-        internal bool Matches(FootholdReleaseInfo next, FilePatchEnvelope? contract, MissionFilesRoot[] folders, string[] paths) =>
-            SameMissionFilesRelease(Release, next) && Envelope?.RawJson == contract?.RawJson
+        internal bool Matches(FootholdReleaseInfo next, FilePatchEnvelope? contract, MissionFilesRoot[] folders, string[] paths, bool prefer) =>
+            preferOriginals == prefer && SameMissionFilesRelease(Release, next) && Envelope?.RawJson == contract?.RawJson
             && Roots.SequenceEqual(folders) && External.SequenceEqual(paths, StringComparer.OrdinalIgnoreCase);
     }
     private MissionFilesScanJob? _missionFilesScan;
@@ -168,21 +168,22 @@ internal sealed partial class MainForm
     private async Task<MissionFilesPreparation> PrepareMissionFilesSharedAsync(FootholdReleaseInfo release, FilePatchEnvelope? envelope,
         MissionFilesRoot[] roots, string[] external, IProgress<FileUpdateInspection>? progress, CancellationToken token, bool refreshInventory)
     {
-        if (_missionFilesScan is { } previous && !previous.Matches(release, envelope, roots, external))
+        var preferOriginals = _settings.PreferDcsServerBotOriginals;
+        if (_missionFilesScan is { } previous && !previous.Matches(release, envelope, roots, external, preferOriginals))
         {
             previous.Cancellation.Cancel();
             try { await previous.Work; }
             catch (OperationCanceledException) { }
             token.ThrowIfCancellationRequested();
         }
-        if (_missionFilesScan is null || !_missionFilesScan.Matches(release, envelope, roots, external))
+        if (_missionFilesScan is null || !_missionFilesScan.Matches(release, envelope, roots, external, preferOriginals))
         {
-            var created = new MissionFilesScanJob(release, envelope, roots, external, _updatesLifetime.Token);
+            var created = new MissionFilesScanJob(release, envelope, roots, external, preferOriginals, _updatesLifetime.Token);
             _missionFilesScan = created;
             _missionFilesService ??= new MissionFileUpdateService();
-            created.Work = _missionFilesService.PrepareAsync(release, envelope, roots,
+            created.Work = _missionFilesService.PrepareSourcesAsync(release, envelope, roots,
                 new Progress<FileUpdateInspection>(row => { created.Latest = row; created.Observer?.Report(row); }),
-                created.Cancellation.Token, refreshInventory, external);
+                created.Cancellation.Token, refreshInventory, external, preferOriginals);
         }
         var scan = _missionFilesScan;
         scan.Waiters++;
@@ -210,6 +211,7 @@ internal sealed partial class MainForm
     {
         if (_updatesDisposed || IsDisposed || Disposing || _updatesResult is not { FilesEnvelopeAvailable: true } current
             || !SameMissionFilesRelease(release, current.Foothold.Data) || current.CurrentFilesEnvelope?.RawJson != envelope?.RawJson
+            || prepared.PreferOriginalsForAddedFiles != _settings.PreferDcsServerBotOriginals
             || !roots.SequenceEqual(CaptureMissionRoots(scanSourcesOnly: true))
             || !external.SequenceEqual(CaptureMissionFilesExternalPaths(), StringComparer.OrdinalIgnoreCase)
             || !ReferenceEquals(_missionFilesService?.Prepared, prepared)) return false;
@@ -236,13 +238,39 @@ internal sealed partial class MainForm
         ReconcileMissionSourceFolders();
         RefreshUpdatesPresentation();
     }
-    private void ApplyMissionScanPreferences(bool? automaticScan = null)
+    private const string MissionOriginalsHint = "Folders without Foothold originals in .dcssb use active MIZ files. Uncheck to scan active missions in all folders.";
+    private WeatherCheckBox MissionOriginalsChoice(string name, bool showUpdater)
+    {
+        var choice = BindMissionText(new WeatherCheckBox { Name = name, AutoSize = true, Dock = DockStyle.Top,
+            Checked = _settings.PreferDcsServerBotOriginals }, "Scan ORIG files only");
+        _missionLanguage.Bind(text => _toolTip.SetToolTip(choice, text), MissionOriginalsHint);
+        choice.CheckedChanged += (_, _) =>
+        {
+            if (_missionFilesRendering || _updatesRendering || _updatesDisposed || _missionDownloadBusy
+                || _configLoadingOperation || _updatesInstalling || _updatesBusy) return;
+            if (choice.Checked == _settings.PreferDcsServerBotOriginals) return;
+            var requested = choice.Checked;
+            ApplyMissionScanPreferences(preferOriginals: requested);
+            if (_settings.PreferDcsServerBotOriginals != requested)
+            {
+                choice.Checked = _settings.PreferDcsServerBotOriginals;
+                return;
+            }
+            if (showUpdater || _settings.AutomaticMissionScan)
+                _missionDownloadJob = OpenMissionFilesAsync(refreshInventory: true, showUpdater: showUpdater);
+        };
+        return choice;
+    }
+    private void ApplyMissionScanPreferences(bool? automaticScan = null, bool? preferOriginals = null)
     {
         if (_updatesRendering || _missionDownloadBusy || _configLoadingOperation || _updatesInstalling || _updatesBusy) return;
         var custom = _missionFilesUpdatesCustomSources!.Checked;
         var automatic = automaticScan ?? _settings.AutomaticMissionScan;
-        var previous = (_settings.MissionScanCustomSourcesOnly, _settings.AutomaticMissionScan);
-        if (previous == (custom, automatic)) return;
+        var originals = preferOriginals ?? _settings.PreferDcsServerBotOriginals;
+        var previous = (_settings.MissionScanCustomSourcesOnly, _settings.AutomaticMissionScan, _settings.PreferDcsServerBotOriginals);
+        if (previous == (custom, automatic, originals)) return;
+        var sourcesChanged = previous.MissionScanCustomSourcesOnly != custom || previous.PreferDcsServerBotOriginals != originals;
+        _settings.PreferDcsServerBotOriginals = originals;
         _settings.MissionScanCustomSourcesOnly = custom;
         _settings.AutomaticMissionScan = automatic;
         var aged = false;
@@ -254,20 +282,20 @@ internal sealed partial class MainForm
         if (_updatesError is not null || aged) RefreshUpdatesPresentation();
         else UpdateMissionFilesUpdatesLayout(() => {
             PresentMissionScanPreferences();
-            if (_settings.MissionScanCustomSourcesOnly != previous.MissionScanCustomSourcesOnly && _updatesResult is { } result)
+            if (sourcesChanged && _updatesResult is { } result)
             {
                 RefreshUpdatesButtonPresentation(result);
                 RefreshMissionScanPresentation(result, _missionFilesManagerGlyph!.Visible, _missionFilesManagerText!.Text);
             }
-        }, _settings.MissionScanCustomSourcesOnly != previous.MissionScanCustomSourcesOnly
-            ? [_missionFilesUpdatesAllSources!, _missionFilesUpdatesCustomSources!, _missionFilesUpdatesScopeHint!,
+        }, sourcesChanged
+            ? [_missionFilesUpdatesAllSources!, _missionFilesUpdatesCustomSources!, _missionFilesUpdatesScopeHint!, _missionFilesUpdatesOriginals!,
                 _missionFilesUpdateInstances!, _missionFilesUpdatesScanStatus!, _missionFilesBadge!,
                 _missionFilesUpdatesCheckMissions!, _missionFilesUpdatesOpen!]
             : [_missionFilesUpdatesAutoScan!, _missionFilesUpdatesAutoHint!]);
         try { _settings.Save(); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            (_settings.MissionScanCustomSourcesOnly, _settings.AutomaticMissionScan) = previous;
+            (_settings.MissionScanCustomSourcesOnly, _settings.AutomaticMissionScan, _settings.PreferDcsServerBotOriginals) = previous;
             _updatesError = ManagerLocalization.Translate("Could not save mission scan choices: {0}", error.Message);
             RefreshUpdatesPresentation();
         }
@@ -280,6 +308,7 @@ internal sealed partial class MainForm
         {
             _missionFilesUpdatesAllSources!.Checked = !_settings.MissionScanCustomSourcesOnly;
             _missionFilesUpdatesCustomSources!.Checked = _settings.MissionScanCustomSourcesOnly;
+            _missionFilesUpdatesOriginals!.Checked = _settings.PreferDcsServerBotOriginals;
             _missionFilesUpdatesSourcesToggle!.Text = ManagerLocalization.Translate("Scan options {0}", _missionFilesUpdatesSourcesExpanded ? "▴" : "▾");
             _missionFilesUpdatesAutoScan!.Text = _settings.AutomaticMissionScan
                 ? ManagerLocalization.Translate("Auto scan: On") : ManagerLocalization.Translate("Auto scan: Off");
@@ -317,7 +346,7 @@ internal sealed partial class MainForm
                 return new MissionFilesRoot(owner?.Id ?? "source-folder:" + folder.ToUpperInvariant(), owner?.Name ?? folder, folder);
             }))
             .DistinctBy(root => Path.TrimEndingDirectorySeparator(Path.GetFullPath(root.MissionsDirectory)), StringComparer.OrdinalIgnoreCase)
-            .Select(root => root with { IncludeDcsServerBotOriginals = _missionFilesIncludeDcsServerBotOriginals }).ToArray();
+            .Select(root => root with { IncludeDcsServerBotOriginals = _settings.PreferDcsServerBotOriginals }).ToArray();
     }
     private string[] CaptureMissionFilesExternalPaths() => _missionFilesExternalPaths.Select(Path.GetFullPath)
         .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
@@ -329,6 +358,7 @@ internal sealed partial class MainForm
         result.FilesEnvelopeAvailable && _missionFilesPreparation is { } preparation
         && ReferenceEquals(_missionFilesService?.Prepared, preparation) && SameMissionFilesRelease(_missionFilesPreparedRelease, result.Foothold.Data)
         && _missionFilesPreparedEnvelope == result.CurrentFilesEnvelope?.RawJson && _missionFilesPreparedRoots.SequenceEqual(roots)
+        && preparation.PreferOriginalsForAddedFiles == _settings.PreferDcsServerBotOriginals
         && _missionFilesPreparedExternalPaths.SequenceEqual(externalPaths, StringComparer.OrdinalIgnoreCase);
     private async Task OpenMissionFilesAsync(bool refreshInventory = false, bool showUpdater = true)
     {
@@ -664,7 +694,7 @@ internal sealed partial class MainForm
                     var active = activePath is null ? null : updated.FirstOrDefault(plan => PathsEqual(plan.Current.Path, activePath));
                     if (active is not null && !_updatesDisposed && !IsDisposed && !Disposing)
                     {
-                        try { LoadConfig(active.Current.Path); ApplyImportedNewMarkers(CaptureImportedNewMarkers(active.Preview)); }
+                        try { LoadConfig(active.Current.Path); }
                         catch (Exception error) { outcomes.Add(ManagerLocalization.Translate("The active Config was updated, but its view could not be reloaded: {0}", error.Message)); }
                     }
                     if (_missionFilesApplied?.Items.Any(item => item.OutputPath is not null) == true && !_updatesDisposed)
@@ -824,8 +854,14 @@ internal sealed partial class MainForm
         {
             if (items.TryGetValue(path, out var item))
             {
-                if (item.OutputPath is not null) { created++; if (PathsEqual(path, item.OutputPath)) reinstalled++; details.Add(PathsEqual(path, item.OutputPath) ? ManagerLocalization.Translate("Reinstalled: {0} → {1}", path, item.OutputPath)
-                        : ManagerLocalization.Translate("Created: {0} → {1}", path, item.OutputPath)); }
+                if (item.OutputPath is not null)
+                {
+                    _missionFilesState.Selected.Remove(path);
+                    created++;
+                    if (PathsEqual(path, item.OutputPath)) reinstalled++;
+                    details.Add(PathsEqual(path, item.OutputPath) ? ManagerLocalization.Translate("Reinstalled: {0} → {1}", path, item.OutputPath)
+                        : ManagerLocalization.Translate("Created: {0} → {1}", path, item.OutputPath));
+                }
                 else { failed++; details.Add(ManagerLocalization.Translate("MIZ failed: {0} — {1}", path, item.Error)); }
             }
             else if (cancelled) { cancelledCount++; details.Add(ManagerLocalization.Translate("MIZ cancelled: {0} — Operation cancelled before this copy was committed.", path)); }
@@ -1053,20 +1089,8 @@ internal sealed partial class MainForm
         selection.Controls.Add(LocalizedMissionFilesButton("MissionFilesSelectAll", "Select all", () => SelectMissionFiles(true)), 1, 0);
         selection.Controls.Add(LocalizedMissionFilesButton("MissionFilesClear", "Clear", () => SelectMissionFiles(false)), 2, 0);
         AddMissionFilesControl(_missionFilesLeft, selection);
-        _missionFilesDcsServerBotOriginals = BindMissionText(new WeatherCheckBox { Name = "MissionFilesDcsServerBotOriginals",
-            AutoSize = true, Dock = DockStyle.Top, Visible = false, Enabled = false }, "Include DCSServerBot originals");
-        _missionFilesDcsServerBotOriginals.CheckedChanged += (_, _) =>
-        {
-            if (_missionFilesRendering) return;
-            if (_updatesDisposed || _missionDownloadBusy || _configLoadingOperation || _updatesBusy || _updatesInstalling
-                || _updatesResult is not { FilesEnvelopeAvailable: true }
-                || _missionFilesPreparation?.Groups.Any(group => group.HasDcsServerBotFolder) != true)
-            { RefreshMissionFilesSelection(); return; }
-            _missionFilesIncludeDcsServerBotOriginals = _missionFilesDcsServerBotOriginals.Checked;
-            _missionDownloadJob = OpenMissionFilesAsync(refreshInventory: true);
-        };
-        _missionLanguage.Bind(text => _toolTip.SetToolTip(_missionFilesDcsServerBotOriginals, text),
-            "Read .miz.orig backups from discovered .dcssb folders. New .miz copies save to the owning Missions folder unless Custom Folder is enabled.");
+        _missionFilesDcsServerBotOriginals = MissionOriginalsChoice("MissionFilesDcsServerBotOriginals", showUpdater: true);
+        _missionFilesDcsServerBotOriginals.Visible = _missionFilesDcsServerBotOriginals.Enabled = false;
         AddMissionFilesControl(_missionFilesLeft, _missionFilesDcsServerBotOriginals);
         _missionFilesOtherToggle = MissionFilesButton("MissionFilesOtherToggle", ManagerLocalization.Translate("› Show other missions ({0})", 0), () => {
             _missionFilesState.ShowOtherMissions = !_missionFilesState.ShowOtherMissions;
@@ -1495,7 +1519,7 @@ internal sealed partial class MainForm
         try
         {
             var originalsAvailable = _missionFilesPreparation?.Groups.Any(group => group.HasDcsServerBotFolder) == true;
-            _missionFilesDcsServerBotOriginals!.Checked = _missionFilesIncludeDcsServerBotOriginals;
+            _missionFilesDcsServerBotOriginals!.Checked = _settings.PreferDcsServerBotOriginals;
             _missionFilesDcsServerBotOriginals.Visible = originalsAvailable;
             _missionFilesDcsServerBotOriginals.Enabled = originalsAvailable && !_updatesDisposed && !_missionDownloadBusy
                 && !_configLoadingOperation && !_updatesBusy && !_updatesInstalling && _updatesResult?.FilesEnvelopeAvailable == true;
@@ -1924,6 +1948,9 @@ internal sealed partial class MainForm
         AddMissionFilesControl(_missionFilesUpdatesSourcesBody, scope);
         _missionFilesUpdatesScopeHint = MissionFilesLabel("", .92f);
         AddMissionFilesControl(_missionFilesUpdatesSourcesBody, _missionFilesUpdatesScopeHint);
+        _missionFilesUpdatesOriginals = MissionOriginalsChoice("FilesUpdatesPreferDcsServerBotOriginals", showUpdater: false);
+        AddMissionFilesControl(_missionFilesUpdatesSourcesBody, _missionFilesUpdatesOriginals);
+        AddMissionFilesControl(_missionFilesUpdatesSourcesBody, LocalizedMissionFilesLabel(MissionOriginalsHint, .92f));
         AddMissionFilesControl(_missionFilesUpdatesSourcesBody, LocalizedMissionFilesLabel(
             "Keep missions elsewhere? Add a mission folder or choose MIZ files to include them.", .92f));
         var sourceActions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top };

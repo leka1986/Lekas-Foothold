@@ -613,11 +613,10 @@ internal sealed partial class MainForm
     }
 
     private static async Task<(string Message, bool Verified)> PublishSavedRemoteDraftAsync(
-        RemoteNodeConnection connection, string path, string profile, string file, CancellationToken token,
-        bool createBackup = true)
+        RemoteNodeConnection connection, string path, string profile, string file, CancellationToken token)
     {
         var draft = RemoteDraft.Load(path, connection, profile, file);
-        var outcome = await RemoteWinRm.PublishConfigAsync(connection, path, draft, token, createBackup);
+        var outcome = await RemoteWinRm.PublishConfigAsync(connection, path, draft, token);
         if (outcome.Status is "saved" or "same" && outcome.Sha256 is { Length: 64 } hash)
         {
             try { draft.UpdateRevision(path, hash); }
@@ -627,7 +626,7 @@ internal sealed partial class MainForm
             }
             return (ManagerLocalization.Translate(outcome.Status == "same"
                 ? "The server already has this config."
-                : outcome.Backup is null ? "Remote config updated." : "Remote config updated. A backup was kept on the server."), true);
+                : "Remote config updated."), true);
         }
         return (ManagerLocalization.Translate(outcome.Status switch
         {

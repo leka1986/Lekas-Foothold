@@ -31,6 +31,7 @@ internal sealed class RuntimeSettings
     public List<SavedRemoteInstance> RemoteInstances { get; set; } = new();
     public List<MissionMapUpdate> MissionMapUpdates { get; set; } = new();
     public bool MissionScanCustomSourcesOnly { get; set; }
+    public bool PreferDcsServerBotOriginals { get; set; } = true;
     public bool AutomaticMissionScan { get; set; } = true;
     public string? MasterConfigPath { get; set; }
     public string? MissionScriptingPath { get; set; }

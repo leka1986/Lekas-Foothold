@@ -78,8 +78,7 @@ internal sealed partial class MainForm
         {
             _owner = owner;
             _readRemote = readRemote ?? RemoteWinRm.ReadConfigAsync;
-            _publishRemote = publishRemote ?? ((connection, path, profile, file, token) =>
-                PublishSavedRemoteDraftAsync(connection, path, profile, file, token, createBackup: false));
+            _publishRemote = publishRemote ?? PublishSavedRemoteDraftAsync;
             Current = current;
             CleanSource = cleanSource;
             _currentPlans = [current];
@@ -619,6 +618,7 @@ internal sealed partial class MainForm
             result.Warnings.AddRange(plan.Preview.ImportWarnings.Select(warning => plan.Name + ": " + warning));
             try
             {
+                RememberImportedNewMarkers(plan.Current.Path, CaptureImportedNewMarkers(plan.Preview));
                 var markerWarning = PersistImportedBucketNewItems(plan.Current.Path, plan.Preview);
                 if (markerWarning is not null) result.Warnings.Add(plan.Name + ": " + markerWarning);
                 if (!TrySyncActivePresetFromLive(plan.Current.Path, out var presetName, out var presetError))
@@ -664,8 +664,9 @@ internal sealed partial class MainForm
         if (result.Updated.Contains(scope.Current) || result.RetainedRemoteDrafts.Contains(scope.Current))
         {
             UpdateSelectedInstanceConfigPath(scope.Current.Current.Path);
+            if (result.RetainedRemoteDrafts.Contains(scope.Current))
+                RememberImportedNewMarkers(scope.Current.Current.Path, CaptureImportedNewMarkers(scope.Current.Preview));
             LoadConfig(scope.Current.Current.Path);
-            ApplyImportedNewMarkers(CaptureImportedNewMarkers(scope.Current.Preview));
         }
         var lines = new List<string>
         {

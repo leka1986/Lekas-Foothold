@@ -12,7 +12,7 @@ internal sealed record RemoteNodeConnection(string Host, int Port, string User, 
     internal bool UseHttps { get; init; } = true;
 }
 internal sealed record RemoteConfigCopy(string Base64, string Sha256);
-internal sealed record RemotePublishResult(string Status, string? Sha256, string? Backup);
+internal sealed record RemotePublishResult(string Status, string? Sha256);
 
 internal static partial class RemoteWinRm
 {
@@ -36,7 +36,7 @@ internal static partial class RemoteWinRm
     }
 
     internal static Task<RemotePublishResult> PublishConfigAsync(
-        RemoteNodeConnection connection, string draftPath, RemoteDraft draft, CancellationToken cancellationToken, bool createBackup)
+        RemoteNodeConnection connection, string draftPath, RemoteDraft draft, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         using var source = new FileStream(draftPath, FileMode.Open, FileAccess.Read, FileShare.Read);
@@ -53,7 +53,7 @@ internal static partial class RemoteWinRm
         var sha256 = Convert.ToHexString(SHA256.HashData(bytes));
         return RunAsync<RemotePublishResult>(connection, ConfigScript, new
         {
-            mode = "publish", draft.Profile, draft.File, expected = draft.BaseSha256, sha256, createBackup,
+            mode = "publish", draft.Profile, draft.File, expected = draft.BaseSha256, sha256,
             base64 = Convert.ToBase64String(bytes), configNames = RuntimeSettings.SupportedConfigFileNames
         }, cancellationToken);
     }

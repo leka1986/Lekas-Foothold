@@ -55,7 +55,7 @@ internal sealed partial class MainForm
         if (_optionsViewedCategory is not null || !_optionsPending.ContainsKey(categoryName))
             _optionsViewedCategory = categoryName;
         ApplyOptionsMarkers();
-        if (!_preparedUnviewedCategories.Remove(categoryName)) return;
+        if (_updatesPanel is { Visible: true } || !_preparedUnviewedCategories.Remove(categoryName)) return;
         var items = GetDesignerItems(categoryName, includeTableRows: false);
         AcknowledgeDisplayedImportedNewItems();
         AcknowledgeDisplayedBucketNewItems(categoryName,

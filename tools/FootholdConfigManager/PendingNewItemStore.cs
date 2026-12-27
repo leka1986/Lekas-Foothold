@@ -103,6 +103,9 @@ internal sealed class PendingNewItemStore
 
     internal static string StorePath => Path.Combine(RuntimeSettings.SettingsDirectory, "pending-new-items.json");
 
+    private bool _sessionOnly;
+    internal static PendingNewItemStore CreateSession() => new() { _sessionOnly = true };
+
     internal static PendingNewItemStore Load()
     {
         return LoadFrom(StorePath);
@@ -267,7 +270,7 @@ internal sealed class PendingNewItemStore
 
     internal void Save()
     {
-        SaveTo(StorePath);
+        if (!_sessionOnly) SaveTo(StorePath);
     }
 
     internal void SaveTo(string path)

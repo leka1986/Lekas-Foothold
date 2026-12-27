@@ -179,7 +179,6 @@ internal sealed partial class MainForm
                 try
                 {
                     LoadConfig(active.Current.Path);
-                    ApplyImportedNewMarkers(CaptureImportedNewMarkers(active.Preview));
                 }
                 catch (Exception error) { result.Warnings.Add(ManagerLocalization.Translate("The active Config was updated, but its view could not be reloaded: {0}", error.Message)); }
             }

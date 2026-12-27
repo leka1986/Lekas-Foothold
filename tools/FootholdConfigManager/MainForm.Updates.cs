@@ -218,6 +218,14 @@ internal sealed partial class MainForm
         EnsureMissionDownloadLifetime();
         _updatesPanel = new Panel { Name = "UpdatesPanel", Dock = DockStyle.Fill, AutoScroll = true, BackColor = MainBackground, Visible = false };
         _updatesPanel.SizeChanged += (_, _) => LayoutUpdatesPanel();
+        _updatesPanel.VisibleChanged += (_, _) =>
+        {
+            // Back and a click on the current category both uncover the prepared Config.
+            if (!_updatesPanel.Visible && _formHost.Visible && !_deferCategoryPresentation &&
+                _renderedCategoryName is { } category && category == GetSelectedCategoryName() &&
+                _preparedUnviewedCategories.Contains(category))
+                CompleteCategoryPresentation(category);
+        };
         _mainSplit!.Panel2.Controls.Add(_updatesPanel);
         MissionFilesOpenRequested += () => _missionDownloadJob = OpenMissionFilesAsync();
         BuildMissionFilesUpdatesView(() => MissionFilesOpenRequested?.Invoke(), async () =>
@@ -482,9 +490,17 @@ internal sealed partial class MainForm
             sourceRows.Add((id, folder, MissionFilesScanStatus(scannedId, preparation)));
         }
         foreach (var path in externalPaths)
+        {
+            var original = MissionFileUpdateService.OriginalFor(path);
             sourceRows.Add(("source-file:" + path.ToUpperInvariant(), path, preparation is null ? ManagerLocalization.Translate("Missions not scanned")
-                : preparation.Rows.FirstOrDefault(row => PathsEqual(row.Path, path)) is { } row ? MissionFilesRowStatus(row)
-                : ManagerLocalization.Translate("Not found in last scan")));
+                : preparation.Rows.FirstOrDefault(row => PathsEqual(row.Path, path)
+                    || PathsEqual(row.Path, original)) is { } row ? MissionFilesRowStatus(row)
+                : _settings.PreferDcsServerBotOriginals && preparation.Rows.Any(item =>
+                    item.Path.EndsWith(".miz.orig", StringComparison.OrdinalIgnoreCase)
+                    && PathsEqual(Path.GetDirectoryName(item.Path)!, Path.GetDirectoryName(original)!))
+                    ? ManagerLocalization.Translate("Skipped by ORIG-only scan")
+                    : ManagerLocalization.Translate("Not found in last scan")));
+        }
         _missionFilesUpdatesDetails!.Visible = true;
         _missionFilesUpdatesScanStatus!.Text = preparation is null
             ? roots.Length == 0 && externalPaths.Length == 0 ? ManagerLocalization.Translate("No mission folders found. Add a mission folder to check.")
@@ -501,7 +517,8 @@ internal sealed partial class MainForm
         var canOpenFiles = filesAvailable && MissionFilesOpenRequested is not null
             && !_updatesBusy && !_missionDownloadBusy && !_updatesInstalling && !_configLoadingOperation;
         _missionFilesUpdatesOpen!.Visible = true;
-        _missionFilesUpdatesOpen.Enabled = canOpenFiles && (compatibleCount > 0 || installedCount > 0);
+        _missionFilesUpdatesOpen.Enabled = canOpenFiles && preparation is not null
+            && (preparation.Rows.Count > 0 || preparation.Groups.Any(group => group.HasDcsServerBotFolder));
         ((PreviewButton)_missionFilesUpdatesOpen).AccentOutline = compatibleCount > 0;
         _missionFilesUpdatesAddFolder!.Enabled = _missionFilesUpdatesAddMiz!.Enabled = _missionFilesUpdatesAutoScan!.Enabled;
         _missionFilesUpdatesCheckMissions!.Enabled = canOpenFiles && (roots.Length > 0 || externalPaths.Length > 0);

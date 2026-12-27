@@ -552,7 +552,7 @@ internal sealed partial class MainForm
         internal void PresentImportedNewRows()
         {
             if (_current is not { } editor || !Visible || _owner._loadingForm ||
-                _owner._startupPreparationPending || _owner._deferCategoryPresentation ||
+                _owner._startupPreparationPending || _owner._deferCategoryPresentation || _owner._updatesPanel is { Visible: true } ||
                 !_owner._newCategoryVisibility.TryGetValue(AiFlightsCategory, out var visible)) return;
 
             editor.PresentImportedNewRows(visible.EntryKeys);

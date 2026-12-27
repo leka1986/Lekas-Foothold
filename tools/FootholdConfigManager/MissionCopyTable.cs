@@ -27,7 +27,7 @@ internal sealed class MissionCopyTable : Dictionary<object,object>
     internal MissionCopyTable At(IEnumerable<object> path) => path.Aggregate(this,(t,k) => t.Table(k));
 
     private static readonly Regex Token = new(
-        """\G(?:\}|\[(?:"([^"\\\x00-\x1f]*)"|(-?[0-9]{1,15}))\]\s*=\s*(\{|"(?>(?:[^"\\]+|\\[\s\S])*)"|[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?|true|false))""",
+        """\G(?:\}|(?:(?:\[(?:"([^"\\\x00-\x1f]*)"|(-?[0-9]{1,15}))\]|(?<bare>[A-Za-z_][A-Za-z_0-9]*))\s*=\s*)?(\{|"(?>(?:[^"\\]+|\\[\s\S])*)"|[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?|true|false))""",
         RegexOptions.Compiled | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
     internal static MissionCopyTable Parse(string raw, string name, CancellationToken token, bool captureRootFields = false,
         Dictionary<long,(int Start,int End)>? numericSpans = null)
@@ -57,6 +57,7 @@ internal sealed class MissionCopyTable : Dictionary<object,object>
         {
             Require(depth <= 72,"Mission nesting too deep.");
             var t = new MissionCopyTable { Start = pos - 1 };
+            long nextIndex = 1; // Lua list fields count independently of explicit keys.
             while (true)
             {
                 Space();
@@ -66,8 +67,18 @@ internal sealed class MissionCopyTable : Dictionary<object,object>
                 Require(match.Success,"Unsupported mission syntax.");
                 pos += match.Length;
                 if (!match.Groups[3].Success) { t.End = pos; return t; }
-                object key = match.Groups[1].Success ? match.Groups[1].Value :
-                    long.Parse(match.Groups[2].Value,CultureInfo.InvariantCulture);
+                object key;
+                if (match.Groups[1].Success) key = match.Groups[1].Value;
+                else if (match.Groups[2].Success) key = long.Parse(match.Groups[2].Value,CultureInfo.InvariantCulture);
+                else if (match.Groups["bare"].Success)
+                {
+                    var identifier = match.Groups["bare"].Value;
+                    Require(identifier is not ("and" or "break" or "do" or "else" or "elseif" or "end" or "false" or
+                        "for" or "function" or "if" or "in" or "local" or "nil" or "not" or "or" or "repeat" or
+                        "return" or "then" or "true" or "until" or "while"), "Invalid mission field name.");
+                    key = identifier;
+                }
+                else key = nextIndex++;
                 var value = match.Groups[3].Value;
                 object field = value[0] switch {
                     '{' => Read(depth+1,key is "AddPropAircraft"),
@@ -94,10 +105,6 @@ internal sealed class MissionCopyTable : Dictionary<object,object>
         }
     }
 
-    private static readonly HashSet<object> Player = ["start_time","date","weather","forcedOptions","currentKey",
-        "maxDictId","map","pictureFileNameN","pictureFileNameServer","pictureFileNameR","pictureFileNameB",
-        "descriptionBlueTask","descriptionRedTask","descriptionNeutralsTask","descriptionText","sortie"];
-
     internal Dictionary<(object,object),object[]> StaticKeys()
     {
         var result = new Dictionary<(object,object),object[]>();
@@ -115,9 +122,7 @@ internal sealed class MissionCopyTable : Dictionary<object,object>
     // extra player statics, are checked separately before adding an aircraft.
     internal string Protected(Dictionary<(object,object),object[]> statics)
     {
-        var reduced = new MissionCopyTable();
-        foreach (var e in this)
-            if (!Player.Contains(e.Key)) reduced.Add(e.Key,e.Value);
+        var reduced = MissionLayout.ManagedLayout(this);
         var coalitions = new MissionCopyTable();
         reduced["coalition"] = coalitions;
         foreach (var side in Table("coalition").Keys)

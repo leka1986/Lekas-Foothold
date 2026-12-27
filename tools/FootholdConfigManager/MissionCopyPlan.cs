@@ -219,8 +219,6 @@ internal sealed partial class MissionCopyPlan(Transition rule)
             plan._preserveWaypointConfig = ConfigBody(plan._originalConfig) == ConfigBody(target.Captures[plan.Config.Name]);
             if (counts.FieldMerge) return plan;
             plan._before = plan.Fingerprint(a);
-            // The output retains the original failures, including when DCS added disabled defaults.
-            if (a.TryGetValue("failures",out var failures)) b["failures"] = failures;
             // Compare() verified the trigger changes. The copy keeps the player's keys.
             b["trig"]=a["trig"];
             b["trigrules"]=a["trigrules"];
@@ -486,7 +484,7 @@ internal sealed partial class MissionCopyPlan(Transition rule)
             token.ThrowIfCancellationRequested();
             foreach (var key in left.Keys.Union(right.Keys))
             {
-                if (path.Count == 0 && key is "weather" or "date" or "start_time" or "forcedOptions" or "currentKey" or "maxDictId") continue;
+                if (path.Count == 0 && key is "failures" or "weather" or "date" or "start_time" or "forcedOptions" or "currentKey" or "maxDictId") continue;
                 path.Add(key);
                 var l = left.GetValueOrDefault(key);
                 var r = right.GetValueOrDefault(key);
