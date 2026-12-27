@@ -2146,12 +2146,12 @@ function SpawnFriendlyAssets(changedZone)
 			and bc:getZoneByName("Qeshm Island").side == 2
 			and bc:getZoneByName("Tunb Island AFB").side == 2
 			and bc:getZoneByName("Moradi").side == 2
-		local abuMusaReady = bc:getZoneByName("Abu Musa Island").side == 2
+		local redCarrierBlue = not bc:getZoneByName("Red Carrier").active
+		local abuMusaReady = redCarrierBlue and bc:getZoneByName("Abu Musa Island").side == 2
 			and bc:getZoneByName("Sirri Island").side == 2
 			and bc:getZoneByName("Bandar Lengeh").side == 2
-		local kishReady = bc:getZoneByName("Lavan Island").side == 2
+		local kishReady = redCarrierBlue and bc:getZoneByName("Lavan Island").side == 2
 			and bc:getZoneByName("Kish intl").side == 2
-		local redCarrierBlue = not bc:getZoneByName("Red Carrier").active
 		local startNormalFalseBandarReady = redCarrierBlue
 			and bc:getZoneByName("Sirri Island").side == 2
 			and bc:getZoneByName("Abu Musa Island").side == 2
@@ -2161,7 +2161,6 @@ function SpawnFriendlyAssets(changedZone)
 			and bc:getZoneByName("Qeshm Island").side == 2
 			and bc:getZoneByName("BandarAbbas").side == 2
 
-		local startNormalFalseAbuMusaReady = redCarrierBlue and abuMusaReady
 		local startNormalFalseKhasabReady = startNormalFalseBandarReady and khasabReady
 		if CustomFlags['StartNormalFalse'] == true then
 			bc:setCarrierNavigationAutoRoute({
@@ -2179,13 +2178,13 @@ function SpawnFriendlyAssets(changedZone)
 					autoMove = false,
 				},
 				CVN72_AREA_ABU_MUSA = {
-					available = startNormalFalseAbuMusaReady,
+					available = abuMusaReady,
 					via = "CVN72_AREA_TRANSITION_2",
 					viaFrom = "CVN72_AREA_KISH",
 					autoMove = false,
 				},
 				CVN72_AREA_TRANSITION_2 = {
-					available = startNormalFalseBandarReady or startNormalFalseAbuMusaReady,
+					available = startNormalFalseBandarReady or abuMusaReady,
 					transit = true,
 				},
 				CVN72_AREA_KHASAB = {
