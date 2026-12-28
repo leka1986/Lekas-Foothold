@@ -1335,6 +1335,10 @@ WingManCost = 300
 -- Neutral zones start without weapons; you must bring them or wait for AI delivery.
 WarehouseLogistics = true
 
+-- Require an Airbase Spawn Kit for player spawns at newly captured Foothold airbases.
+-- Blue in PvE, both sides in PvP. Ignored on Normandy. CTLD bases are unaffected.
+RequireAirbaseActivation = false
+
 -- How many seconds a neutral-zone capture takes after a valid delivery arrives.
 -- Set to 0 to capture immediately.
 -- @gui label="Neutral Zone Capture Time" editor="seconds"

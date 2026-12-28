@@ -49,6 +49,7 @@ end
 
 local CTLD_MENU_LABEL_KEYS = {
     ["Zone supplies"] = "CTLD_MENU_ZONE_SUPPLIES",
+    ["Airbase Activation Kit"] = "CTLD_MENU_AIRBASE_SPAWN_KIT",
     ["Warehouse"] = "CTLD_MENU_WAREHOUSE",
     ["Supplies"] = "CTLD_MENU_SUPPLIES",
     ["Ammo Truck"] = "CTLD_MENU_AMMO_TRUCK",
@@ -392,10 +393,16 @@ function Foothold_ctld.RegisterAirbaseCaptureCargo(ctld)
   ctld:AddCratesCargo("Airbase capture", {}, CTLD_CARGO.Enum.STATIC, 5, 2000, nil,
     "Airbase capture", false, nil, { "CH-47Fbl1", "MV-22B" }, "Cargos", "cds_crate")
 
+  Foothold_ctld.InstallAirbaseKitMenu(ctld)
+end
+
+function Foothold_ctld.InstallAirbaseKitMenu(ctld)
+  if ctld._airbaseKitMenuInstalled then return end
+  ctld._airbaseKitMenuInstalled = true
   -- Refresh looks up by name. Keep the aircraft-specific kit chosen when this menu was built.
   local addQuantities = ctld._AddCrateQuantityMenus
   function ctld:_AddCrateQuantityMenus(group, unit, menu, cargo, stock, capacity)
-    if cargo.Name == "Airbase capture" then
+    if cargo.Name == "Airbase capture" or cargo.Name == "Airbase Activation Kit" then
       menu.airbaseKitCargo = menu.airbaseKitCargo or cargo
       cargo = menu.airbaseKitCargo
       if not self:IsC130J(unit) then
@@ -409,6 +416,39 @@ function Foothold_ctld.RegisterAirbaseCaptureCargo(ctld)
 end
 
 Foothold_ctld.RegisterAirbaseCaptureCargo(Foothold_ctld)
+
+function Foothold_ctld.RegisterActivationCargo(ctld)
+  if not AirbaseActivation.enabled() or not ctld:_readCargoPolicy("Airbase Activation Kit") then return end
+  local name = "Airbase Activation Kit"
+  ctld.skipSavedCrates = ctld.skipSavedCrates or {}
+  ctld.skipSavedCrates[name] = true
+  local function add(count, mass, shape, types)
+    ctld:AddCratesCargo(name, {}, CTLD_CARGO.Enum.STATIC, count, mass, nil,
+      name, false, nil, types, "Cargos", shape)
+  end
+  add(1, 4000, "iso_container_small", {"C-130J-30"})
+  add(2, 2300, "ammo_cargo", {"Mi-8MT"})
+  add(1, 500, "ammo_cargo", {"Mi-24P", "UH-1H"})
+  add(2, 3500, "cds_crate", {"CH-47Fbl1"})
+  add(1, 2000, "cds_crate", {"MV-22B"})
+  add(1, 2000, "ammo_cargo", {"UH-60L_DAP", "UH-60L"})
+  add(1, 350, "ammo_cargo", {"SA342L"})
+
+  -- The Gazelle normally has no crate menu. Offer just the physical sling load.
+  if ctld.coalition == coalition.side.BLUE then
+    local gazelleKit = ctld.Cargo_Crates[#ctld.Cargo_Crates]
+    local refresh = ctld._RefreshLoadCratesMenu
+    function ctld:_RefreshLoadCratesMenu(group, unit)
+      if group.CTLDTopmenu and unit:GetTypeName() == "SA342L" and not self.UnitTypeCapabilities.SA342L.crates then
+        MENU_GROUP_COMMAND:New(group, self:_GetCargoDisplayNameForGroup(name, group), group.CTLDTopmenu, self._GetCrateQuantity, self, group, unit, gazelleKit, 1)
+      end
+      return refresh(self, group, unit)
+    end
+  end
+  Foothold_ctld.InstallAirbaseKitMenu(ctld)
+end
+
+Foothold_ctld.RegisterActivationCargo(Foothold_ctld)
 
 local function addStaticFromType(name, typeName, mass, subCategory, unitTypes, displayName) return Foothold_ctld:AddStaticsCargoFromType(name, typeName, mass, nil, subCategory, true, nil, unitTypes, nil, nil, nil, displayName) end
 
@@ -559,7 +599,9 @@ CTLDUnitCapabilities = CTLDUnitCapabilities or {
 
 CTLDUnitCapabilities["MV-22B"] = CTLDUnitCapabilities["MV-22B"] or { true, true, 4, 24, 20, 9000 }
 for unitType, v in pairs(CTLDUnitCapabilities) do
-    Foothold_ctld:SetUnitCapabilities(unitType, v[1], v[2], v[3], v[4], v[5], v[6])
+    local slots = v[3]
+    if unitType == "SA342L" and AirbaseActivation.enabled() and slots == 0 then slots = 1 end
+    Foothold_ctld:SetUnitCapabilities(unitType, v[1], v[2], slots, v[4], v[5], v[6])
 end
 
 ---------------------------------------------------------------------------
@@ -3847,8 +3889,8 @@ local function EnforceMaxAtSpawnForTrackedUnits(TrackedUnits, MaxAtSpawnMap, Res
   end
 end
 
-local function confirmC130CargoOnGround(entry, agl)
-  if not (agl and agl <= ZONE_SUPPLY_AGL_THRESHOLD) then
+local function confirmC130CargoOnGround(entry, agl, maxAgl)
+  if not (agl and agl <= (maxAgl or ZONE_SUPPLY_AGL_THRESHOLD)) then
     entry._landAglConfirm = nil
     return false
   end
@@ -4366,7 +4408,7 @@ end
 local function grantZoneBundle(zoneName)
   local bundle = WAREHOUSE_SUPPLY_TYPES["15 of everything CH-47"] or WAREHOUSE_SUPPLY_TYPES["15 of everything MI-8"] or WAREHOUSE_SUPPLY_TYPES["15 of everything Blackhawk"]
   if not bundle then return end
-  adjustWarehouseStockAtZone(zoneName, 10, bundle.categories)
+  adjustWarehouseStockAtZone(zoneName, 10, bundle.categories, nil, nil, nil, true)
 end
 
 
@@ -4920,7 +4962,17 @@ local function sendZoneSupplyLocalizedMessage(entry, key, duration, ...)
     end
   end
   if grp then
-    MESSAGE:New(formatCtldForGroup(grp, key, ...), duration or 15):ToGroup(grp)
+    local text
+    if entry.airbaseKit and entry.airbaseKit.activation
+      and (key == "CTLD_CRATE_LOADED_GROUND_CREW" or key == "CTLD_CRATE_UNLOADED_GROUND_CREW") then
+      local T = getCtldGroupTranslator(grp)
+      local staticName = ...
+      local serial = staticName:match("(%-%d+)$") or ""
+      text = T:Format(key, ctldLocalizedCargoLabel(T, entry.cargoName) .. serial)
+    else
+      text = formatCtldForGroup(grp, key, ...)
+    end
+    MESSAGE:New(text, duration or 15):ToGroup(grp)
   end
 end
 
@@ -5277,7 +5329,8 @@ local function getCaptureAirports()
           local dx, dz = x - center.x, z - center.y
           return dx * dx + dz * dz
         end
-        local radiusSquared = math.max(circle:GetRadius()^2, distanceSquared(point.x, point.z))
+        -- Keep the DCS 2 km airfield radius as a minimum, including at small heliports.
+        local radiusSquared = math.max(2000^2, circle:GetRadius()^2, distanceSquared(point.x, point.z))
         for _, spot in ipairs(airbase.parking or {}) do
           if spot.TerminalType == AIRBASE.TerminalType.Runway then
             radiusSquared = math.max(radiusSquared, distanceSquared(spot.Vec3.x, spot.Vec3.z))
@@ -5710,26 +5763,56 @@ local function updateCaptureProgress(pending, time)
     Foothold_ctld._awardAirbaseCaptureKit(pending)
 end
 
+function Foothold_ctld.SettleActivationKit(kit, delivery, static)
+  local zone = bc:getZoneOfPoint(delivery.airbaseSettledPoint)
+  if bc._persistenceResetPending or not zone or not zone._activationStores or zone.side ~= kit.side
+    or delivery.pickupZone == zone.zone or not AirbaseActivation.applies(zone) then
+    if delivery.groupId then
+      trigger.action.outTextForGroup(delivery.groupId, getFootholdLocalization():GetForGroup(delivery.groupId, "CTLD_SPAWN_KIT_WRONG_BASE"), 10)
+    end
+    return
+  end
+  -- A partial delivery belongs to this particular capture, even if the same side recaptures it later.
+  delivery.activationStores = zone._activationStores
+  local count = 0
+  for _, piece in ipairs(kit.crates) do
+    if piece.activationStores == zone._activationStores and piece.airbaseSettledPoint then count = count + 1 end
+  end
+  if count < #kit.crates then
+    if delivery.groupId then
+      trigger.action.outTextForGroup(delivery.groupId, getFootholdLocalization():FormatForGroup(delivery.groupId, "CTLD_SPAWN_KIT_PROGRESS", zone.zone, count, #kit.crates), 10)
+    end
+    return
+  end
+  if not settledKitIsLive(kit, delivery.static == static and delivery or nil) then return end
+  Foothold_ctld.ConsumeAirbaseCaptureKit(kit)
+  AirbaseActivation.activate(zone)
+end
+
 local function startAirbaseCaptureKit(kit, delivery, sampledStatic)
     -- The triggering crate was checked by the same synchronous settle callback.
     local sampledCrate = sampledStatic and delivery.static == sampledStatic and delivery or nil
     if bc._persistenceResetPending or kit.cancelCapture or not validAirbaseOwner(kit.side) or not settledKitIsLive(kit, sampledCrate) then return false end
 
+    -- Rank overlapping airfields by the center of the whole kit, independent of crate order.
+    local kitX, kitZ = 0, 0
     for _, crate in ipairs(kit.crates) do
-        if bc:getZoneOfPoint(crate.airbaseSettledPoint) then return false end
+        local point = crate.airbaseSettledPoint
+        if bc:getZoneOfPoint(point) then return false end
+        kitX, kitZ = kitX + point.x, kitZ + point.z
     end
+    kitX, kitZ = kitX / #kit.crates, kitZ / #kit.crates
 
     local closest, bestDistance
-    local first = kit.crates[1].airbaseSettledPoint
     for _, airport in pairs(getCaptureAirports()) do
         if not airport.pendingCapture then
-            local dx, dz = first.x - airport.center.x, first.z - airport.center.z
+            local dx, dz = kitX - airport.center.x, kitZ - airport.center.z
             local distance = dx * dx + dz * dz
             if distance <= airport.radiusSquared
                 and (not closest or distance < bestDistance or (distance == bestDistance and airport.name < closest.name)) then
                 local inside = true
-                for index = 2, #kit.crates do
-                    local point = kit.crates[index].airbaseSettledPoint
+                for _, crate in ipairs(kit.crates) do
+                    local point = crate.airbaseSettledPoint
                     local dx, dz = point.x - airport.center.x, point.z - airport.center.z
                     if dx * dx + dz * dz > airport.radiusSquared then
                         inside = false
@@ -5774,17 +5857,25 @@ local function startAirbaseCaptureKit(kit, delivery, sampledStatic)
 end
 
 function Foothold_ctld.RegisterAirbaseCaptureKit(ctld, items)
+  local name = items[1]:GetName()
+  local activation = name == "Airbase Activation Kit"
+  if activation and not AirbaseActivation.enabled() then return end
+  if not activation and name ~= "Airbase capture" then return end
 
   local needed = items[1]:GetCratesNeeded()
   for offset = 1, #items - needed + 1, needed do
-    local kit = { side = ctld.coalition, ctld = ctld, crates = {}, settledCount = 0 }
+    local kit = { side = ctld.coalition, ctld = ctld, crates = {}, settledCount = 0, activation = activation }
     local seen = {}
     for index = offset, offset + needed - 1 do
       local cargo = items[index]
       local static = cargo:GetPositionable()
-      if cargo:GetName() ~= "Airbase capture" or seen[cargo] or cargo._airbaseCaptureEntry or not static or not static:IsAlive() then break end
+      if cargo:GetName() ~= name or seen[cargo] or cargo._airbaseCaptureEntry or not static or not static:IsAlive() then break end
       seen[cargo] = true
-      local entry = BuildTrackedZoneSupplyEntry(cargo, static, nil, nil, nil, nil, nil, "Airbase capture", "airbase")
+      local entry = BuildTrackedZoneSupplyEntry(cargo, static, nil, nil, nil, nil, nil, name, "airbase")
+      if activation then
+        local source = bc:getZoneOfPoint(entry._lastVec3)
+        entry.pickupZone = source and source.zone
+      end
       entry._isC130 = cargo.TypeNames["C-130J-30"] ~= nil
       entry.airbaseKit = kit
       kit.crates[#kit.crates + 1] = entry
@@ -5801,6 +5892,7 @@ end
 function Foothold_ctld.ClearAirbaseCaptureCrate(entry)
   if not entry.airbaseSettledPoint then return end
   entry.airbaseSettledPoint = nil
+  entry.activationStores = nil
   local kit = entry.airbaseKit
   kit.settledCount = kit.settledCount - 1
   if kit.cancelCapture then kit.cancelCapture() end
@@ -5820,6 +5912,8 @@ function Foothold_ctld.AttachAirbaseCaptureCrate(entry, unit, unitId, playerName
     entry.wasAirborne = true
     entry._airdropSlingProbe = nil
     Foothold_ctld.SupplyCargo.WatchCarrier(entry, entry.static, unit)
+  elseif not entry.airbaseKit.activation then
+    entry._careerAirdropped = nil
   end
   entry.unitName = unit:getName()
   entry.playerName = playerName
@@ -5838,13 +5932,23 @@ local function sampleAirbaseCaptureCarrier(samples, unit, unitId, knownAlive)
 end
 
 function Foothold_ctld.SettleAirbaseCaptureCrate(entry, static, point, agl)
-  if entry.airbaseSettledPoint or not confirmC130CargoOnGround(entry, agl) then return end
+  if entry.airbaseSettledPoint then return end
+  local kit = entry.airbaseKit
+  local maxAgl
+  if entry._careerAirdropped == true and entry._isC130 and entry.detached and not kit.activation then
+    -- A dropped container can rest above terrain. Keep both stable height checks.
+    maxAgl = 3
+  end
+  if not confirmC130CargoOnGround(entry, agl, maxAgl) then return end
   entry._wasUnloaded = true
   entry.static = static
   entry.airbaseSettledPoint = point
-  local kit = entry.airbaseKit
   kit.settledCount = kit.settledCount + 1
-  if kit.settledCount == #kit.crates then startAirbaseCaptureKit(kit, entry, static) end
+  if kit.activation then
+    Foothold_ctld.SettleActivationKit(kit, entry, static)
+  elseif kit.settledCount == #kit.crates then
+    startAirbaseCaptureKit(kit, entry, static)
+  end
   if not entry._isC130 then
     entry.attached, entry.detached = false, true
     entry.unitName, entry._unitObj, entry._unitDim = nil, nil, nil
@@ -5864,6 +5968,7 @@ function Foothold_ctld.ObserveAirbaseCaptureCrate(entry, key, static, point, mov
     if sample then
       if sample.inAir == nil then sample.inAir = unit:inAir() end
       UpdateC130AttachDetachState(entry, key, point, unit, entry._unitDim, sample)
+      if entry.detached and not entry.airbaseKit.activation then entry._careerAirdropped = sample.inAir end
     else
       entry.detached = true
     end
@@ -5907,7 +6012,7 @@ end
 -- Count each delivery at its actual airfield after the whole tracker pass.
 function Foothold_ctld.SendAirbaseCaptureReceipts(receipts)
   for kit, landed in pairs(receipts) do
-    if not kit.invalid then
+    if not kit.invalid and not kit.activation then
       local fields = {}
       for _, crate in ipairs(kit.crates) do
         local point = crate.airbaseSettledPoint
@@ -8757,7 +8862,11 @@ end
        [10]="Perth",
        [11]="Stockholm",
        }
-if GlobalSettings.pvpEnabled == true then FARPClearnames.red = { "Minsk", "Kazan", "Kursk", "Tula", "Omsk", "Tomsk", "Perm", "Orel", "Smolensk", "Pskov", "Ryazan" } end
+if GlobalSettings.pvpEnabled == true then
+  FARPClearnames.red = { "Minsk", "Kazan", "Kursk", "Tula", "Omsk", "Tomsk", "Perm", "Orel", "Smolensk", "Pskov", "Ryazan" }
+else
+  FARPClearnames[12] = "Oslo"
+end
 local SpawnedFARPsFromSave = 0
 local NextFarpSaveSeq = 0
 local FARP_ZELL_AIRCRAFT = "F-100D"
@@ -8983,11 +9092,11 @@ function BuildAFARP(Coordinate, stamp)
 
   local coord          = Coordinate
   local farpNames = pvpEnabled and ownerSide == 1 and FARPClearnames.red or FARPClearnames
-  local FarpNameNumber = ((FARPName - 1) % 11) + 1
+  local totalNames = #farpNames
+  local FarpNameNumber = ((FARPName - 1) % totalNames) + 1
   local FName          = saveName or farpNames[FarpNameNumber]
   local foundName = false
   if not isFromSave and not saveName then
-    local totalNames = #farpNames
     local tryIndex = FarpNameNumber
     for i = 1, totalNames do
       local tryName = farpNames[tryIndex]
@@ -8998,7 +9107,11 @@ function BuildAFARP(Coordinate, stamp)
         tryName = "CTLD FARP " .. tryName
       end
       local nameInUse
-      if pvpEnabled then nameInUse = Airbase.getByName(tryName) else nameInUse = AIRBASE:FindByName(tryName) end
+      if pvpEnabled then
+        nameInUse = Airbase.getByName(tryName)
+      else
+        nameInUse = builtFarpSupplyRecordsByName[tryName] or AIRBASE:FindByName(tryName)
+      end
       if not nameInUse then
         FarpNameNumber = tryIndex
         FName = farpNames[tryIndex]
@@ -9010,9 +9123,20 @@ function BuildAFARP(Coordinate, stamp)
         tryIndex = 1
       end
     end
+    if not pvpEnabled and not foundName then
+      -- Editor and restored FARPs can occupy any names. Start each numbered set at London.
+      local index = 0
+      repeat
+        FarpNameNumber = (index % totalNames) + 1
+        FName = "CTLD FARP " .. farpNames[FarpNameNumber] .. " " .. (2 + math.floor(index / totalNames))
+        index = index + 1
+      until not builtFarpSupplyRecordsByName[FName] and not AIRBASE:FindByName(FName)
+    end
   end
 
   if not pvpEnabled then
+    -- Extra map names reuse the original radio callsign IDs.
+    FarpNameNumber = ((FarpNameNumber - 1) % 11) + 1
     FARPFreq = FARPFreq + 1
     FARPName = FARPName + 1
   end
@@ -9657,7 +9781,7 @@ function Foothold_ctld:OnAfterCratesBuild(From, Event, To, Group, Unit, Vehicle,
     self:RegisterPlayerCtldRewardGroup(Vehicle, cargoName, buildPlayerName)
 end
 
-adjustWarehouseStockAtZone = function(zoneName, deltaPerItem, categories, knownStorage, knownAirbaseName, capturePhysicalCount)
+adjustWarehouseStockAtZone = function(zoneName, deltaPerItem, categories, knownStorage, knownAirbaseName, capturePhysicalCount, generated)
   if WarehouseLogistics ~= true then return false, "WarehouseLogistics disabled" end
   if not zoneName then return false, "zoneName nil" end
   if type(deltaPerItem) ~= "number" or deltaPerItem == 0 then return false, "invalid deltaPerItem" end
@@ -9675,6 +9799,7 @@ adjustWarehouseStockAtZone = function(zoneName, deltaPerItem, categories, knownS
 
   local policy = WarehouseWeaponLocationPolicy.active
   if policy and not abName then abName = storage.airbase:getName() end
+  local grant = generated and policy and WarehouseWeaponLocationPolicy.OpenGrant(policy, abName, storage)
   local adjusted = 0
   local skippedLow = 0
   local captureDebit = capturePhysicalCount and GlobalSettings.pvpEnabled == true
@@ -9724,7 +9849,7 @@ adjustWarehouseStockAtZone = function(zoneName, deltaPerItem, categories, knownS
           else
             if not (Era == "Coldwar" and WEAPONSLIST.IsRestricted(itemName)) then
               local addDelta = getStrictSmartWarehouseDelta(itemName, delta)
-              if addDelta > 0 then
+              if addDelta > 0 and (not grant or WarehouseWeaponLocationPolicy.ForGrant(grant, itemName, addDelta)) then
                 storage:SetItem(itemName, current + addDelta)
                 adjusted = adjusted + 1
               end
@@ -10531,7 +10656,7 @@ function Foothold_ctld:OnAfterGetCrates(From, Event, To, Group, Unit, Cargo)
   end
 
   local firstCargo = cargoItems[1]
-  if firstCargo:GetName() == "Airbase capture" then
+  if firstCargo:GetName() == "Airbase capture" or firstCargo:GetName() == "Airbase Activation Kit" then
     Foothold_ctld.RegisterAirbaseCaptureKit(self, cargoItems)
     return
   end
@@ -10786,7 +10911,7 @@ if GlobalSettings.pvpEnabled == true then
 end
 function Foothold_ctld:_GetCrates(Group, Unit, Cargo, number, drop, pack, quiet, suppressGetEvent, warehouseDropList)
   if not drop and not pack then
-    if Cargo.Name == "Airbase capture" and not Cargo:UnitCanCarry(Unit) then return false end
+    if (Cargo.Name == "Airbase capture" or Cargo.Name == "Airbase Activation Kit") and not Cargo:UnitCanCarry(Unit) then return false end
     if Cargo.Name == "Tor M2" or (Cargo.Name == "Pantsir S1"
       and (GlobalSettings.pvpEnabled ~= true or Era ~= "Modern")) then
       return false

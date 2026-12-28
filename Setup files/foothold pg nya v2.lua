@@ -2046,22 +2046,21 @@ zones.hidden4:addGroups({
 
 function SpawnFriendlyAssets(changedZone)
 	if GlobalSettings.pvpEnabled == true then
-		for _, service in ipairs({
-			{zone=zones.bandarlengeh,name='Bandar Lengeh FARP'},
-			{zone=zones.tunbisland,name='Tunb island FARP'},
-		}) do
+		for _, service in ipairs(bc.warehouseServiceSites) do
 			local airbase = Airbase.getByName(service.name)
-			if airbase then
+			if airbase and (not service.capturedSide or changedZone == service.zone.zone) then
 				if airbase:autoCaptureIsOn() then airbase:autoCapture(false) end
 				local side = service.zone.side
 				local ownershipChanged = airbase:getCoalition() ~= side
 				if ownershipChanged then
 					airbase:setCoalition(side)
 				end
-				if side ~= 0 and (changedZone == nil or ownershipChanged) then
+				local recaptured = changedZone == service.zone.zone and service.capturedSide == side
+				if side ~= 0 and (changedZone == nil or ownershipChanged or (recaptured and (Era == "Vietnam" or Era == "Coldwar"))) then
 					checkWeaponsList(service.name,nil,side)
 				end
 			end
+			WarehouseWeaponLocationPolicy.Finish(service, changedZone)
 		end
 		if Era == 'Vietnam' then return end
 		if changedZone and changedZone ~= 'Al Ain' and not CarrierNavRefreshZones[changedZone] then return end
@@ -2110,20 +2109,28 @@ function SpawnFriendlyAssets(changedZone)
 		--destroyGroupIfActive('Tarawa')
 	end
 
-	for _, airbName in ipairs{
-		{ zone = zones.bandarlengeh, name = "Bandar Lengeh FARP" },
-		{ zone = zones.tunbisland,   name = "Tunb island FARP" },
-	}
-	do
+	for _, airbName in ipairs(bc.warehouseServiceSites) do
 		local ab = Airbase.getByName(airbName.name)
-		if ab then
+		if ab and (not airbName.capturedSide or changedZone == airbName.zone.zone) then
 			if ab:autoCaptureIsOn() then ab:autoCapture(false) end
 			local side = airbName.zone.side == 2 and 2 or 1
-			if ab:getCoalition() ~= side then
-				ab:setCoalition(side)
-				checkWeaponsList(airbName.name, nil, side)
+			local ownershipChanged = ab:getCoalition() ~= side
+			if ownershipChanged then ab:setCoalition(side) end
+			if ownershipChanged or not changedZone or (changedZone == airbName.zone.zone and airbName.capturedSide == side) then
+				local restricted = Era == "Coldwar" or Era == "Vietnam" or not WarehouseLogistics
+				if restricted or ownershipChanged then checkWeaponsList(airbName.name, nil, side) end
+				if not restricted and (not ownershipChanged or WarehouseWeaponLocationPolicy.active) then
+					-- An ownership change already checked the pad. Never refill a finite airport to clear bans.
+					for _, name in ipairs({airbName.zone.airbaseName, not ownershipChanged and airbName.name or nil}) do
+						local storage = STORAGE:FindByName(name)
+						if storage then
+							for _, key in ipairs(ForbiddWeaponsInAllEra or {}) do storage:SetItem(key, 0) end
+						end
+					end
+				end
 			end
 		end
+		WarehouseWeaponLocationPolicy.Finish(airbName, changedZone)
 	end
 	
 	if zones.redcarrier.side == 2 then zones.redcarrier:disableZone(true) end
@@ -2824,8 +2831,8 @@ Group.getByName('qeshm-arty-Attack-Group'):destroy()
 zones.qeshmisland:registerTrigger('captured', function(event,sender)
 	local kr = bc:getZoneByName('Qeshm Island')
 	if kr.side == 2 and not CustomFlags['qeshmcaptured'] then
-		if not IsGroupActive('Qeshm-arty-Attack-Group') then
-			Respawn.Group('Qeshm-arty-Attack-Group')
+		if not IsGroupActive('qeshm-arty-Attack-Group') then
+			Respawn.Group('qeshm-arty-Attack-Group')
             CustomFlags['qeshmcaptured'] = true
             timer.scheduleFunction(function()
             trigger.action.outTextForCoalition(2, L10N:Get("PG_EVENT_QESHM_ARTY_ATTACK"), 30)
@@ -6103,6 +6110,20 @@ bc:resetSeadMissionSlot(bc.seadMissionDefenceReserveSlot)
 end
 lc:init()
 
+bc.warehouseServiceSites = {
+	{zone=zones.bandarlengeh,name='Bandar Lengeh FARP'},
+	{zone=zones.tunbisland,name='Tunb island FARP'},
+}
+bc.warehousePairs = {}
+for _, service in ipairs(bc.warehouseServiceSites) do
+	bc.warehousePairs[service.zone.airbaseName] = service
+	bc.warehousePairs[service.name] = service
+	service.zone:registerTrigger('captured', function(_, current)
+		service.capturedSide = current.side
+		service.pending = nil
+	end)
+end
+
 bc:loadFromDisk()
 -- Defense shop era availability also applies to restored shop entries.
 if not bc.shopItems['zirist'] then bc:removeShopItem(2, 'zirist') end
@@ -6412,6 +6433,31 @@ local AirHuntNumber = math.random(4,8)
 bc:initHunter(HuntNumber, AirHuntNumber)
 end
 local bandarAttackEvent
+-- Only watch the original flight until its first takeoff, even between mission checks.
+local function watchEventTakeoff(pending, group, native, zone, now)
+	pending[group] = {native=native, zone=zone, deadline=now + GlobalSettings.blockedDespawnTime}
+	group:HandleEvent(EVENTS.Takeoff, function(flight)
+		pending[flight] = nil
+		flight:UnHandleEvent(EVENTS.Takeoff)
+	end)
+end
+
+local function checkEventTakeoffs(pending)
+	if not next(pending) then return end
+	local now = timer.getTime()
+	for group, flight in pairs(pending) do
+		local native = flight.native
+		local units = native:isExist() and native:getUnits()
+		local finished = not units or Utils.someOfGroupInAir(native, units)
+		if finished or flight.zone.side ~= 1
+			or (now >= flight.deadline and Utils.allGroupIsLanded(native, false, units)) then
+			pending[group] = nil
+			group:UnHandleEvent(EVENTS.Takeoff)
+			if not finished then native:destroy() end
+		end
+	end
+end
+
 if GlobalSettings.pvpEnabled == true then
 	destroyGroupIfActive('oscar-scud-1')
 	destroyGroupIfActive('lar-attack-ramp-kongo-event')
@@ -6449,8 +6495,8 @@ else
 bandarforce = {
 	['Echo'] = { 'Bandar-force-1' , 'Bandar-force-2', 'Bandar-force-3'},
 	['Delta'] = { 'Bandar-tforce-1' },
-	['Kish intl'] = { 'evt-kish-sead-attack-bandar' },
-	['Lar'] = {
+	['Kish intl'] = { plane=true, 'evt-kish-sead-attack-bandar' },
+	['Lar'] = { plane=true, -- These templates depart from Shiraz, assigned to Lar.
     'Bandar-aforce-1',ColdWarTechEra and 'Bandar-aforce-3 ColdWar' or 'Bandar-aforce-3'}}
 
 	for i,v in pairs(bandarforce) do
@@ -6459,6 +6505,7 @@ bandarforce = {
 	end
 end
 bandarAttackEvent = {
+	pendingTakeoffs = {},
 	id='bandarattack',
 	idleAttackIsActive = function()
 		return IsGroupActive('Bandar-gforce-1') or IsGroupActive('Bandar-gforce-2') or IsGroupActive('Bandar-gforce-3')
@@ -6477,11 +6524,17 @@ bandarAttackEvent = {
 		end
 		return mc:launchIdleAttack(event, firstOwner, target, function()
 			local spawned = false
+			local now = timer.getTime()
 			for _, source in ipairs(sources) do
-				if source.zone.side == 1 then
+				if source.zone.side == 1 and (not source.groups.plane or not bc:isRunwayPlaneSpawnBlocked(source.zone.zone, now)) then
 					for _, name in ipairs(source.groups) do
 						local group = RespawnGroup(name)
-						if group then source.liveGroups[#source.liveGroups+1] = group:GetDCSObject(); spawned = true end
+						if group then
+							local native = group:GetDCSObject()
+							source.liveGroups[#source.liveGroups+1] = native
+							if source.groups.plane then watchEventTakeoff(event.pendingTakeoffs, group, native, source.zone, now) end
+							spawned = true
+						end
 					end
 				end
 			end
@@ -6500,7 +6553,10 @@ bandarAttackEvent = {
 		local sources = {}
 		for i,v in pairs(bandarforce) do
 			local source = bc:getZoneByName(i)
-			if source.side == 1 then canAttack = true; sources[#sources+1] = {zone=source, groups=v} end
+			if source.side == 1 and (not v.plane or not bc:isRunwayPlaneSpawnBlocked(i)) then
+				canAttack = true
+				sources[#sources+1] = {zone=source, groups=v}
+			end
 			
 			for _,v2 in ipairs(v) do
 				if Group.getByName(v2) then return false end
@@ -8297,6 +8353,7 @@ mc:trackMission({
         end
     end,
 	isActive = function()
+		checkEventTakeoffs(bandarAttackEvent.pendingTakeoffs)
 		for i,v in pairs(bandarforce) do
 			for _,v2 in ipairs(v) do
 				if Group.getByName(v2) then return true end

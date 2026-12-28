@@ -10976,6 +10976,11 @@ function AIEN.isGroupReacting(groupId)
     return started ~= nil and timer.getTime() - started < AIEN.config.reactionRoamGroupCooldown
 end
 
+-- Delegation-only groups can request help. Only the listed mobile AAA may react themselves.
+function AIEN._isReactionRestricted(data)
+    return data.excluded or (data.delegationOnly and not data.mobileAaaAttackAllowed)
+end
+
 function AIEN.ReactToSmoke(zoneObj, groupName, chancePercent)
     local group = Group.getByName(groupName)
     if AIEN.config.reactions ~= true or not group or not group:isExist() or group:getSize() < 1 then return false end
@@ -10983,7 +10988,7 @@ function AIEN.ReactToSmoke(zoneObj, groupName, chancePercent)
 
     local groupId = group:getID()
     local groupData = groundgroupsDb[groupId]
-    if not groupData or groupData.excluded == true or groupData.tasked == true or underAttack[groupId] then return false end
+    if not groupData or AIEN._isReactionRestricted(groupData) or groupData.tasked == true or underAttack[groupId] then return false end
 
     local lead = group:getUnit(1)
     local velocity = lead:getVelocity() or { x = 0, y = 0, z = 0 }
@@ -11013,7 +11018,7 @@ function AIEN.ReactToSmoke(zoneObj, groupName, chancePercent)
         end
 
         local currentData = groundgroupsDb[args.groupId]
-        if not currentData or currentData.excluded == true or currentData.tasked == true then
+        if not currentData or AIEN._isReactionRestricted(currentData) or currentData.tasked == true then
             underAttack[args.groupId] = nil
             return nil
         end
@@ -11083,7 +11088,7 @@ local function counterBattery(hitPos, tgtPos, coa, attackerCategory, hitGroupNam
                 for _, og in pairs(groundgroupsDb) do
                     if og.coa == coa and og.tasked == false then
                         if og.class == "ARTY" or og.class == "MLRS" then --  or og.class == "MLRS" -- not considering MLRS as they're intended for more area or tactical fire
-                            if og.group and og.group:isExist() == true and og.sa and og.sa.pos and og.threat then
+                            if not AIEN._isReactionRestricted(og) and og.group and og.group:isExist() == true and og.sa and og.sa.pos and og.threat then
                                 local d = getDist(og.sa.pos, tgtPos)
                                 if d < og.threat*0.9 then
                                     if AIEN.config.AIEN_debugProcessDetail == true then
@@ -12585,7 +12590,7 @@ local function ac_fireMissionOnShooter(group, ownPos, tgtPos, resume, sa, skill)
         for _, og in pairs(groundgroupsDb) do
             if og.coa and og.coa == group:getCoalition() and og.tasked == false then
                 if og.class and og.class == "ARTY" then --  or og.class == "MLRS" -- not considering MLRS as they're intended for more area or tactical fire
-                    if og.group and og.group:isExist() == true then
+                    if not AIEN._isReactionRestricted(og) and og.group and og.group:isExist() == true then
                         if og.sa and og.sa.pos and og.threat then
                             local d = getDist(og.sa.pos, tgtPos)
                             if d < og.threat*0.8 then
@@ -15282,7 +15287,8 @@ end
                             local position = unit:getPoint()
                             local blueSamProtected = AIEN.isBlueSamReactionProtected(group)
                             local firstHit = not underAttack[groupId]
-                            if blueSamProtected then
+                            local reportOnly = blueSamProtected or (db_group and AIEN._isReactionRestricted(db_group))
+                            if blueSamProtected or (reportOnly and not db_group.sa) then
                                 if firstHit then
                                     local attackerPos = position
                                     local attackerCategory = nil
@@ -15344,7 +15350,7 @@ end
                                 local con = group:getController()
                                 if con and db_group and db_group.sa then
                                     -- Only stop a group when this first hit can run its reaction.
-                                    if not blueSamProtected and (not delegationOnly or allowMobileAaaReaction) then trigger.action.groupStopMoving(group) end
+                                    if not reportOnly then trigger.action.groupStopMoving(group) end
     
                                     -- define if the attacker is known and and with what details
                                     local s_detected, s_visible, s_lastTime, s_type, s_distance, s_lastPos, s_lastVel, s_cat, w_cat, o_cat, s_indirect, s_close, s_fireMis, a_pos, o_cls, s_cls, o_pos
@@ -15592,7 +15598,7 @@ end
                                     end
 
                                     local reactionRoamZone = bc:getZoneOfPoint(o_pos) or false
-                                    if not blueSamProtected and (not delegationOnly or allowMobileAaaReaction) then
+                                    if not reportOnly then
                                         local bc_ac = rankReactions(db_group, groupName, o_cls, armoured, s_detected, s_close, s_fireMis, false)
                                         local airSupportAttackerType = nil
                                         local airSupportPlayerName = nil
@@ -15603,6 +15609,11 @@ end
                                         choosenAct, reportedThreat = executeReactions(
                                             group, o_pos, a_pos, bc_ac, db_group.sa, db_group.skill, s_cat, s_cls,
                                             airSupportAttackerType, airSupportPlayerName, nil, reactionRoamZone, db_group, units
+                                        )
+                                    elseif not blueSamProtected then
+                                        executeReactions(
+                                            group, o_pos, a_pos, reportOnlyReaction, db_group.sa, db_group.skill,
+                                            s_cat, s_cls, nil, nil, nil, reactionRoamZone
                                         )
                                     end
 
@@ -15675,7 +15686,7 @@ end
                                                             local gid = gObj:getID()
                                                             if not underAttack[gid] then
                                                                 local gData = groundgroupsDb[gid]
-                                                                if gData and gData.tasked == false and gData.class ~= "INF" and gData.class ~= "MANPADS" and gData.sa and gData.sa.pos and gData.sa.cls and gData.sa.cls ~= "SAM" and gData.sa.cls ~= "SHORAD" and gData.sa.cls ~= "ARTY" and gData.sa.cls ~= "MLRS" and (gData.sa.cls ~= "AAA" or gData.mobileAaaAttackAllowed == true) then
+                                                                if gData and gData.tasked == false and not AIEN._isReactionRestricted(gData) and gData.class ~= "INF" and gData.class ~= "MANPADS" and gData.sa and gData.sa.pos and gData.sa.cls and gData.sa.cls ~= "SAM" and gData.sa.cls ~= "SHORAD" and gData.sa.cls ~= "ARTY" and gData.sa.cls ~= "MLRS" and (gData.sa.cls ~= "AAA" or gData.mobileAaaAttackAllowed == true) then
                                                                     local dist = getDist(gData.sa.pos, o_pos)
                                                                     if dist < AIEN.config.supportDistance then
                                                                         local base = supportCounterAirClasses[gData.class] or 0
@@ -15793,7 +15804,7 @@ end
                                                             local gid = gObj:getID()
                                                             if not underAttack[gid] then
                                                                 local gData = groundgroupsDb[gid]
-                                                                if gData and gData.tasked == false and gData.class ~= "INF" and gData.class ~= "MANPADS" and gData.sa and gData.sa.pos and gData.sa.cls and gData.sa.cls ~= "SAM" and gData.sa.cls ~= "SHORAD" and gData.sa.cls ~= "ARTY" and gData.sa.cls ~= "MLRS" then
+                                                                if gData and gData.tasked == false and not AIEN._isReactionRestricted(gData) and gData.class ~= "INF" and gData.class ~= "MANPADS" and gData.sa and gData.sa.pos and gData.sa.cls and gData.sa.cls ~= "SAM" and gData.sa.cls ~= "SHORAD" and gData.sa.cls ~= "ARTY" and gData.sa.cls ~= "MLRS" then
                                                                     local dist = getDist(gData.sa.pos, a_pos)
                                                                     if dist < maxRange then
                                                                         local base = supportGroundClasses[gData.class] or 0

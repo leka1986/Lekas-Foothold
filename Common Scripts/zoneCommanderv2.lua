@@ -1336,6 +1336,7 @@ function Respawn.Group(groupName, uncontrolled)
 
   FixSelfTasks(tpl.route, tpl.groupId, tpl.units[1].unitId)
 
+  if tpl.category == "plane" or tpl.category == "helicopter" then AirbaseActivation.prepareFlight(nil, tpl) end
   local newGrp = coalition.addGroup(tpl.countryId, Group.Category[CAT[tpl.category] or "GROUND"], tpl)
   if not newGrp then
 	env.error("Respawn: addGroup failed for group '"..groupName.."'")
@@ -26290,7 +26291,7 @@ function BattleCommander:applyWarehouseResupply(zoneObj)
 	if zoneObj.LogisticCenter then
 		return L10N:Get("WAREHOUSE_ZONE_ALREADY_UPGRADED")
 	end
-	local ok, err = self:addWarehouseItemsAtZone(zoneObj, 2, 50)
+	local ok, err = self:addWarehouseItemsAtZone(zoneObj, 2, 50, "all")
 	if not ok then
 		return err or L10N:Get("WAREHOUSE_UNABLE_RESTOCK")
 	end
@@ -26691,7 +26692,7 @@ end
 		end
 		local warehouseAmount = math.max(0, tonumber(payload.warehouseAmount) or 0)
 		if warehouseAmount > 0 and WarehouseLogistics == true and zoneObj.airbaseName then
-			self:addWarehouseItemsAtZone(zoneObj, side, warehouseAmount)
+			self:addWarehouseItemsAtZone(zoneObj, side, warehouseAmount, payload.warehouseGrant)
 		end
 		local careerPlayerName = payload.careerPlayerName
 		if careerPlayerName and careerPlayerName ~= "" then
@@ -27262,6 +27263,7 @@ end
 		local regularSupplyReady = math.max(0, math.floor(tonumber(v._regularSupplyReady) or 0))
 		states.zones[v.zone] = {
             side              = v.side,
+            airbaseActivationPending = v._activationStores and true or nil,
             level             = builtCount,
             remainingUnits    = unitTable,
             remainingUnitNames = next(unitNameTable) and unitNameTable or nil,
@@ -31491,7 +31493,7 @@ end
                     end
                     local amount = tonumber(amtStr) or 50
 
-                    local _, msg = self.context:addWarehouseItemsAtZone(zn, event.coalition, amount)
+                    local _, msg = self.context:addWarehouseItemsAtZone(zn, event.coalition, amount, "all")
                     if gid then
                         trigger.action.outTextForGroup(gid, msg, 12)
                     else
@@ -32857,6 +32859,10 @@ end
 	end
 
 	function BattleCommander:init()
+		if AirbaseActivation.enabled() then
+			-- Default for Foothold SPAWN instances, including support and wingmen.
+			SPAWN:OnBeforeTemplateSpawnGroup(AirbaseActivation.prepareFlight)
+		end
 		local context = self
 		local eventHandler = {}
 		function eventHandler:onEvent(event)
@@ -45715,6 +45721,9 @@ end
 
 function BattleCommander:_handleWorldEvent(event)
 	local eventId = event.id
+	if eventId == world.event.S_EVENT_ENGINE_SHUTDOWN or eventId == world.event.S_EVENT_LAND then
+		if next(AirbaseActivation.locked) then AirbaseActivation.returned(event) end
+	end
 	local unit = event.initiator
 	if (GlobalSettings.pvpEnabled == true or self.pveKillableAwacs or self.pveKillableJtac) and (eventId == world.event.S_EVENT_KILL
 		or eventId == world.event.S_EVENT_DEAD or eventId == world.event.S_EVENT_CRASH
@@ -48167,6 +48176,7 @@ function BattleCommander:loadFromDisk()
 						end
 						savedSpawnSubZones = PruneDuplicateSpawnSubZonePlacements(savedSpawnSubZones)
 						zn.side = v.side
+						zn._restoreActivation = v.airbaseActivationPending == true and AirbaseActivation.enabled() or nil
 						zn.level = v.level
 						local savedSurrenderTier = math.floor(tonumber(v.surrenderEvaluatedTier) or 0)
 						zn.surrenderEvaluatedTier = zn.side == coalition.side.RED
@@ -52084,14 +52094,19 @@ end
 function applyRandomRedPickKeepChance(name, pool, excludeSet, keepChanceMap)
 	local activeKeepChance = keepChanceMap or RandomRedPickKeepChance
 	local keepChance = activeKeepChance and activeKeepChance[name]
+	local hq7 = GlobalSettings.pvpEnabled ~= true and "Red SAM HQ-7"
+	if keepChance == nil and name == hq7 then keepChance = 55 end
 	if keepChance == nil then return name end
 	keepChance = tonumber(keepChance) or 0
 	if keepChance >= 100 or fhRand(1, 100) <= keepChance then return name end
 
 	local replacements = {}
-	for _, candidate in ipairs(pool or {}) do
-		if candidate ~= name and not (excludeSet and excludeSet[candidate]) and not (activeKeepChance and activeKeepChance[candidate] ~= nil) then
-			replacements[#replacements + 1] = candidate
+	-- A rejected HQ-7 goes straight to the full eligible pool below.
+	if name ~= hq7 then
+		for _, candidate in ipairs(pool or {}) do
+			if candidate ~= name and candidate ~= hq7 and not (excludeSet and excludeSet[candidate]) and not (activeKeepChance and activeKeepChance[candidate] ~= nil) then
+				replacements[#replacements + 1] = candidate
+			end
 		end
 	end
 	if #replacements == 0 then
@@ -53355,6 +53370,7 @@ end
 		self.battleCommander:_cancelRegularSupplyLocalRecovery(self, false)
 		self:_resetSurrenderCycle()
 		self._combatEffectivenessMarkupState = nil
+		AirbaseActivation.reset(self)
 		self.side = 0
 		self.active = false
 		self.battleCommander:_removeZoneStatusMenuZone(self)
@@ -53396,6 +53412,7 @@ end
 		self.battleCommander:_cancelRegularSupplyLocalRecovery(self, false)
 		self:_resetSurrenderCycle()
 		self._combatEffectivenessMarkupState = nil
+        AirbaseActivation.reset(self)
         self.side = 0
 		self:_updateRegularSupplyStock(timer.getAbsTime())
 		self.battleCommander:markRedDifficultyDirty()
@@ -53777,6 +53794,7 @@ function ZoneCommander:AwakenZone()
 
 	local zone, point = GetZoneMarkupPoint(self)
 	zone:draw(self.index, color, color)
+	if AirbaseActivation.applies(self) then AirbaseActivation.showSpawn(self) end
 	local backgroundColor = {0.7, 0.7, 0.7, 0.8}
 	trigger.action.textToAll(coalition.side.BLUE, 2000 + self.index, point, textColor, backgroundColor, 17, true, " " .. self.zone)
 	trigger.action.textToAll(coalition.side.RED, 12000 + self.index, point, textColor, backgroundColor, 17, true, " " .. self.zone)
@@ -54204,7 +54222,7 @@ function BattleCommander:_resetWarehouseFacilityWeapons(zoneObj, storage, items,
 	return true
 end
 
-function BattleCommander:addWarehouseItemsAtZone(zoneObj, coalition, amountPerItem)
+function BattleCommander:addWarehouseItemsAtZone(zoneObj, coalition, amountPerItem, generated)
     if not zoneObj then
         return false, "[Warehouse] No zone at this point."
     end
@@ -54245,15 +54263,21 @@ function BattleCommander:addWarehouseItemsAtZone(zoneObj, coalition, amountPerIt
     local added = 0
 
 	local strictItems = _getStrictWarehouseItemSet()
-	local forbiddenWeaponsInAllEraSet = {}
-	for _, forbiddenWeapon in ipairs(ForbiddWeaponsInAllEra or {}) do
-		forbiddenWeaponsInAllEraSet[forbiddenWeapon] = true
-	end
 
 	local zellName = getPairedFarpZellAirbaseName(abName) or getPairedFarpZellAirbaseName(zoneName)
 	local zellStorage = zellName and STORAGE:FindByName(zellName) or nil
 	local zellItems = zellStorage and {} or nil
-	local policy = WarehouseWeaponLocationPolicy.active
+	local locations = WarehouseWeaponLocationPolicy
+	local policy = locations.active
+	local allItems = generated == "all"
+	local grant = generated and (policy or allItems) and locations.OpenGrant(policy, abName, storage, allItems)
+	local catalog = grant and grant.catalog
+	local forbiddenWeaponsInAllEraSet = {}
+	for _, forbiddenWeapon in ipairs(ForbiddWeaponsInAllEra or {}) do
+		forbiddenWeaponsInAllEraSet[forbiddenWeapon] = true
+		-- An alternate name or raw wsType must not restock a forbidden item.
+		if catalog then grant.seen[locations.GetItemIdentity(catalog, forbiddenWeapon).id] = true end
+	end
 	local restrictedEra = Era == "Coldwar" or Era == "Vietnam"
 
 	for _, item in ipairs(items) do
@@ -54262,12 +54286,19 @@ function BattleCommander:addWarehouseItemsAtZone(zoneObj, coalition, amountPerIt
 			if rocketSet and rocketSet[item] then addAmount = addAmount * 3 end
 			addAmount = _getWarehouseRefillAmount(item, addAmount, strictItems)
 			if addAmount > 0 then
-				local itemKey = _getWarehouseItemKey(item)
-				if not policy or not WarehouseWeaponLocationPolicy.IsDenied(policy, abName, item) then
+				local identity = catalog and locations.GetItemIdentity(catalog, item)
+				local itemKey = identity and identity.key or _getWarehouseItemKey(item)
+				local allowed = true
+				if grant then
+					allowed = locations.ForGrant(grant, item, addAmount, identity)
+				elseif policy then
+					allowed = not locations.IsDenied(policy, abName, item)
+				end
+				if allowed then
 					storage:AddItem(itemKey, addAmount)
 					added = added + 1
 				end
-				if zellItems and (not policy or not WarehouseWeaponLocationPolicy.IsDenied(policy, zellName, item)) then
+				if zellItems and (not policy or not locations.IsDenied(policy, zellName, item)) then
 					zellItems[#zellItems + 1] = {key = itemKey, amount = addAmount}
 				end
 			end
@@ -54297,7 +54328,7 @@ local function _autoRestockFriendlyAirbases()
 		local side = zoneObj.side
 		if (side == 2 or (GlobalSettings.pvpEnabled == true and side == 1)) and (not zoneObj.suspended or zoneObj._idleSuspended) and zoneObj.airbaseName then
 			local amount = AutoFillResources or 5
-			bc:addWarehouseItemsAtZone(zoneObj, side, amount)
+			bc:addWarehouseItemsAtZone(zoneObj, side, amount, true)
 		end
 	end
 
@@ -54335,6 +54366,93 @@ local function _getWarehouseResourceMap()
 end
 
 WarehouseWeaponLocationPolicy = {}
+
+local function indexWarehouseEraLimits(policy)
+	local weapons = (Era == "Vietnam" and restrictedWeaponsVietnam) or (Era == "Coldwar" and restrictedWeapons)
+	if not weapons then return end
+	local limits = {}
+	for _, item in ipairs(weapons) do
+		limits[WarehouseWeaponLocationPolicy.GetItemIdentity(policy, item).id] = true
+	end
+	policy.eraRestricted = limits
+end
+
+-- Share location-limited grants with service FARPs. Shop and additems share the full eligible list.
+do
+	local defaultCatalog
+	local function partnerStorage(service, primaryId)
+		local storage = STORAGE:FindByName(service.name)
+		if storage and storage.airbase:isExist() and storage.airbase:getCoalition() == service.zone.side
+			and tostring(storage.airbase:getID()) ~= primaryId then
+			return storage
+		end
+	end
+
+	local function credit(storage, rule, amount)
+		local stock = storage:GetItemAmount(rule.key)
+		if stock and stock >= 0 and stock ~= 1073741823 then storage:AddItem(rule.key, amount) end
+	end
+
+	function WarehouseWeaponLocationPolicy.OpenGrant(policy, name, storage, allItems)
+		local service = bc.warehousePairs and bc.warehousePairs[name]
+		if not service or name ~= service.zone.airbaseName then return end
+		local zone = service.zone
+		if not zone.active or zone.side == 0 or storage.airbase:getCoalition() ~= zone.side then return end
+
+		local grant = {policy = policy, service = service, seen = {}}
+		if allItems then
+			if not policy and not defaultCatalog then
+				defaultCatalog = {resourceMap = _getWarehouseResourceMap(), byName = {}, byId = {}, identities = {}}
+				indexWarehouseEraLimits(defaultCatalog)
+			end
+			grant.catalog = policy or defaultCatalog
+		end
+		local primaryId = tostring(storage.airbase:getID())
+		if service.capturedSide == zone.side then
+			-- SpawnFriendlyAssets changes the FARP owner two seconds after capture.
+			service.pending = service.pending or {primaryId = primaryId}
+			grant.pending = service.pending
+		else
+			grant.storage = partnerStorage(service, primaryId)
+		end
+		return grant
+	end
+
+	function WarehouseWeaponLocationPolicy.ForGrant(grant, item, amount, identity)
+		local policy = grant.catalog or grant.policy
+		local rule
+		if identity then
+			rule = identity.rule
+		else
+			rule = policy.byName[item]
+			if rule == nil then rule = WarehouseWeaponLocationPolicy.GetItemIdentity(policy, item).rule end
+			if not rule then return true end
+		end
+		local entry = rule or identity
+		local id = entry.id
+		if grant.seen[id] or (policy.eraRestricted and policy.eraRestricted[id]) then return false end
+		if rule and (not rule.allowed[grant.service.name] or not rule.allowed[grant.service.zone.airbaseName]
+			or policy.forbidden[id]) then return false end
+		grant.seen[id] = true
+		if grant.pending then
+			grant.pending[#grant.pending + 1] = {entry, amount}
+		elseif grant.storage then
+			credit(grant.storage, entry, amount)
+		end
+		return true
+	end
+
+	function WarehouseWeaponLocationPolicy.Finish(service, changedZone)
+		if changedZone ~= service.zone.zone or not service.capturedSide then return end
+		local pending, side = service.pending, service.capturedSide
+		service.pending, service.capturedSide = nil, nil
+		if not pending or not service.zone.active or service.zone.side ~= side then return end
+		local storage = partnerStorage(service, pending.primaryId)
+		if storage then
+			for _, row in ipairs(pending) do credit(storage, row[1], row[2]) end
+		end
+	end
+end
 
 function WarehouseWeaponLocationPolicy.ResourceKey(item, resourceMap)
 	if type(item) == "string" then
@@ -54375,7 +54493,14 @@ function WarehouseWeaponLocationPolicy.Initialize()
 		if type(weapon) == "string" and weapon ~= "" and type(locations) == "table" then
 			local allowed = {}
 			for _, name in ipairs(locations) do
-				if type(name) == "string" and name ~= "" then allowed[name] = true end
+				if type(name) == "string" and name ~= "" then
+					allowed[name] = true
+					local service = bc.warehousePairs and bc.warehousePairs[name]
+					if service then
+						allowed[service.name] = true
+						allowed[service.zone.airbaseName] = true
+					end
+				end
 			end
 			if next(allowed) then
 				policy.resourceMap = policy.resourceMap or _getWarehouseResourceMap() or false
@@ -54402,14 +54527,7 @@ function WarehouseWeaponLocationPolicy.Initialize()
 		for _, item in ipairs(ForbiddWeaponsInAllEra or {}) do
 			policy.forbidden[WarehouseWeaponLocationPolicy.GetItemIdentity(policy, item).id] = true
 		end
-		local eraWeapons = (Era == "Vietnam" and restrictedWeaponsVietnam) or (Era == "Coldwar" and restrictedWeapons)
-		if eraWeapons then
-			policy.eraRestricted = {}
-			for _, item in ipairs(eraWeapons) do
-				local rule = WarehouseWeaponLocationPolicy.GetItemIdentity(policy, item).rule
-				if rule then policy.eraRestricted[rule.id] = true end
-			end
-		end
+		indexWarehouseEraLimits(policy)
 		WarehouseWeaponLocationPolicy.active = policy
 	end
 end
@@ -54557,6 +54675,10 @@ function ZoneCommander:MakeZoneSideAndUpgraded()
 end
 
 function ZoneCommander:init()
+	if self._restoreActivation then
+		self._restoreActivation = nil
+		AirbaseActivation.lock(self)
+	end
 	self:_resetSurrenderRuntimeObservation()
 	self._combatEffectivenessMarkupState = nil
 	self:_destroyCriticalObjects(self.active and self.destroyOnInit or self.criticalObjects)
@@ -54917,14 +55039,16 @@ function ZoneCommander:init()
 	end
 
 
-	if self.side == 2 and (self.isHeloSpawn or self.isPlaneSpawn) then
+	if AirbaseActivation.applies(self) then
+		AirbaseActivation.showSpawn(self)
+	elseif self.side == 2 and (self.isHeloSpawn or self.isPlaneSpawn) then
 		trigger.action.setMarkupTypeLine(self.index, 2)
 		trigger.action.setMarkupColor(self.index, {0,1,0,1})
 	end
 	self:weedOutRemainingUnits({ skipUnitTrim = persistedSuspended })
 	if self._idleSuspended then self:_publishIdleDefenseFacts() end
 	for i, v in ipairs(self.restrictedGroups) do
-		trigger.action.setUserFlag(v.name, v.side ~= self.side)
+		trigger.action.setUserFlag(v.name, self._activationStores ~= nil or v.side ~= self.side)
 	end
 	for i, v in ipairs(self.groups) do
 		v:init()
@@ -58529,7 +58653,7 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 			self:_processSupplyCrates()
 
 			for _, v in ipairs(self.restrictedGroups) do
-				local blocked = v.side ~= self.side
+				local blocked = self._activationStores ~= nil or v.side ~= self.side
 				if trigger.misc.getUserFlag(v.name) ~= (blocked and 1 or 0) then
 					trigger.action.setUserFlag(v.name, blocked)
 				end
@@ -58655,6 +58779,7 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 		self.LogisticCenter = false
 		self:_resetSurrenderCycle()
 		self._combatEffectivenessMarkupState = nil
+		AirbaseActivation.reset(self)
 		self.side = 0
 		self._idleSuspended, self._idleRestorePending, self._idleWakeUntil = nil, nil, nil
 		self._idleAttackHold = nil
@@ -59929,6 +60054,7 @@ SCHEDULER:New(nil,function() for i,v in pairs(bc.zones or {}) do v:validateTarge
 	end
 
 	function ZoneCommander:syncColdwarAllowedPlanesAtAirbase()
+		if self._activationStores then return end
 		local pvpModernAircraftLists = GlobalSettings.pvpEnabled == true and PvPSeparateAircraftLists == true and Era == "Modern"
 		if map ~= "Normandy" and Era ~= "Coldwar" and Era ~= "Vietnam" and not pvpModernAircraftLists then
 			if self.airbaseName then
@@ -59983,6 +60109,7 @@ function ZoneCommander:capture(newside,silent)
 		local previousSide = self.side
 		if self.warehouseFacility then self:_clearWarehouseFacility(self._warehouseCustomZone) end
 		self.side = newside
+		AirbaseActivation.lock(self)
 		if GlobalSettings.pvpEnabled == true and self.industryCores
 			and (newside == coalition.side.RED or newside == coalition.side.BLUE) then
 			local ownerCountry = newside == coalition.side.RED and country.id.RUSSIA or country.id.USA
@@ -60102,6 +60229,9 @@ function ZoneCommander:capture(newside,silent)
 		if not silent then
 			if GlobalSettings.messages.captured and self.active then 
                 trigger.action.outText(L10N:Format("ZONE_CAPTURED_BY", self.zone, sidename), 20)
+				if self._activationStores then
+					trigger.action.outTextForCoalition(self.side, L10N:Format("AIRBASE_SPAWN_REQUIRED", self.zone), 20)
+				end
 			end
 		end
 		
@@ -60153,7 +60283,7 @@ function ZoneCommander:capture(newside,silent)
 			end, {self}, 1, 0)
 		end
 		
-        if self.side == 2 and (self.isHeloSpawn or self.isPlaneSpawn) then
+        if not self._activationStores and self.side == 2 and (self.isHeloSpawn or self.isPlaneSpawn) then
             trigger.action.setMarkupTypeLine(self.index, 2)
             trigger.action.setMarkupColor(self.index, {0, 1, 0, 1})
         end  
@@ -62573,14 +62703,12 @@ function GroupCommander:_buildHeloInternalCargoRoute(groupName, targetZoneName, 
 				params = { groupId = cargo.groupId, unitId = cargo.unitId },
 			}
 		end
-		tasks[#tasks + 1] = gmoose:TaskWrappedAction(gmoose:CommandDoScript(string.format('bc:_markInternalSupplyUnloaded(%q, %d, %q, %d)', groupName, version, targetZoneName, internal.heloUnitId)), #tasks + 1)
 		for i, task in ipairs(tasks) do task.number = i end
 		route[#route + 1] = ExternalHeloCargoRoute.AirWaypoint(plan.approachX, plan.approachZ, UTILS.FeetToMeters(500), speedKmh, {}, 'Approach')
 		route[#route + 1] = ExternalHeloCargoRoute.AirWaypoint(plan.landingApproachX, plan.landingApproachZ, UTILS.FeetToMeters(400), 160, tasks, 'Internal Cargo Landing Approach')
 	end
 	internal.version = version
 	internal.unloadTargetZone = targetZoneName
-	internal.unloadedAt = nil
 	internal.holding = hold == true
 	self._supplyReturnHomeLandingCommitted = nil
 	return route
@@ -62691,7 +62819,6 @@ function GroupCommander:_assignHeloInternalCargoUnloadAndLandRoute(groupName, ta
 		if assigned == true then
 			internal.version = internal.version + 1
 			internal.unloadTargetZone = targetZoneName
-			internal.unloadedAt = nil
 			internal.holding = false
 		end
 		return assigned
@@ -62715,22 +62842,6 @@ function BattleCommander:_markInternalSupplyLoaded(groupName, version, heloUnitI
 	internal.loaded = true
 	if gc._advanceCaptureWaitingForNeutral == true and not gc._supplyReturnHome then
 		return gc:_assignHeloInternalCargoLogisticsRoute(groupName, internal.targetZoneName, internal.originZoneName, gc.side)
-	end
-	return true
-end
-
-function BattleCommander:_markInternalSupplyUnloaded(groupName, version, targetZoneName, heloUnitId)
-	local gc = self:_findGroupCommanderByLiveGroupName(groupName)
-	local internal = gc and gc._internalHeloCargoRoute
-	if not internal or internal.groupName ~= groupName or internal.version ~= version
-		or internal.unloadTargetZone ~= targetZoneName or internal.holding or internal.heloUnitId ~= heloUnitId
-	then return false end
-	if not internal.unloadedAt then internal.unloadedAt = timer.getAbsTime() end
-	-- The native unload sequence proves touchdown even between FSM samples.
-	if gc.state == 'inair' or gc.state == 'takeoff' then
-		gc.state = 'landed'
-		gc.lastStateTime = internal.unloadedAt
-		gc._landedAt = internal.unloadedAt
 	end
 	return true
 end
@@ -71432,7 +71543,6 @@ end
 				-- Retain sortie/hold ownership, but discard failed pickup and its native tasks.
 				internal.cargo = {}
 				internal.version = internal.version + 1
-				internal.unloadedAt = nil
 				self._internalHeloCargoRoute = internal
 				local version = internal.version
 				timer.scheduleFunction(function()
@@ -71648,7 +71758,8 @@ end
 		if self.mission == 'supply' then
 			local internal = self._internalHeloCargoRoute
 			local fallbackTarget
-			if internal and (internal.loaded or internal.unloadedAt) and (not internal.unloadedAt or now - internal.unloadedAt < 10) then
+			local checkCargo = internal and internal.loaded and self.unitCategory == heli
+			if checkCargo then
 				local elapsed = now - self._landedAt
 				if elapsed > GlobalSettings.landedDespawnTime then
 					bcObj:_recordDirectorRegularSupplyOutcome(self, 'aborted', now, self.targetzone)
@@ -71658,17 +71769,28 @@ end
 					self._landedAt = nil
 					return
 				end
-				-- DCS can leave the crates aboard after touchdown. Only the capture team can proceed.
-				if internal.unloadedAt or elapsed < 30 or self.unitCategory ~= heli or self._supplyReturnHome
-					or internal.holding or internal.unloadTargetZone ~= self.targetzone then return end
-				fallbackTarget = bcObj:getZoneByName(self.targetzone)
-				if not fallbackTarget or not fallbackTarget.active or fallbackTarget.side ~= coalition.side.NEUTRAL
-					or fallbackTarget.pendingCapture or fallbackTarget._pendingCaptureRestore then return end
+				local destination = self._supplyReturnHome and self.zoneCommander.zone or self.targetzone
+				if internal.holding or internal.unloadTargetZone ~= destination then return end
+				local lead = gr:getUnit(1)
+				if not lead or tonumber(lead:getID()) ~= internal.heloUnitId then return end
+				local onboard = lead:getCargosOnBoard()
+				local remaining = onboard and #onboard
+				env.info(string.format("[Supply] %s landed for %s, %.1fs elapsed, internal cargo aboard: %s",
+					internal.groupName, destination, elapsed, tostring(remaining or "unknown")))
+				if remaining ~= 0 then
+					-- A stalled unload can still supply a friendly zone or start capture, without warehouse cargo.
+					if elapsed < 30 or self._supplyReturnHome then return end
+					fallbackTarget = bcObj:getZoneByName(self.targetzone)
+					if not fallbackTarget or not fallbackTarget.active
+						or (fallbackTarget.side ~= coalition.side.NEUTRAL and fallbackTarget.side ~= self.side)
+						or fallbackTarget.pendingCapture or fallbackTarget._pendingCaptureRestore then return end
+				end
 			end
 			local hb = self.zoneCommander
 			local homeContains
 			if self._supplyReturnHome and hb and gr then
 				homeContains = Utils.someOfGroupInZone(gr, hb.zone)
+				if checkCargo and not homeContains then return end
 			end
 			if homeContains then
 				self:_destroyLogiCargo()
@@ -71683,9 +71805,9 @@ end
 			local targetContained, targetUnits
 			if tg and gr then
 				local _, _
-				targetContained, _, _, targetUnits = Utils.someOfGroupInZone(gr, tg.zone, nil, tg.side == coalition.side.NEUTRAL)
+				targetContained, _, _, targetUnits = Utils.someOfGroupInZone(gr, tg.zone, nil, checkCargo or tg.side == coalition.side.NEUTRAL)
 			end
-			if fallbackTarget and (not targetContained or not Utils.allGroupIsLanded(gr, false, targetUnits)) then return end
+			if checkCargo and (not targetContained or not Utils.allGroupIsLanded(gr, false, targetUnits)) then return end
 			if targetContained then
 				if tg._pendingCaptureRestore then return end
 				local paidSupplyStockpileDelivery = self._paidSupplyStockpileDelivery == true
@@ -71693,6 +71815,7 @@ end
 					or (paidSupplyStockpileDelivery
 						and not tg.isHidden and not isCarrierZoneName(tg.zone))) and tg.side == self.side))
 				if not validSupplyTarget then
+					if fallbackTarget then return end
 					bcObj:_recordDirectorRegularSupplyOutcome(self, 'aborted', now, tg.zone)
 					self:_destroyLogiCargo()
 					self:_enterHangar(false)
@@ -71747,7 +71870,7 @@ end
 					env.info("Group [" .. self.name .. "] landed in zone [" .. tg.zone .. "], delivered supplies for side " .. self.side)
 					bcObj:_applyRegularSupplyDelivery(tg, self.side, now, paidSupplyStockpileDelivery)
 				end
-				if not captureAttempted and tg.side ~= coalition.side.NEUTRAL and captureAccepted
+				if not fallbackTarget and not captureAttempted and tg.side ~= coalition.side.NEUTRAL and captureAccepted
 					and abName and WarehouseLogistics and (self.side == coalition.side.BLUE or (GlobalSettings.pvpEnabled == true and self.side == coalition.side.RED)) then
 					if AIDeliveryamount == nil then AIDeliveryamount = 20 end
 					local amount = (self.unitCategory == plane) and 50 or AIDeliveryamount
@@ -74020,7 +74143,7 @@ end
 							if AIDeliveryamount == nil then AIDeliveryamount = 20 end
 							captureDelivery = {
 								handler = "zonecommander_capture_delivery",
-								payload = { side = self.side, warehouseAmount = AIDeliveryamount },
+								payload = { side = self.side, warehouseAmount = AIDeliveryamount, warehouseGrant = true },
 							}
 						end
 						if deliveryAircraft then
@@ -74071,7 +74194,7 @@ end
 						if AIDeliveryamount == nil then AIDeliveryamount = 20 end
 						local amount = AIDeliveryamount
 						if bcObj and bcObj.addWarehouseItemsAtZone and amount > 0 then
-							bcObj:addWarehouseItemsAtZone(tg, self.side, amount)
+							bcObj:addWarehouseItemsAtZone(tg, self.side, amount, true)
 						end
 					end
 					if gr and (tg.side ~= 0 or not captureAccepted
@@ -74201,7 +74324,7 @@ end
 							if AIDeliveryamount == nil then AIDeliveryamount = 20 end
 							local amount = AIDeliveryamount
 							if bcObj and bcObj.addWarehouseItemsAtZone and amount > 0 then
-								bcObj:addWarehouseItemsAtZone(tg, self.side, amount)
+								bcObj:addWarehouseItemsAtZone(tg, self.side, amount, true)
 								completedAction = true
 							end
 						end
@@ -107783,8 +107906,18 @@ function LogisticCommander:_handleBirth(event, un, player, unitName, groupObj, g
 					if zn and zn.active == false and isCarrierZoneName(zn.zone) then
 						zn = nil
 					end
-					local hasIllegalName = player:find("[\'/\\]")
 					local playerLocale = L10N:GetPlayerLocale(player)
+					if not unitInAir and (unitCat == Unit.Category.AIRPLANE or unitCat == Unit.Category.HELICOPTER)
+						and next(AirbaseActivation.locked) then
+						local pending = event.place and AirbaseActivation.locked[event.place:getName()]
+						local baseZone = pending and pending.zone or (not event.place and zn)
+						if baseZone and baseZone._activationStores and baseZone.side == playerCoalition then
+							local message = L10N:FormatForLocale(playerLocale, "AIRBASE_SPAWN_BLOCKED", baseZone.zone)
+							self:_rejectPlayerSpawn(event, player, plist, message, groupObj, message)
+							return
+						end
+					end
+					local hasIllegalName = player:find("[\'/\\]")
 					local bc = self.battleCommander
 
 					if objectCategory == Object.Category.UNIT and
@@ -109171,6 +109304,7 @@ do
 								captureFundReward = bc.rewards['Zone capture'] or 200,
 								upgradeFundReward = bc.rewards['Zone upgrade'] or 100,
 								warehouseAmount = WarehouseLogistics == true and 10 or 0,
+								warehouseGrant = true,
 								careerPlayerName = playerName,
 								careerAircraftId = bc:getCareerAircraftId(unit:getDesc().typeName),
 								careerDestinationStat = bc.CAREER_STAT.ZoneSupplyUnits,
@@ -109201,7 +109335,7 @@ do
 				end
 
 				if WarehouseLogistics == true then
-					bc:addWarehouseItemsAtZone(zn, cargoSide, 10)
+					bc:addWarehouseItemsAtZone(zn, cargoSide, 10, true)
 				end
 				sendHercZoneSupplyMessage(
 					T:Format("CTLD_ZONE_SUPPLIES_DELIVERED", T:Format("CTLD_ZONE_SUPPLY_ACTION_STOCKED", ready, maximum), zn.zone),
@@ -119044,6 +119178,11 @@ do
 		else
 			if policy and not opts.warehouseOnly then managedOnly = {} end
 			airbases = _airbases(zonesTbl, false, opts.warehouseOnly, managedOnly)
+			if managedOnly and bc.warehouseServiceSites then
+				for _, service in ipairs(bc.warehouseServiceSites) do
+					if service.zone.side == 2 and service.zone.active then managedOnly[service.name] = true end
+				end
+			end
 		end
 		if managedOnly then
 			for _, ab in ipairs(airbases) do managedOnly[ab] = nil end
@@ -119096,7 +119235,8 @@ do
 						for _, rule in ipairs(policy.rules) do
 							local quantity = managed[rule.id]
 							if quantity then
-								out[#out + 1] = string.format('%s;P;%s;%d', ab, rule.saveKey, quantity)
+								local paired = bc.warehousePairs and bc.warehousePairs[ab] and rule.allowed[ab]
+								out[#out + 1] = string.format('%s;P;%s;%d', ab, rule.saveKey, quantity) .. (paired and ';pair-allowed' or '')
 							end
 						end
 					end
@@ -119169,6 +119309,11 @@ do
 		local policy = WarehouseLogistics == true and WarehouseWeaponLocationPolicy.active
 		local allowed, requested = {}, policy and {} or nil
 		local byBase, invalidBases = {}, {}
+		if policy and bc.warehouseServiceSites and not opts.airbases and not opts.warehouseOnly then
+			for _, service in ipairs(bc.warehouseServiceSites) do
+				if service.zone.side == 2 and service.zone.active then requested[service.name] = true end
+			end
+		end
 		for _, ab in ipairs(opts.airbases or _airbases(zonesTbl, true, opts.warehouseOnly)) do
 			local restored = opts.startupFarps and opts.startupFarps[ab]
 			local ready = not restored or restored.ready == true
@@ -119212,6 +119357,10 @@ do
 						if eligible then
 							local balances = managed[ab] or {}
 							managed[ab] = balances
+							-- Clear a former entitlement without discarding imported stock or legacy saves.
+							if cols[5] == 'pair-allowed' and bc.warehousePairs and bc.warehousePairs[ab] and not rule.allowed[ab] then
+								qty = 0
+							end
 							balances[rule.id] = qty
 						end
 					else
@@ -119303,8 +119452,16 @@ and (not name or name == '' or not tonumber(cols[4])) then invalidBases[ab] = tr
 						end
 						local avg = (countQty > 0) and (sumQty / countQty) or 0
 						if not hasUnlimited and (not policy or countQty > 0) and avg < SUSPENDED_WAREHOUSE_REPAIR_THRESHOLD then
+							local grant = policy and WarehouseWeaponLocationPolicy.OpenGrant(policy, ab, st)
+							local forbidden
+							if bc.warehousePairs and bc.warehousePairs[ab] then
+								forbidden = {}
+								for _, item in ipairs(ForbiddWeaponsInAllEra or {}) do forbidden[item] = true end
+							end
 							for _, item in ipairs(repairItems) do
-								if not policy or not WarehouseWeaponLocationPolicy.IsDenied(policy, ab, item) then
+								if (not policy or not WarehouseWeaponLocationPolicy.IsDenied(policy, ab, item))
+									and (not forbidden or (not forbidden[item] and not ((Era == "Coldwar" or Era == "Vietnam") and WEAPONSLIST.IsRestricted(item))))
+									and (not grant or WarehouseWeaponLocationPolicy.ForGrant(grant, item, SUSPENDED_WAREHOUSE_REFILL_AMOUNT)) then
 									st:AddItem(_getWarehouseItemKey(item), SUSPENDED_WAREHOUSE_REFILL_AMOUNT)
 								end
 							end
@@ -120071,6 +120228,9 @@ WEAPONSLIST.Items = {
 		{4,15,45,3203},
 		{4,15,47,3204},
 		{4,15,47,3205},
+		{4,15,44,3203},
+		{4,15,44,3204},
+		{4,15,46,3206},
         -- Hercules baseline equipment and cargo
 		"weapons.containers.MV22_ALE47",
 		"weapons.containers.HB_F-4E_AIM-7E_Inert",
@@ -122174,6 +122334,7 @@ local function getColdwarAllowedPlaneListByAirbase(airbaseName, knownZone, known
 end
 
 local function syncColdwarPlanesInStorage(storage, planeList, allowAircraft, airbaseName)
+	if AirbaseActivation.locked[airbaseName] then return end
 	if not storage or not storage.GetInventory then return end
 	local ac = storage:GetInventory()
 	for name, _ in pairs(ac or {}) do
@@ -122189,6 +122350,183 @@ end
 local function usesAircraftAllowlist()
 	return map == "Normandy" or Era == "Coldwar" or Era == "Vietnam"
 		or (Era == "Modern" and GlobalSettings.pvpEnabled == true and PvPSeparateAircraftLists == true)
+end
+
+-- A pending capture owns its normal Foothold warehouse(s) until the kit arrives.
+-- Retain only aircraft counts. DCS still owns fuel, weapons and cargo.
+AirbaseActivation = { locked = {} }
+
+function AirbaseActivation.enabled()
+	return RequireAirbaseActivation == true and not isNormandyMap()
+end
+
+function AirbaseActivation.applies(zone)
+	return AirbaseActivation.enabled() and zone.active and zone.facility == "airbase"
+		and zone.airbaseName and (zone.isHeloSpawn or zone.isPlaneSpawn)
+		and (zone.side == coalition.side.BLUE or (GlobalSettings.pvpEnabled == true and zone.side == coalition.side.RED))
+end
+
+function AirbaseActivation.lock(zone)
+	if zone._activationStores or not AirbaseActivation.applies(zone) then return end
+	local stores = {}
+	local function hold(name)
+		local base = Airbase.getByName(name)
+		if not base then return end
+		local wh = base:getWarehouse()
+		-- Normalize DCS string IDs and keep helipads distinct from runways.
+		local id = tonumber(base:getID())
+		if base:getDesc().category == Airbase.Category.HELIPAD then id = -id end
+		local row = {zone = zone, id = id, name = name, warehouse = wh, stock = {}, departures = {}, parked = {}}
+		for aircraft, count in pairs(wh:getInventory().aircraft) do
+			if count > 0 then
+				row.stock[aircraft] = count
+				wh:setItem(aircraft, 0)
+			end
+		end
+		AirbaseActivation.locked[name] = row
+		AirbaseActivation.locked[row.id] = row
+		stores[#stores + 1] = row
+	end
+	hold(zone.airbaseName)
+	local pair = bc.warehousePairs and bc.warehousePairs[zone.airbaseName]
+	if pair and pair.zone == zone and pair.name ~= zone.airbaseName then hold(pair.name) end
+	if #stores == 0 then return end
+	zone._activationStores = stores
+	for _, group in ipairs(zone.restrictedGroups) do trigger.action.setUserFlag(group.name, true) end
+end
+
+-- DCS charges parking spawns asynchronously. Each group needs its entire flight,
+-- even when an earlier flight's aircraft are still visible in the warehouse.
+local function reconcileAircraft(check, now)
+	local row, aircraft = check.row, check.aircraft
+	if AirbaseActivation.locked[row.name] ~= row then return end
+	local untilTime = row.departures[aircraft]
+	if untilTime and now < untilTime then return untilTime end
+	row.departures[aircraft] = nil
+	if row.warehouse:getItemCount(aircraft) > 0 then row.warehouse:setItem(aircraft, 0) end
+	if check.unit then
+		-- DCS can credit the airframe only when the parked group disappears.
+		-- Watch this arrival until departure or removal, then allow one final accounting tick.
+		if check.unit:isExist() and not check.unit:inAir() then return now + 2 end
+		row.parked[check.id] = nil
+		check.unit = nil
+		return now + 1
+	end
+end
+
+function AirbaseActivation.prepareFlight(_, template)
+	local point = template.route and template.route.points and template.route.points[1]
+	if not point or (point.type ~= "TakeOffParkingHot" and point.type ~= "TakeOffParking" and point.type ~= "TakeOff") then return end
+	local id = point.helipadId and -tonumber(point.helipadId) or tonumber(point.airdromeId)
+	local row = AirbaseActivation.locked[id]
+	if not row then return end
+	local side = template.CoalitionID or coalition.getCountryCoalition(template.CountryID or template.countryId)
+	if row.zone.side ~= side then return end
+	local due = timer.getTime() + 15
+	for _, unit in ipairs(template.units) do
+		if unit.skill ~= "Client" and unit.skill ~= "Player" then
+			row.warehouse:addItem(unit.type, 1)
+			if not row.departures[unit.type] then
+				timer.scheduleFunction(reconcileAircraft, {row = row, aircraft = unit.type}, due)
+			end
+			row.departures[unit.type] = due
+		end
+	end
+end
+
+function AirbaseActivation.returned(event)
+	local row = event.place and AirbaseActivation.locked[event.place:getName()]
+	if not row or not event.initiator then return end
+	local unit = event.initiator
+	local id = unit.id_
+	if row.parked[id] then return end
+	row.parked[id] = true
+	local check = {row = row, aircraft = unit:getTypeName(), unit = unit, id = id}
+	timer.scheduleFunction(reconcileAircraft, check, timer.getTime() + 1)
+end
+
+local capturedAirbaseAircraftTypes = {}
+local function isInstalledAircraftType(name)
+	local valid = capturedAirbaseAircraftTypes[name]
+	if valid == nil then
+		-- An unavailable aircraft name can be added to the DCS weapon inventory as a string key.
+		local desc = Unit.getDescByName(name)
+		valid = desc ~= nil and (desc.category == Unit.Category.AIRPLANE or desc.category == Unit.Category.HELICOPTER)
+		capturedAirbaseAircraftTypes[name] = valid
+	end
+	return valid
+end
+
+function AirbaseActivation.restockList(name)
+	local row = AirbaseActivation.locked[name]
+	if not row then return restockAircraft end
+	-- Remember a normal restock for activation without publishing it to dynamic slots.
+	for _, aircraft in ipairs(restockAircraft) do
+		local count = row.stock[aircraft]
+		if (count or 0) < 10000000 and (count or isInstalledAircraftType(aircraft)) then
+			row.stock[aircraft] = 1073741823
+		end
+	end
+	return {}
+end
+
+function AirbaseActivation.release(zone)
+	local stores = zone._activationStores
+	if not stores then return end
+	zone._activationStores = nil
+	for _, row in ipairs(stores) do
+		AirbaseActivation.locked[row.name] = nil
+		AirbaseActivation.locked[row.id] = nil
+		local storage = STORAGE:FindByName(row.name)
+		if usesAircraftAllowlist() then
+			syncColdwarPlanesInStorage(storage, getColdwarAllowedPlaneListByAirbase(row.name, zone), isInstalledAircraftType, row.name)
+		else
+			for aircraft in pairs(row.departures) do
+				if not row.stock[aircraft] then row.warehouse:setItem(aircraft, 0) end
+			end
+			for aircraft, count in pairs(row.stock) do row.warehouse:setItem(aircraft, count) end
+			BattleCommander.stockAIOnlyAircraft(storage, isInstalledAircraftType)
+		end
+	end
+end
+
+function AirbaseActivation.showSpawn(zone)
+	if zone._activationStores or zone.isHidden or not zone.active then return end
+	if GlobalSettings.pvpEnabled == true then
+		if zone._spawnMark then return end
+		local shape = zone._cz or CustomZone:getByName(zone.zone)
+		local id = UTILS.GetMarkID()
+		local green, clear = {0,1,0,1}, {0,0,0,0}
+		if shape:isCircle() then
+			trigger.action.circleToAll(zone.side, id, shape.point, shape.radius, green, clear, 2, true)
+		else
+			local v = shape.vertices
+			trigger.action.quadToAll(zone.side, id, v[4], v[3], v[2], v[1], green, clear, 2, true)
+		end
+		zone._spawnMark = id
+	else
+		trigger.action.setMarkupTypeLine(zone.index, 2)
+		trigger.action.setMarkupColor(zone.index, {0,1,0,1})
+	end
+end
+
+function AirbaseActivation.reset(zone)
+	if zone._spawnMark then
+		trigger.action.removeMark(zone._spawnMark)
+		zone._spawnMark = nil
+	elseif AirbaseActivation.applies(zone) and not zone.isHidden then
+		trigger.action.setMarkupTypeLine(zone.index, 1)
+	end
+	AirbaseActivation.release(zone)
+end
+
+function AirbaseActivation.activate(zone)
+	AirbaseActivation.release(zone)
+	for _, group in ipairs(zone.restrictedGroups) do
+		trigger.action.setUserFlag(group.name, group.side ~= zone.side)
+	end
+	AirbaseActivation.showSpawn(zone)
+	trigger.action.outTextForCoalition(zone.side, L10N:Format("AIRBASE_SPAWN_AVAILABLE", zone.zone), 12)
 end
 
 function BattleCommander:cacheUnrestrictedAirbaseAircraft()
@@ -122212,18 +122550,6 @@ function BattleCommander:cacheUnrestrictedAirbaseAircraft()
 		end
 	end
 	self._unrestrictedAirbaseAircraft = lists
-end
-
-local capturedAirbaseAircraftTypes = {}
-local function isInstalledAircraftType(name)
-	local valid = capturedAirbaseAircraftTypes[name]
-	if valid == nil then
-		-- An unavailable aircraft name can be added to the DCS weapon inventory as a string key.
-		local desc = Unit.getDescByName(name)
-		valid = desc ~= nil and (desc.category == Unit.Category.AIRPLANE or desc.category == Unit.Category.HELICOPTER)
-		capturedAirbaseAircraftTypes[name] = valid
-	end
-	return valid
 end
 
 function BattleCommander:stockCapturedAirbaseAircraft(airbase, side, storage)
@@ -122267,7 +122593,7 @@ function checkWeaponsList(airbase, knownZone, knownSide, knownStorage)
 				if not (airbaseObj.isAirdrome and WarehousePersistence.IsNeutralCaptureAirbase(airbaseObj:GetID())) then
 					local storage = airbaseObj:GetStorage()
 					local airbaseName = airbaseObj:GetName()
-					if stockAIOnly and not airbaseName:find("^CTLD FARP ") then BattleCommander.stockAIOnlyAircraft(storage) end
+					if stockAIOnly and not AirbaseActivation.locked[airbaseName] and not airbaseName:find("^CTLD FARP ") then BattleCommander.stockAIOnlyAircraft(storage) end
 					if policy and storage then
 						WarehouseWeaponLocationPolicy.RestoreBalance(policy, storage, airbaseName)
 					end
@@ -122281,9 +122607,10 @@ function checkWeaponsList(airbase, knownZone, knownSide, knownStorage)
 		local storage = knownStorage or STORAGE:FindByName(airbase)
 		if storage then
 			if policy then WarehouseWeaponLocationPolicy.RestoreBalance(policy, storage, airbase) end
-			local allWeapons = WEAPONSLIST.GetAllItems()
-			local finiteWarehouse = targetZone and targetZone.warehouseFacility and targetZone:_hasFiniteWarehouseStock()
-			for _, name in ipairs(not finiteWarehouse and allWeapons or {}) do
+			local service = policy and WarehouseLogistics and bc.warehousePairs and bc.warehousePairs[airbase]
+			local finiteWarehouse = (service and service.name == airbase)
+				or (targetZone and targetZone.warehouseFacility and targetZone:_hasFiniteWarehouseStock())
+			for _, name in ipairs(not finiteWarehouse and WEAPONSLIST.GetAllItems() or {}) do
 				if not policy or not WarehouseWeaponLocationPolicy.IsDenied(policy, airbase, name) then
 					local key = _getWarehouseItemKey(name)
 					local amt = storage:GetItemAmount(key)
@@ -122293,7 +122620,7 @@ function checkWeaponsList(airbase, knownZone, knownSide, knownStorage)
 				end
 			end
 
-			for _, acName in ipairs(restockAircraft) do
+			for _, acName in ipairs(AirbaseActivation.restockList(airbase)) do
 				local amt = storage:GetItemAmount(acName)
 				if (amt == nil) or (amt >= 0 and amt < 10000000) then
 					storage:SetItem(acName, 1073741823)
@@ -122304,7 +122631,7 @@ function checkWeaponsList(airbase, knownZone, knownSide, knownStorage)
 			end
 			if pvpModernAircraftLists then
 				syncColdwarPlanesInStorage(storage, getColdwarAllowedPlaneListByAirbase(airbase, targetZone, knownSide), nil, airbase)
-			elseif not airbase:find("^CTLD FARP ") then
+			elseif not AirbaseActivation.locked[airbase] and not airbase:find("^CTLD FARP ") then
 				BattleCommander.stockAIOnlyAircraft(storage)
 			end
 		end
@@ -122455,7 +122782,7 @@ function checkWeaponsList(airbase, knownZone, knownSide, knownStorage)
                 end
             end
 
-            for _, acName in ipairs(restockAircraft) do
+            for _, acName in ipairs(AirbaseActivation.restockList(airbaseName)) do
                 local amt = storage:GetItemAmount(acName)
                 if (amt == nil) or (amt >= 0 and amt < 10000000) then
                     storage:SetItem(acName, 1073741823)

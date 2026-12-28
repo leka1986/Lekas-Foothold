@@ -24,6 +24,7 @@ local L10N = {
 
 local CTLD_MENU_LABEL_KEYS = {
     ["Zone supplies"] = "CTLD_MENU_ZONE_SUPPLIES",
+    ["Airbase Activation Kit"] = "CTLD_MENU_AIRBASE_SPAWN_KIT",
 }
 
 local function ctldLocalizedCargoLabel(T, label)
@@ -790,6 +791,7 @@ if pvpEnabled then
     Foothold_redCtld.upgradeTransfers = Foothold_ctld.upgradeTransfers
     Foothold_redCtld.skipSavedCrates = Foothold_redCtld.skipSavedCrates or {}
     function Foothold_redCtld:_readCargoPolicy(name) return readRedCtldPolicy(name) end
+    Foothold_ctld.RegisterActivationCargo(Foothold_redCtld)
 end
 
 local standardCargoStock = pvpEnabled and 10 or 6
@@ -1614,7 +1616,7 @@ end
 function Foothold_redCtld:OnAfterGetCrates(From, Event, To, GroupObj, Unit, Cargo)
     local cargoItems = redCtldExtractCargoItems(Cargo)
     if #cargoItems == 0 then return end
-    if cargoItems[1]:GetName() == "Airbase capture" then
+    if cargoItems[1]:GetName() == "Airbase capture" or (pvpEnabled and cargoItems[1]:GetName() == "Airbase Activation Kit") then
         Foothold_ctld.RegisterAirbaseCaptureKit(self, cargoItems)
         return
     end
@@ -1724,7 +1726,7 @@ if pvpEnabled then
 end
 function Foothold_redCtld:_GetCrates(Group, Unit, Cargo, number, drop, pack, quiet, suppressGetEvent)
     if not drop and not pack then
-        if Cargo.Name == "Airbase capture" and not Cargo:UnitCanCarry(Unit) then return false end
+        if (Cargo.Name == "Airbase capture" or Cargo.Name == "Airbase Activation Kit") and not Cargo:UnitCanCarry(Unit) then return false end
         if Cargo.Name == "Pantsir S1" or (Cargo.Name == "Tor M2"
           and (not pvpEnabled or Era ~= "Modern")) then
           return false

@@ -2847,6 +2847,38 @@ zones.schkeuditz:registerTrigger('captured', function(_, zone)
 	end
 end, 'schkeuditzcaptured')
 
+-- Only watch the original flight until its first takeoff, even between mission checks.
+local function watchEventTakeoff(pending, group, native, zone, now)
+	pending[group] = {native=native, zone=zone, deadline=now + GlobalSettings.blockedDespawnTime}
+	group:HandleEvent(EVENTS.Takeoff, function(flight)
+		pending[flight] = nil
+		flight:UnHandleEvent(EVENTS.Takeoff)
+	end)
+end
+
+local function checkEventTakeoffs(pending)
+	if not next(pending) then return end
+	local now = timer.getTime()
+	for group, flight in pairs(pending) do
+		local native = flight.native
+		local units = native:isExist() and native:getUnits()
+		local finished = not units or Utils.someOfGroupInAir(native, units)
+		if finished or flight.zone.side ~= 1
+			or (now >= flight.deadline and Utils.allGroupIsLanded(native, false, units)) then
+			pending[group] = nil
+			group:UnHandleEvent(EVENTS.Takeoff)
+			if not finished then native:destroy() end
+		end
+	end
+end
+
+local mahlwinkelTakeoffs = {}
+local function launchMahlwinkelCAS(zone, name, now)
+	if zone.side ~= 1 or bc:isRunwayPlaneSpawnBlocked(zone.zone, now) then return end
+	local native = Respawn.Group(name)
+	if native then watchEventTakeoff(mahlwinkelTakeoffs, GROUP:FindByName(name), native, zone, now) end
+end
+
 Group.getByName('Mahlwinkel-arty-Attack-Group'):destroy()
 Group.getByName('Mahlwinkel-CAS-Attack-Group'):destroy()
 Group.getByName('Mahlwinkel-CAS-Attack-Group 2'):destroy()
@@ -2856,8 +2888,9 @@ zones.mahlwinkel:registerTrigger('captured', function(_, zone)
 	if kr.side == 2 and not CustomFlags['mahlwinkelcaptured'] then
 		if not IsGroupActive('Mahlwinkel-arty-Attack-Group') then
 			Respawn.Group('Mahlwinkel-arty-Attack-Group')
-			Respawn.Group('Mahlwinkel-CAS-Attack-Group')
-			Respawn.Group('Mahlwinkel-CAS-Attack-Group 2')
+			local now = timer.getTime()
+			launchMahlwinkelCAS(zones.larz, 'Mahlwinkel-CAS-Attack-Group', now)
+			launchMahlwinkelCAS(zones.tegel, 'Mahlwinkel-CAS-Attack-Group 2', now)
             CustomFlags['mahlwinkelcaptured'] = true
             timer.scheduleFunction(function()
             --trigger.action.outTextForCoalition(2, "The enemy have launched an assault on Mahlwinkel!!\n\nThey have deployed long range Artillery and unknown bandits inbound!", 30)
@@ -5679,11 +5712,11 @@ mc:trackMission({
 local FRANKFURT_COOLDOWN = 1800
 local lastFrankfurtEnd   = -FRANKFURT_COOLDOWN
 FrankfurtForce = {
-    ['Bindersleben'] = {
+    ['Bindersleben'] = { plane=true,
         ColdWarTechEra and 'Bindersleben-Attack-Frankfurt-Event ColdWar'
                        or 'Bindersleben-Attack-Frankfurt-Event'
     },
-    ['Schkeuditz'] = {
+    ['Schkeuditz'] = { plane=true,
         ColdWarTechEra and 'Schkeuditz-Frankfurt-Bomber ColdWar'
                        or 'Schkeuditz-Frankfurt-Bomber'
     },
@@ -5696,6 +5729,7 @@ for i,v in pairs(FrankfurtForce) do
 	end
 end
 local frankfurtAttackEvent = {
+	pendingTakeoffs = {},
 	id='FrankfurtAttack',
 	idleAttackIsActive = function()
 		return IsGroupActive('Frankfurt-Infantry-Attack-Group')
@@ -5714,11 +5748,17 @@ local frankfurtAttackEvent = {
 		end
 		return mc:launchIdleAttack(event, firstOwner, target, function()
 			local spawned = false
+			local now = timer.getTime()
 			for _, source in ipairs(sources) do
-				if source.zone.side == 1 then
+				if source.zone.side == 1 and (not source.groups.plane or not bc:isRunwayPlaneSpawnBlocked(source.zone.zone, now)) then
 					for _, name in ipairs(source.groups) do
 						local group = RespawnGroup(name)
-						if group then source.liveGroups[#source.liveGroups+1] = group:GetDCSObject(); spawned = true end
+						if group then
+							local native = group:GetDCSObject()
+							source.liveGroups[#source.liveGroups+1] = native
+							if source.groups.plane then watchEventTakeoff(event.pendingTakeoffs, group, native, source.zone, now) end
+							spawned = true
+						end
 					end
 				end
 			end
@@ -5728,7 +5768,8 @@ local frankfurtAttackEvent = {
 	canExecute = function(event)
 		event._launchSources, event._launchTarget = nil, nil
 		if event._idleAttackPendingLaunch then return false end
-        if timer.getTime() - lastFrankfurtEnd < FRANKFURT_COOLDOWN then return false end
+        local now = timer.getTime()
+        if now - lastFrankfurtEnd < FRANKFURT_COOLDOWN then return false end
 		if math.random(1,100) < 30 then return false end
 		
 		local target = bc:getZoneByName('Frankfurt')
@@ -5738,7 +5779,7 @@ local frankfurtAttackEvent = {
 		local sources = {}
 		for i,v in pairs(FrankfurtForce) do
 			local source = bc:getZoneByName(i)
-			if source.side == 1 then
+			if source.side == 1 and (not v.plane or not bc:isRunwayPlaneSpawnBlocked(i, now)) then
 				sources[#sources+1] = {zone=source, groups=v}
 				if not source.suspended or source._idleSuspended then canAttack = true end
 			end
@@ -5772,6 +5813,7 @@ mc:trackMission({
         end
     end,
 	isActive = function()
+		checkEventTakeoffs(frankfurtAttackEvent.pendingTakeoffs)
 		for i,v in pairs(FrankfurtForce) do
 			for _,v2 in ipairs(v) do
 				if Group.getByName(v2) then return true end
@@ -6019,6 +6061,7 @@ mc:trackMission({
 	bc:RefreshConnectionsLines("Mahlwinkel")
 	end,
 	isActive = function()
+		checkEventTakeoffs(mahlwinkelTakeoffs)
 		if CustomFlags["Mahlwinkel-arty-Attack-Group"] then return false end
 		if not ActiveMission["Mahlwinkel-arty-Attack-Group"] then return false end
 		if Group.getByName("Mahlwinkel-arty-Attack-Group") then return true end

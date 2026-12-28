@@ -7408,10 +7408,10 @@ end
 -------------------------------------------- Duhur attack ---------------------------------------------
 duhurForce = {
 	['Aleppo'] = { 'evt-aleppo-duhur-attack' , 'evt-aleppo-duhur-deploy-1', 'evt-aleppo-duhur-deploy-2', 'evt-aleppo-duhur-deploy-3'},
-	['Tabqa'] = { 'evt-tabqa-duhur-sead' },
+	['Tabqa'] = { plane=true, 'evt-tabqa-duhur-sead' },
 	['November'] = { 'evt-november-duhur-arty', 'evt-november-duhur-arty2' },
-	['Hama']            = ColdWarTechEra and { 'evt-hama-duhur-cas-coldwar' }     or { 'evt-hama-duhur-cas' },
-	['Bassel Al-Assad'] = ColdWarTechEra and { 'evt-bassel-duhur-sead-Coldwar' } or { 'evt-bassel-duhur-sead' },
+	['Hama']            = { plane=true, ColdWarTechEra and 'evt-hama-duhur-cas-coldwar' or 'evt-hama-duhur-cas' },
+	['Bassel Al-Assad'] = { plane=true, ColdWarTechEra and 'evt-bassel-duhur-sead-Coldwar' or 'evt-bassel-duhur-sead' },
 }
 for i,v in pairs(duhurForce) do
 	for _,v2 in ipairs(v) do
@@ -7419,7 +7419,33 @@ for i,v in pairs(duhurForce) do
 	end
 end
 if GlobalSettings.pvpEnabled ~= true then
+-- Only watch the original flight until its first takeoff, even between mission checks.
+local function watchEventTakeoff(pending, group, native, zone, now)
+	pending[group] = {native=native, zone=zone, deadline=now + GlobalSettings.blockedDespawnTime}
+	group:HandleEvent(EVENTS.Takeoff, function(flight)
+		pending[flight] = nil
+		flight:UnHandleEvent(EVENTS.Takeoff)
+	end)
+end
+
+local function checkEventTakeoffs(pending)
+	if not next(pending) then return end
+	local now = timer.getTime()
+	for group, flight in pairs(pending) do
+		local native = flight.native
+		local units = native:isExist() and native:getUnits()
+		local finished = not units or Utils.someOfGroupInAir(native, units)
+		if finished or flight.zone.side ~= 1
+			or (now >= flight.deadline and Utils.allGroupIsLanded(native, false, units)) then
+			pending[group] = nil
+			group:UnHandleEvent(EVENTS.Takeoff)
+			if not finished then native:destroy() end
+		end
+	end
+end
+
 local duhurAttackEvent = {
+	pendingTakeoffs = {},
 	id='duhurattack',
 	idleAttackIsActive = function()
 		return IsGroupActive('evt-duhur-inf1') or IsGroupActive('evt-duhur-inf2') or IsGroupActive('evt-duhur-inf3')
@@ -7450,13 +7476,16 @@ local duhurAttackEvent = {
 		end
 		return mc:launchIdleAttack(event, firstOwner, target, function()
 			local spawned = false
+			local now = timer.getTime()
 			for _, source in ipairs(sources) do
-				if source.zone.side == 1 and (not source.zone.suspended or source.zone._idleSuspended) then
+				if source.zone.side == 1 and (not source.zone.suspended or source.zone._idleSuspended)
+					and (not source.groups.plane or not bc:isRunwayPlaneSpawnBlocked(source.zone.zone, now)) then
 					for _, name in ipairs(source.groups) do
 						local group = RespawnGroup(name)
 						if group then
 							local native = group:GetDCSObject()
 							source.liveGroups[#source.liveGroups+1] = native
+							if source.groups.plane then watchEventTakeoff(event.pendingTakeoffs, group, native, source.zone, now) end
 							if name == 'evt-november-duhur-arty2' or source.zone.zone == 'Hama' or source.zone.zone == 'Tabqa' then
 								source.papaGroups[#source.papaGroups+1] = native
 							end
@@ -7479,7 +7508,10 @@ local duhurAttackEvent = {
 		local sources = {}
 		for i,v in pairs(duhurForce) do
 			local zone = bc:getZoneByName(i)
-			if zone.side == 1 and (not zone.suspended or zone._idleSuspended) then sources[#sources+1] = {zone=zone, groups=v} end
+			if zone.side == 1 and (not zone.suspended or zone._idleSuspended)
+				and (not v.plane or not bc:isRunwayPlaneSpawnBlocked(i)) then
+				sources[#sources+1] = {zone=zone, groups=v}
+			end
 			
 			for _,v2 in ipairs(v) do
 				if Group.getByName(v2) then return false end
@@ -7508,6 +7540,7 @@ mc:trackMission({
         end
     end,
     isActive = function()
+        checkEventTakeoffs(duhurAttackEvent.pendingTakeoffs)
         for i, v in pairs(duhurForce) do
             for _, v2 in ipairs(v) do
                 if Group.getByName(v2) then return true end

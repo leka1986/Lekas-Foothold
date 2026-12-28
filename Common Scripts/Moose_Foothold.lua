@@ -35109,7 +35109,7 @@ self:T("Create Runway: name = "..name)
 local bearing=-1*course
 local heading=math.deg(bearing)
 local runway={}
-local namefromheading=math.floor(heading/10)
+local namefromheading=math.floor((heading%360)/10)
 if self.AirbaseName==AIRBASE.Syria.Beirut_Rafic_Hariri and math.abs(namefromheading-name)>1 then
 runway.name=string.format("%02d",tonumber(namefromheading))
 else

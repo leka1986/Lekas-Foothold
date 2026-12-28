@@ -1114,6 +1114,14 @@ local function safeGet(func, default)
     return success and result or default
 end
 
+-- Filter the damaged vehicle only. Static objects can share a vehicle descriptor.
+local function skipBlueGroundEffects(unit, unitCategory, objectCategory)
+    return unitCategory == Unit.Category.GROUND_UNIT
+        and (objectCategory or Object.getCategory(unit)) == Object.Category.UNIT
+        and GlobalSettings.pvpEnabled ~= true
+        and unit:getCoalition() == coalition.side.BLUE
+end
+
 local function killfeedRetentionSeconds()
     return math.max(
         splash_damage_options.killfeed_splashdelay or 0,
@@ -2480,13 +2488,14 @@ function triggerGiantExplosion(params)
         local ifFound = function(foundObject)
             if foundObject:isExist() then
                 local category = foundObject:getCategory()
-                if (category == Object.Category.UNIT and foundObject:getDesc().category == Unit.Category.GROUND_UNIT) or
+                local desc = category == Object.Category.UNIT and foundObject:getDesc()
+                if (desc and desc.category == Unit.Category.GROUND_UNIT and not skipBlueGroundEffects(foundObject, desc.category, category)) or
                    category == Object.Category.STATIC then
                     table.insert(preExplosionTargets, {
                         name = foundObject:getTypeName(),
                         health = foundObject:getLife() or 0,
                         position = foundObject:getPoint(),
-                        maxHealth = (category == Object.Category.UNIT and foundObject:getDesc().life) or foundObject:getLife() or 0,
+                        maxHealth = (desc and desc.life) or foundObject:getLife() or 0,
                         unit = foundObject
                     })
                 end
@@ -3180,6 +3189,7 @@ function track_wpns()
                                                         distance = distance,
                                                         id = foundObject:getID(),
                                                         unitName = foundObject:getName() or "Unknown",
+                                                        unitCategory = desc and desc.category,
                                                         unit = foundObject
                                                     }
                                                     postExplosionTargets[#postExplosionTargets + 1] = target
@@ -3217,7 +3227,7 @@ function track_wpns()
                                             elseif healthPercent < splash_damage_options.cargo_damage_threshold then
                                                 -- Trigger effects for units below threshold if in cargoUnits
                                                 local cargoData = splash_damage_options.enable_cargo_effects and not processedCookoffs[preTarget.id] and cargoUnits[preTarget.name]
-                                                if cargoData then
+                                                if cargoData and not skipBlueGroundEffects(postTarget.unit, postTarget.unitCategory, Object.Category.UNIT) then
                                                     markProcessedCookoff(preTarget.id)
                                                     if not CargoCookoffPendingTable[preTarget.id] then
                                                         CargoCookoffPendingTable[preTarget.id] = {
@@ -3261,7 +3271,7 @@ function track_wpns()
                                                               "SURVIVED (Health: " .. postTarget.health .. ")")
                                                 -- Trigger effects for new units below threshold if in cargoUnits
                                                 local cargoData = splash_damage_options.enable_cargo_effects and status == "WAS DAMAGED BELOW THRESHOLD" and not processedCookoffs[postTarget.id] and cargoUnits[postTarget.name]
-                                                if cargoData then
+                                                if cargoData and not skipBlueGroundEffects(postTarget.unit, postTarget.unitCategory, Object.Category.UNIT) then
                                                     markProcessedCookoff(postTarget.id)
                                                     if not CargoCookoffPendingTable[postTarget.id] then
                                                         CargoCookoffPendingTable[postTarget.id] = {
@@ -4204,11 +4214,13 @@ function logEvent(eventName, eventData)
 		
 		
 		--Process GU_Explode_on_Death for ground units
+		local skipGroundEffects
 		if splash_damage_options.GU_Explode_on_Death and (eventName == "HIT" or eventName == "DEAD") then
 			local unitPosition, rawCoords
 			local unit = eventName == "DEAD" and eventData.initiator or eventData.target
 			unitDesc = safeGet(function() return unit:getDesc() end, false)
-			if unitDesc and unitDesc.category == Unit.Category.GROUND_UNIT then
+			skipGroundEffects = unitDesc and skipBlueGroundEffects(unit, unitDesc.category)
+			if unitDesc and unitDesc.category == Unit.Category.GROUND_UNIT and not skipGroundEffects then
 			--local status, err = pcall(function()
 			do
 				if unitID == nil then
@@ -4340,7 +4352,7 @@ function logEvent(eventName, eventData)
     end
 	
 		--Process Cargo Cookoff units
-		if splash_damage_options.enable_cargo_effects then
+		if splash_damage_options.enable_cargo_effects and not skipGroundEffects then
 			local unit = eventName == "DEAD" and eventData.initiator or eventData.target
 			if unitID == nil then
 				unitID = safeGet(function() return unit:getID() end, "unavailable")
@@ -4350,6 +4362,7 @@ function logEvent(eventName, eventData)
 			if unitID == "unavailable" or processedCookoffs[unitID] then return end
 			if unitDesc == nil then
 				unitDesc = safeGet(function() return unit:getDesc() end, false)
+				if unitDesc and skipBlueGroundEffects(unit, unitDesc.category) then return end
 			end
 			unitName = tostring(unitName)
 			local cargoData = cargoUnits[unitType]
@@ -4360,6 +4373,9 @@ function logEvent(eventName, eventData)
 					and (attrs.Tanks or attrs.IFV or attrs.Artillery or attrs.MLRS or attrs["SAM LL"])
 			end
 			if isCargoCandidate then
+				-- A named cargo vehicle can still qualify after its descriptor is gone.
+				if not unitDesc and Object.getCategory(unit) == Object.Category.UNIT
+					and skipBlueGroundEffects(unit, Unit.getCategoryEx(unit), Object.Category.UNIT) then return end
 				if eventPosition == nil then
 				    eventPosition = safeGet(function() return unit:getPosition().p end, false) or false
 				end
@@ -4686,7 +4702,7 @@ function blastWave(_point, _radius, weapon, power, isShapedCharge)
                         if splash_damage_options.enable_cargo_effects and healthPercent <= splash_damage_options.cargo_damage_threshold then
                             local typeName = obj:getTypeName()
                             local cargoData = cargoUnits[typeName]
-                            if cargoData then
+                            if cargoData and not skipBlueGroundEffects(obj, descCategory) then
                                 local cargoPower = power
                                 table.insert(cargoEffectsQueue, {
                                     name = typeName,
