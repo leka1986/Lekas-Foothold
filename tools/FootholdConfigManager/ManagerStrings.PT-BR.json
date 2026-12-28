@@ -2565,7 +2565,7 @@
   "Source:Open a Config to use saved profiles, Mission options, or Config updates.": "Abra um Config para usar perfis salvos, “Opções da missão” ou atualizações de Config.",
   "Source:Open mission folder": "Abrir pasta da missão",
   "Source:Open the result folder when finished": "Abrir a pasta de destino ao terminar",
-  "Source:Other missions can be selected for deletion, but cannot receive script updates.": "As outras missões podem ser selecionadas para exclusão. Elas não admitem atualizações de scripts.",
+  "Source:Select an “Already updated” original to create another copy. Unsupported missions can only be deleted.": "Selecione um original marcado como “Já atualizado” para criar outra cópia. Missões incompatíveis só podem ser excluídas.",
   "Source:Preparing mission downloads…": "Preparando os downloads das missões…",
   "Source:Recycled: {0}": "Movido para a Lixeira: {0}",
   "Source:Save ZIPs": "Salvar arquivos ZIP",

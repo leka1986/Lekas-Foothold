@@ -2565,7 +2565,7 @@
   "Source:Open a Config to use saved profiles, Mission options, or Config updates.": "Kayıtlı profilleri, “Görev seçenekleri”ni veya Config güncellemelerini kullanmak için bir Config açın.",
   "Source:Open mission folder": "Görev klasörünü aç",
   "Source:Open the result folder when finished": "İşlem bitince sonuç klasörünü aç",
-  "Source:Other missions can be selected for deletion, but cannot receive script updates.": "Diğer görevler silinmek üzere seçilebilir. Bu görevlerin betikleri güncellenemez.",
+  "Source:Select an “Already updated” original to create another copy. Unsupported missions can only be deleted.": "Başka bir kopya oluşturmak için “Zaten güncellendi” olarak işaretli orijinal dosyayı seçin. Desteklenmeyen görevler yalnızca silinebilir.",
   "Source:Preparing mission downloads…": "Görev indirmeleri hazırlanıyor…",
   "Source:Recycled: {0}": "Geri Dönüşüm Kutusu’na taşındı: {0}",
   "Source:Save ZIPs": "ZIP dosyalarını kaydet",

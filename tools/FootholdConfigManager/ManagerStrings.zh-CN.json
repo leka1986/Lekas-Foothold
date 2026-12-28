@@ -2565,7 +2565,7 @@
   "Source:Open a Config to use saved profiles, Mission options, or Config updates.": "打开 Config 即可使用已保存的配置方案、“任务选项”或 Config 更新。",
   "Source:Open mission folder": "打开任务文件夹",
   "Source:Open the result folder when finished": "完成后打开结果文件夹",
-  "Source:Other missions can be selected for deletion, but cannot receive script updates.": "可选择其他任务进行删除，但无法更新这些任务的脚本。",
+  "Source:Select an “Already updated” original to create another copy. Unsupported missions can only be deleted.": "选择标记为“已更新”的原始任务可再创建一份副本。不支持的任务只能删除。",
   "Source:Preparing mission downloads…": "正在准备下载任务…",
   "Source:Recycled: {0}": "已移至回收站：{0}",
   "Source:Save ZIPs": "保存 ZIP 文件",

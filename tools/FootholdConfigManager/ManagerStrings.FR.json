@@ -2565,7 +2565,7 @@
   "Source:Open a Config to use saved profiles, Mission options, or Config updates.": "Ouvrez un Config pour utiliser les profils enregistrés, les « Options de mission » ou les mises à jour du Config.",
   "Source:Open mission folder": "Ouvrir le dossier de la mission",
   "Source:Open the result folder when finished": "Ouvrir le dossier de destination à la fin",
-  "Source:Other missions can be selected for deletion, but cannot receive script updates.": "Les autres missions peuvent être sélectionnées pour être supprimées. Elles ne peuvent pas recevoir de mises à jour des scripts.",
+  "Source:Select an “Already updated” original to create another copy. Unsupported missions can only be deleted.": "Sélectionnez un original marqué « Déjà mis à jour » pour créer une autre copie. Les missions non prises en charge peuvent uniquement être supprimées.",
   "Source:Preparing mission downloads…": "Préparation du téléchargement des missions…",
   "Source:Recycled: {0}": "Déplacé dans la Corbeille : {0}",
   "Source:Save ZIPs": "Enregistrer les fichiers ZIP",

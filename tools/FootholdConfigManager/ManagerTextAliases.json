@@ -2474,7 +2474,7 @@
   "Ui.Common.OpenAConfigToUseSavedProfilesMission": "Open a Config to use saved profiles, Mission options, or Config updates.",
   "Ui.Common.OpenMissionFolder": "Open mission folder",
   "Ui.Common.OpenTheResultFolderWhenFinished": "Open the result folder when finished",
-  "Ui.Common.OtherMissionsCanBeSelectedForDeletionBut": "Other missions can be selected for deletion, but cannot receive script updates.",
+  "Ui.Common.OtherMissionsCanBeSelectedForDeletionBut": "Select an “Already updated” original to create another copy. Unsupported missions can only be deleted.",
   "Ui.Common.PreparingMissionDownloads": "Preparing mission downloads…",
   "Ui.Common.Recycled0": "Recycled: {0}",
   "Ui.Common.SaveZIPs": "Save ZIPs",

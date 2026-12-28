@@ -1136,7 +1136,7 @@ internal sealed partial class MainForm
         _missionFilesSourceError = MissionFilesLabel("", .92f);
         _missionFilesSourceError.Visible = false;
         AddMissionFilesControl(_missionFilesLeft, _missionFilesSourceError);
-        AddMissionFilesControl(_missionFilesLeft, LocalizedMissionFilesLabel("Other missions can be selected for deletion, but cannot receive script updates.", .92f));
+        AddMissionFilesControl(_missionFilesLeft, LocalizedMissionFilesLabel("Select an “Already updated” original to create another copy. Unsupported missions can only be deleted.", .92f));
         AddMissionFilesControl(_missionFilesCard, LocalizedMissionFilesLabel("Create updated copies", 1.2f, FontStyle.Bold));
         AddMissionFilesControl(_missionFilesCard, LocalizedMissionFilesLabel("Output location", 1, FontStyle.Bold));
         AddMissionFilesControl(_missionFilesCard, LocalizedMissionFilesLabel("Beside each original mission\nEach instance keeps its own Missions folder."));
@@ -1379,7 +1379,7 @@ internal sealed partial class MainForm
             try
             {
                 row.Name.Text = candidate.FriendlyName; row.File.Text = Path.GetFileName(path); row.Status.Text = MissionFilesRowStatus(candidate);
-                var compatible = candidate.State == FileUpdateInspectionState.Compatible;
+                var compatible = candidate.CanCreateCopy;
                 WeatherCheckBox? Approval(WeatherCheckBox? box, bool needed, string id, string label)
                 {
                     if (!compatible || !needed)
@@ -1434,7 +1434,7 @@ internal sealed partial class MainForm
                     else warningText += ManagerLocalization.Translate("New aircraft settings detected") + " · "
                         + string.Join(", ", candidate.AircraftSettings.Select(label => ManagerLocalization.Translate(label)));
                 }
-                if (candidate.State == FileUpdateInspectionState.Compatible && candidate.EmbeddedConfigChanges is int count)
+                if (compatible && candidate.EmbeddedConfigChanges is int count)
                 {
                     if (warningText.Length > 0) warningText += Environment.NewLine;
                     warningText += ManagerLocalization.Translate("Modified embedded Config detected");
@@ -1453,7 +1453,7 @@ internal sealed partial class MainForm
                 row.Warning.Visible = warningText.Length > 0;
                 _toolTip.SetToolTip(row.Status, candidate.Reason);
                 row.Check.Enabled = candidate.IsCurrentVersion ? candidate.ProposedOutputName is not null
-                    : candidate.SourceIdentity is not null || candidate.State == FileUpdateInspectionState.Compatible && candidate.ProposedOutputName is not null;
+                    : candidate.SourceIdentity is not null || compatible;
                 if (!row.Check.Enabled) _missionFilesState.Selected.Remove(path);
             }
             finally { row.Surface.ResumeLayout(false); }
@@ -1488,14 +1488,18 @@ internal sealed partial class MainForm
             ? ManagerLocalization.Translate("Custom review")
         : candidate.State == FileUpdateInspectionState.Updated ? ManagerLocalization.Translate("Already updated") : MissionFilesStateCaption(candidate.State);
 
+    private bool CanBulkSelectMissionFile(FileUpdateInspection candidate) => candidate.IsCurrentVersion
+        ? _missionFilesState.ShowInstalled && candidate.ProposedOutputName is not null
+        : candidate.State != FileUpdateInspectionState.Updated && (candidate.CanCreateCopy
+            || _missionFilesState.ShowOtherMissions && candidate.SourceIdentity is not null);
+
     private void SelectMissionFiles(bool selected, string? groupId = null)
     {
         foreach (var (path, candidate) in _missionFilesState.Candidates)
         {
             if (groupId is not null && (candidate.IsCurrentVersion ? "installed:" + candidate.GroupId : candidate.GroupId) != groupId) continue;
-            if (selected && (candidate.ProposedOutputName is not null && (candidate.IsCurrentVersion
-                ? _missionFilesState.ShowInstalled : candidate.State == FileUpdateInspectionState.Compatible)
-                || _missionFilesState.ShowOtherMissions && !candidate.IsCurrentVersion && candidate.SourceIdentity is not null))
+            if (selected && candidate is { State: FileUpdateInspectionState.Updated, IsCurrentVersion: false }) continue;
+            if (selected && CanBulkSelectMissionFile(candidate))
                 _missionFilesState.Selected.Add(path);
             else _missionFilesState.Selected.Remove(path);
         }
@@ -1554,8 +1558,7 @@ internal sealed partial class MainForm
             {
                 var installedGroup = id.StartsWith("installed:", StringComparison.Ordinal);
                 var eligible = _missionFilesState.Candidates.Where(pair => (pair.Value.IsCurrentVersion ? "installed:" + pair.Value.GroupId : pair.Value.GroupId) == id
-                    && (pair.Value.ProposedOutputName is not null && (installedGroup || pair.Value.State == FileUpdateInspectionState.Compatible)
-                        || _missionFilesState.ShowOtherMissions && !pair.Value.IsCurrentVersion && pair.Value.SourceIdentity is not null)).Select(pair => pair.Key).ToArray();
+                    && CanBulkSelectMissionFile(pair.Value)).Select(pair => pair.Key).ToArray();
                 group.Surface.Visible = installedGroup ? _missionFilesState.ShowInstalled : eligible.Length > 0 || _missionFilesState.ShowOtherMissions;
                 var count = eligible.Count(_missionFilesState.Selected.Contains);
                 group.Check.Enabled = eligible.Length > 0 && !_missionDownloadBusy && !_configLoadingOperation;
@@ -1583,7 +1586,8 @@ internal sealed partial class MainForm
                 _missionFilesInstalledToggle.Width = TextRenderer.MeasureText(showInstalled, _missionFilesInstalledToggle.Font).Width + Zoomed(28);
             }
             var updatePaths = _missionFilesState.Selected.Where(path => _missionFilesState.Candidates[path] is { ProposedOutputName: not null } candidate
-                && (candidate.IsCurrentVersion || candidate.State == FileUpdateInspectionState.Compatible)).ToArray();
+                && (candidate.IsCurrentVersion || candidate.CanCreateCopy)
+                && _missionFilesPreparation?.Compatible.ContainsKey(path) == true).ToArray();
             var reinstalls = updatePaths.Count(path => _missionFilesState.Candidates[path].IsCurrentVersion);
             var canUseWarehouses = updatePaths.Length > 0 && updatePaths.Length == _missionFilesState.Selected.Count
                 && updatePaths.All(path => _missionFilesPreparation?.Compatible.GetValueOrDefault(path)?.Warehouse is not null);

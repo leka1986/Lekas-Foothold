@@ -16,6 +16,9 @@ internal sealed record FileUpdateInspection(string Path, string GroupId, string 
     internal IReadOnlyList<string> AircraftSettings { get; init; } = [];
     internal MissionLayout.AircraftRoster Roster { get; init; }
     internal string CustomReview { get; init; } = "";
+    // An updated older source still has its verified copy plan. Installed missions use a separate path.
+    internal bool CanCreateCopy => !IsCurrentVersion && ProposedOutputName is not null
+        && State is FileUpdateInspectionState.Compatible or FileUpdateInspectionState.Updated;
     internal bool NeedsReview => EmbeddedConfigChanges is not null || AircraftSettings.Count>0 ||
         CustomScripts.Count>0 || Roster.HasChanges || CustomReview.Length>0;
     internal IReadOnlyList<string> CustomScripts { get; init; } = [];
@@ -23,7 +26,7 @@ internal sealed record FileUpdateInspection(string Path, string GroupId, string 
     {
         get
         {
-            if (State != FileUpdateInspectionState.Compatible || CustomScripts.Count == 0) return "";
+            if (!CanCreateCopy || CustomScripts.Count == 0) return "";
             var title = CustomScripts.Count == 1
                 ? ManagerLocalization.Translate("Custom Lua script detected")
                 : ManagerLocalization.Translate("Custom Lua scripts detected");

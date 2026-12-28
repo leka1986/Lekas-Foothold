@@ -1,4 +1,9 @@
-# Foothold Config Manager 2.8.7
+# Foothold Config Manager 2.8.8
+
+**2.8.8**
+
+- Fixed **Update existing missions** being unavailable before a scan or when the scan found no compatible missions.
+- Added the option to select a verified original marked **Already updated** and create another copy under a different name. **Select all** skips these originals.
 
 **2.8.7**
 

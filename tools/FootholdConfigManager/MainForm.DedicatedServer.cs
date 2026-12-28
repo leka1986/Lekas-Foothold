@@ -117,7 +117,7 @@ internal sealed partial class MainForm
         foreach (var path in _missionFilesState.Selected)
         {
             if (!_missionFilesState.Candidates.TryGetValue(path, out var candidate)
-                || candidate is not { State: FileUpdateInspectionState.Compatible, ProposedOutputName: not null }
+                || !candidate.CanCreateCopy
                 || !preparation.Compatible.TryGetValue(path, out var source)) continue;
             foreach (var proof in _dedicatedVerifiedTargets)
                 if (proof.Target.Id == candidate.GroupId && DcsDedicatedServerService.ContainsPath(proof.Target.MissionsDirectory, path)

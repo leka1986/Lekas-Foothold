@@ -517,8 +517,7 @@ internal sealed partial class MainForm
         var canOpenFiles = filesAvailable && MissionFilesOpenRequested is not null
             && !_updatesBusy && !_missionDownloadBusy && !_updatesInstalling && !_configLoadingOperation;
         _missionFilesUpdatesOpen!.Visible = true;
-        _missionFilesUpdatesOpen.Enabled = canOpenFiles && preparation is not null
-            && (preparation.Rows.Count > 0 || preparation.Groups.Any(group => group.HasDcsServerBotFolder));
+        _missionFilesUpdatesOpen.Enabled = canOpenFiles;
         ((PreviewButton)_missionFilesUpdatesOpen).AccentOutline = compatibleCount > 0;
         _missionFilesUpdatesAddFolder!.Enabled = _missionFilesUpdatesAddMiz!.Enabled = _missionFilesUpdatesAutoScan!.Enabled;
         _missionFilesUpdatesCheckMissions!.Enabled = canOpenFiles && (roots.Length > 0 || externalPaths.Length > 0);
