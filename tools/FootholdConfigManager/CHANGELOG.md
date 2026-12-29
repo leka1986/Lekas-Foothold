@@ -1,4 +1,8 @@
-# Foothold Config Manager 2.8.8
+# Foothold Config Manager 2.8.9
+
+**2.8.9**
+
+- Fixed files-only updates showing **Unknown** or requesting custom review when a previous update saved the same SAM formations in a different order.
 
 **2.8.8**
 

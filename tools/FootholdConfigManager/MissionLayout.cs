@@ -131,8 +131,15 @@ internal sealed partial class MissionLayout
     {
         Table result=new();
         foreach (var (k,v) in doc)
-            if (k is "theatre" or "version" || Blocks.Contains(k) || (!ignoreFormations && k is FormationKey))
+            if (k is "theatre" or "version" || Blocks.Contains(k))
                 result.Add(k,v);
+        if (!ignoreFormations && doc.ContainsKey(FormationKey))
+        {
+            // Waypoints reference names. An earlier update can append these in a different order.
+            Table byName=new();
+            foreach (var (name,entry) in Formations(doc)) byName.Add(name,entry.Definition);
+            result.Add(FormationKey,byName);
+        }
         return result;
     }
 
