@@ -3530,8 +3530,8 @@ local function processSplashKillfeed()
             if isFootholdRewardPlayer(playerName) and statName and points then
                 bc:addTempStat(playerName, statName, 1)
                 bc:addContribution(playerName, 2, points)
-                bc:registerCasMissionKill(playerName, entry.unitName)
-                bc:registerSeadMissionKill(playerName, entry.unitName, statName)
+                local _, crew, plist, participants, crewsByName, aliveSnapshot = bc:registerCasMissionKill(playerName, entry.unitName, nil, nil, nil, nil, nil, coalition.side.BLUE)
+                bc:registerSeadMissionKill(playerName, entry.unitName, statName, crew, plist, participants, crewsByName, aliveSnapshot, coalition.side.BLUE)
                 local mt = MissionTargets[entry.unitName]
                 if mt then
                     bc:registerMissionTargetKill(playerName, 2, entry.unitName, mt)

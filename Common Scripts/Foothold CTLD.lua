@@ -422,9 +422,14 @@ function Foothold_ctld.RegisterActivationCargo(ctld)
   local name = "Airbase Activation Kit"
   ctld.skipSavedCrates = ctld.skipSavedCrates or {}
   ctld.skipSavedCrates[name] = true
+  ctld.airbaseKitByType = {}
   local function add(count, mass, shape, types)
     ctld:AddCratesCargo(name, {}, CTLD_CARGO.Enum.STATIC, count, mass, nil,
-      name, false, nil, types, "Cargos", shape)
+      name, true, nil, types, "Cargos", shape)
+    local kit = ctld.Cargo_Crates[#ctld.Cargo_Crates]
+    for _, unitType in ipairs(types) do
+      ctld.airbaseKitByType[unitType] = kit
+    end
   end
   add(1, 4000, "iso_container_small", {"C-130J-30"})
   add(2, 2300, "ammo_cargo", {"Mi-8MT"})
@@ -434,16 +439,14 @@ function Foothold_ctld.RegisterActivationCargo(ctld)
   add(1, 2000, "ammo_cargo", {"UH-60L_DAP", "UH-60L"})
   add(1, 350, "ammo_cargo", {"SA342L"})
 
-  -- The Gazelle normally has no crate menu. Offer just the physical sling load.
-  if ctld.coalition == coalition.side.BLUE then
-    local gazelleKit = ctld.Cargo_Crates[#ctld.Cargo_Crates]
-    local refresh = ctld._RefreshLoadCratesMenu
-    function ctld:_RefreshLoadCratesMenu(group, unit)
-      if group.CTLDTopmenu and unit:GetTypeName() == "SA342L" and not self.UnitTypeCapabilities.SA342L.crates then
-        MENU_GROUP_COMMAND:New(group, self:_GetCargoDisplayNameForGroup(name, group), group.CTLDTopmenu, self._GetCrateQuantity, self, group, unit, gazelleKit, 1)
-      end
-      return refresh(self, group, unit)
+  -- CTLD replaces its quantity menu index on rebuild. Keep the C-130 capacity buttons current.
+  local refresh = ctld._RefreshLoadCratesMenu
+  function ctld:_RefreshLoadCratesMenu(group, unit)
+    local logistics = group.CTLDTopmenu and group.CTLDTopmenu.ParentMenu
+    if logistics and logistics.airbaseKitMenu and group.CTLD_CrateMenus then
+      group.CTLD_CrateMenus[name] = logistics.airbaseKitMenu
     end
+    return refresh(self, group, unit)
   end
   Foothold_ctld.InstallAirbaseKitMenu(ctld)
 end
@@ -13065,8 +13068,8 @@ do
       -- Run both schedules from one timer. A nil filter checks both cargo types.
       local firstCheck = timer.getTime() + 15
       timer.scheduleFunction(function(schedule, time)
-        local ordinaryDue = time >= schedule.ordinary
-        local c130Due = time >= schedule.c130
+        local ordinaryDue = time + 0.000001 >= schedule.ordinary
+        local c130Due = time + 0.000001 >= schedule.c130
         if ordinaryDue then schedule.ordinary = time + interval end
         if c130Due then schedule.c130 = time + 3 end
 

@@ -108122,11 +108122,15 @@ function LogisticCommander:_handleBirth(event, un, player, unitName, groupObj, g
                         if playerCoalition == coalition.side.BLUE and unitType == "C-130J-30" and staticCtld and staticCtld.specialDelivery then
                             staticCtld.specialDelivery.addMenu(groupid,groupname,nil,cargomenu)
                         end
-                        if staticCtld and staticCtld.Cargo_Statics and WarehouseLogistics == true then
-							missionCommands.addCommandForGroup(groupid, T:Get("LOGISTICS_SUPPLIES_HELP"), cargomenu, function()
-								local txt = T:Get("LOGISTICS_OVERVIEW_HELP")
-								trigger.action.outTextForGroup(groupid, txt, 45)
-							end)
+                        local airbaseKit = staticCtld and staticCtld.airbaseKitByType and staticCtld.airbaseKitByType[unitType]
+                        local showStatics = staticCtld and staticCtld.Cargo_Statics and WarehouseLogistics == true
+                        if showStatics or airbaseKit then
+							if showStatics then
+								missionCommands.addCommandForGroup(groupid, T:Get("LOGISTICS_SUPPLIES_HELP"), cargomenu, function()
+									local txt = T:Get("LOGISTICS_OVERVIEW_HELP")
+									trigger.action.outTextForGroup(groupid, txt, 45)
+								end)
+							end
 						
 							self.staticMenus = self.staticMenus or {}
 							self.staticMenus[groupid] = self.staticMenus[groupid] or {}
@@ -108210,6 +108214,7 @@ function LogisticCommander:_handleBirth(event, un, player, unitName, groupObj, g
                                     if staticUnit then
                                         local mSet = MENU_GROUP:New(mooseGroup, title, parentMenu)
                                         staticCtld:_AddCrateQuantityMenus(mooseGroup, staticUnit, mSet, cargoObj, crateStockSummary)
+                                        return mSet
                                     end
                                 else
                                     local function handler()
@@ -108222,9 +108227,20 @@ function LogisticCommander:_handleBirth(event, un, player, unitName, groupObj, g
                                 end
                             end
 
-							for _, cargoObj in pairs(staticCtld.Cargo_Statics) do
-								if cargoObj and (not pvpRedStatics or cargoObj.Subcategory == "Zone supplies" or cargoObj.Subcategory == "Warehouse") then
-									addStaticCommand(cargoObj)
+							if showStatics then
+								for _, cargoObj in pairs(staticCtld.Cargo_Statics) do
+									if cargoObj and (not pvpRedStatics or cargoObj.Subcategory == "Zone supplies" or cargoObj.Subcategory == "Warehouse") then
+										addStaticCommand(cargoObj)
+									end
+								end
+							end
+							if airbaseKit then
+								local kitMenu = addStaticCommand(airbaseKit)
+								if kitMenu and staticCtld:IsC130J(staticUnit) then
+									cargomenuObj.airbaseKitMenu = kitMenu
+									if mooseGroup.CTLD_CrateMenus then
+										mooseGroup.CTLD_CrateMenus[airbaseKit.Name] = kitMenu
+									end
 								end
 							end
 							
