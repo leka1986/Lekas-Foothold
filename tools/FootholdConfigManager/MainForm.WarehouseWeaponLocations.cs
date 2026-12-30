@@ -22,48 +22,67 @@ internal sealed partial class MainForm
         (() => ManagerLocalization.Translate("Shells"), "weapons.shells."),
         (() => ManagerLocalization.Translate("Torpedoes"), "weapons.torpedoes.")
     ];
-    private sealed record EquipmentSearchEntry(string Label, string SearchId, string SearchNames = "");
-    private static readonly Lazy<Dictionary<string, EquipmentSearchEntry>> BuiltInWarehouseWeapons = new(() =>
+    private sealed record EquipmentSearchEntry(string Label, string SearchId, string SearchNames = "",
+        string Aircraft = "", Dictionary<string, string>? MountAircraft = null)
     {
-        using var stream = typeof(MainForm).Assembly.GetManifestResourceStream("FootholdConfigManager.WarehouseWeaponIds")
-            ?? throw new InvalidOperationException("The warehouse weapon picker catalog is missing.");
-        using var reader = new StreamReader(stream);
-        using var aircraftStream = typeof(MainForm).Assembly.GetManifestResourceStream("FootholdConfigManager.WarehouseWeaponAircraft")
-            ?? throw new InvalidOperationException("The warehouse aircraft search data is missing.");
-        using var aircraftReader = new StreamReader(aircraftStream);
-        var aircraftByWeapon = aircraftReader.ReadToEnd()
-            .Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
-            .Select(line => line.Split('\t'))
-            .ToDictionary(fields => fields[0], fields => fields.Skip(1).SelectMany(AircraftSearchTerms), StringComparer.Ordinal);
-        return reader.ReadToEnd().Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
-            .Select(line => line.Split('\t', StringSplitOptions.TrimEntries))
-            .Where(fields => fields[0] is not ("weapons.adapters." or "weapons.containers."))
-            .DistinctBy(fields => fields[0], StringComparer.Ordinal)
-            .ToDictionary(fields => fields[0], fields =>
-            {
-                // Each line contains the exact DCS ID, then an optional loadout name and search aliases.
-                var label = fields.Length > 1 ? fields[1] : WarehouseWeaponName(fields[0]);
-                var names = string.Join("|", new[] { label }.Concat(fields.Skip(2))
-                    .Concat(aircraftByWeapon.GetValueOrDefault(fields[0]) ?? [])
-                    .Select(NormalizeEquipmentSearch).Distinct(StringComparer.Ordinal));
-                return new EquipmentSearchEntry(label, NormalizeEquipmentSearch(fields[0]), "|" + names + "|");
-            }, StringComparer.Ordinal);
-    });
+        internal bool MatchesStore(string term) =>
+            SearchNames.Contains(term, StringComparison.Ordinal) || SearchId.Contains(term, StringComparison.Ordinal);
+    }
+    private static readonly Lazy<ReleaseWeaponCatalog> BuiltInWarehouseWeapons = new(() => ReleaseWeaponCatalog.WithSearchData(null));
+
+    private static EquipmentSearchEntry WeaponSearchEntry(string id, WeaponDetails? details,
+        Dictionary<string, string[]>? mounts, HashSet<string> aircraftTerms)
+    {
+        static string IndexNames(IEnumerable<string> names) =>
+            "|" + string.Join("|", names.Select(NormalizeEquipmentSearch).Distinct(StringComparer.Ordinal)) + "|";
+
+        var label = details?.Label ?? WarehouseWeaponName(id);
+        var terms = new[] { label }.Concat(details?.Aliases ?? []);
+        var aircraft = (details?.Aircraft ?? []).SelectMany(WeaponAircraftTerms).Select(NormalizeEquipmentSearch)
+            .Distinct(StringComparer.Ordinal).ToArray();
+        aircraftTerms.UnionWith(aircraft);
+        return new EquipmentSearchEntry(label, NormalizeEquipmentSearch(id), IndexNames(terms), "|" + string.Join("|", aircraft) + "|",
+            mounts?.ToDictionary(pair => "weapons." + pair.Key + ".", pair => IndexNames(pair.Value.SelectMany(WeaponAircraftTerms))));
+    }
 
     private sealed class WeaponPickerCatalog
     {
         internal ReleaseWeaponCatalog? Release { get; }
         internal Dictionary<string, EquipmentSearchEntry> Entries { get; }
+        internal HashSet<string> AircraftTerms { get; } = new(StringComparer.Ordinal);
+        internal int MaxAircraftTerm { get; }
+        internal Dictionary<string, HashSet<string>> RocketPods { get; } = new(StringComparer.Ordinal);
         internal Lazy<string[]> Ids { get; }
         internal Lazy<EquipmentSearch<StringListBucketItem>> Index { get; }
 
         internal WeaponPickerCatalog(ReleaseWeaponCatalog? release)
         {
             Release = release;
-            Entries = new(BuiltInWarehouseWeapons.Value, StringComparer.Ordinal);
-            if (release is not null)
-                foreach (var id in release.WeaponIds)
-                    Entries.TryAdd(id, new EquipmentSearchEntry(WarehouseWeaponName(id), NormalizeEquipmentSearch(id)));
+            var local = BuiltInWarehouseWeapons.Value;
+            Entries = new(StringComparer.Ordinal);
+            foreach (var id in local.WeaponIds.Concat(release?.WeaponIds ?? []).Concat(release?.Metadata?.Keys.AsEnumerable() ?? [])
+                .Concat(release?.Supplemental?.Keys.AsEnumerable() ?? [])
+                .Distinct(StringComparer.Ordinal))
+            {
+                var published = release?.Metadata?.GetValueOrDefault(id) ?? release?.Supplemental?.GetValueOrDefault(id);
+                var embedded = local.Metadata!.GetValueOrDefault(id);
+                // Older caches predate the expanded loadout names and aircraft links.
+                var useEmbedded = published is null || release?.Supplemental is null && embedded is not null;
+                var details = useEmbedded ? embedded : published;
+                var mounts = (useEmbedded ? local : release)?.Mounts?.GetValueOrDefault(id);
+                var entry = WeaponSearchEntry(id, details, mounts, AircraftTerms);
+                Entries.Add(id, entry);
+                if (mounts?.GetValueOrDefault("nurs") is { } carriers)
+                {
+                    // Pods can share ammunition. A match for one pod must not imply the other fits.
+                    var end = entry.Label.IndexOf(" pod", StringComparison.OrdinalIgnoreCase);
+                    if (end <= 0) continue;
+                    var pod = NormalizeEquipmentSearch(entry.Label[..end]);
+                    if (!RocketPods.TryGetValue(pod, out var names)) RocketPods.Add(pod, names = new(StringComparer.Ordinal));
+                    names.UnionWith(carriers.SelectMany(WeaponAircraftTerms).Select(NormalizeEquipmentSearch));
+                }
+            }
+            MaxAircraftTerm = AircraftTerms.Select(term => term.Length).DefaultIfEmpty().Max();
             Ids = new(() => Entries.Keys.OrderBy(id => Entries[id].Label, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(id => id, StringComparer.Ordinal).ToArray());
             Index = new(() => new EquipmentSearch<StringListBucketItem>(Ids.Value.Select(id =>
@@ -96,6 +115,7 @@ internal sealed partial class MainForm
         if (ReferenceEquals(_presentedWeaponCatalog, release)) return;
         _presentedWeaponCatalog = release;
         if (WarehouseWeaponCatalog.IsValueCreated && WarehouseWeaponCatalog.Value.Release is { } loaded &&
+            loaded.Metadata is null && release.Metadata is null && loaded.Supplemental is null && release.Supplemental is null &&
             loaded.WeaponIds.SequenceEqual(release.WeaponIds, StringComparer.Ordinal)) return;
 
         WarehouseWeaponCatalog = new(() => new(release));
@@ -105,7 +125,7 @@ internal sealed partial class MainForm
     private static IEnumerable<string> EquipmentWeaponIds(IEnumerable<string> additionalIds) =>
         WarehouseWeaponCatalog.Value.Ids.Value.Concat(additionalIds).Distinct(StringComparer.Ordinal);
 
-    private sealed record SavedWarehouseRule(string WeaponId, Label Badge, LinkLabel Review);
+    private sealed record SavedWarehouseRule(string WeaponId, Label Title, Label Badge, LinkLabel Review);
 
     private Control? BuildWarehouseWeaponLocationsEditor()
     {
@@ -485,6 +505,10 @@ internal sealed partial class MainForm
                 .Concat(selectedWeapons).Where(id => !catalog.ContainsKey(id)));
             weaponIndex = null;
             RefreshWeapons();
+            foreach (var map in savedRows.Controls.OfType<WarehouseCard>())
+                foreach (Control row in map.Controls)
+                    if (row.Tag is SavedWarehouseRule rule) rule.Title.Text = WeaponLabel(rule.WeaponId);
+            RefreshSummary();
         }
 
         void RefreshWeapons()
@@ -727,7 +751,8 @@ internal sealed partial class MainForm
                 var text = Column();
                 var caption = Row();
                 caption.Margin = Padding.Empty;
-                caption.Controls.Add(RuleTitle(WeaponLabel(id)));
+                var ruleTitle = RuleTitle(WeaponLabel(id));
+                caption.Controls.Add(ruleTitle);
                 text.Controls.Add(caption);
                 var warehouseNames = new Label
                 {
@@ -746,7 +771,7 @@ internal sealed partial class MainForm
                 var review = RestrictionLink(ManagerLocalization.Translate("Review restriction"));
                 review.Tag = (Action)(() => ReviewRestriction(id, () => FindSavedReviewTarget(name, id)));
                 text.Controls.Add(review);
-                var rule = new SavedWarehouseRule(id, badge, review);
+                var rule = new SavedWarehouseRule(id, ruleTitle, badge, review);
                 ruleRow.Tag = rule;
                 UpdateRuleRestriction(rule);
                 text.SizeChanged += (_, _) => warehouseNames.MaximumSize = new Size(Math.Max(1, text.Width - Zoomed(8)), 0);
@@ -1157,7 +1182,6 @@ internal sealed partial class MainForm
         var removedCaption = pendingStatus is null ? "" : ManagerLocalization.Translate("REMOVED");
         var checkboxSize = GridCheckboxSize;
         var checkWidth = Math.Max(Zoomed(24), checkboxSize + Zoomed(10));
-        var checkboxStroke = Zoomed(2);
         var badgeRadius = Zoomed(3);
         var badgeHeightPadding = Zoomed(2);
         const TextFormatFlags badgeMeasure = TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
@@ -1172,6 +1196,7 @@ internal sealed partial class MainForm
         {
             HoverOutlineRadius = Zoomed(4),
             CheckboxSize = checkboxSize,
+            CheckboxStroke = Zoomed(2),
             EquipmentRowId = dcsId ?? statusText,
             EquipmentRowChange = pendingStatus,
             Name = name, AccessibleName = label, Dock = DockStyle.Top, Margin = Padding.Empty,
@@ -1215,17 +1240,19 @@ internal sealed partial class MainForm
                 var badgeSize = new Size(size.Width + 2 * badgePadding, size.Height + badgeHeightPadding);
                 PaintAiFlightCell(list, e, rowFont, isChecked, flightTemplateCanToggle(e.RowIndex),
                     list.IsCellHovered(e.ColumnIndex, e.RowIndex), flightTemplateIsSelected?.Invoke(e.RowIndex) == true,
-                    checkboxSize, checkboxStroke, pending, badgeFont, badgeSize, badgeRadius, annotationGap, caption);
+                    pending, badgeFont, badgeSize, badgeRadius, annotationGap, caption);
                 return;
             }
             var background = isChecked ? ConfigSearchSurface.ColorBlend(EditorBackground, SelectionBackground, .45f) : EditorBackground;
             var hit = false;
-            if (isChecked && dcsId is not null && EquipmentChecklists.TryGetValue(list, out var search)
+            var foreground = PrimaryTextColor;
+            if (isChecked && EquipmentChecklists.TryGetValue(list, out var search)
                 && search.IsActiveHit(list, e.RowIndex))
             {
                 hit = true;
-                background = ConfigSearchSurface.ColorBlend(EditorBackground, BrandColor,
-                    search.IsCurrentHit(e.RowIndex) ? .34f : .18f);
+                var current = search.IsCurrentHit(e.RowIndex);
+                background = current ? Color.FromArgb(14, 139, 147) : Color.FromArgb(10, 75, 80);
+                foreground = current ? Color.FromArgb(6, 20, 21) : Color.FromArgb(237, 244, 252);
             }
             using var fill = new SolidBrush(background);
             graphics.FillRectangle(fill, bounds);
@@ -1233,10 +1260,7 @@ internal sealed partial class MainForm
             graphics.DrawLine(border, bounds.Left, bounds.Bottom - 1, bounds.Right, bounds.Bottom - 1);
             if (e.ColumnIndex == 0)
             {
-                if (selectedColumn.FlatStyle == FlatStyle.Standard)
-                    list.PaintGridCheckbox(e, isChecked, !list.Enabled);
-                else
-                    PaintEquipmentCheckbox(graphics, bounds, checkboxSize, checkboxStroke, isChecked, border);
+                list.PaintGridCheckbox(e, isChecked, !list.Enabled);
             }
             else
             {
@@ -1247,7 +1271,7 @@ internal sealed partial class MainForm
                 {
                     var size = Zoomed(14);
                     textBounds.Width -= size + 2 * annotationGap;
-                    ConfigSearchSurface.DrawSearchIcon(graphics, PrimaryTextColor, size,
+                    ConfigSearchSurface.DrawSearchIcon(graphics, foreground, size,
                         textBounds.Right + annotationGap, bounds.Top + (bounds.Height - size) / 2f);
                 }
                 var label = e.FormattedValue as string ?? "";
@@ -1274,7 +1298,7 @@ internal sealed partial class MainForm
                     if (annotationWidth > 0) trailingSpace -= annotationWidth + annotationGap;
                     var labelBounds = textBounds;
                     labelBounds.Width -= textBounds.Width / 2 - trailingSpace;
-                    TextRenderer.DrawText(graphics, label, rowFont, labelBounds, PrimaryTextColor, flags);
+                    TextRenderer.DrawText(graphics, label, rowFont, labelBounds, foreground, flags);
                     if (badgeWidth > 0 || annotationWidth > 0)
                     {
                         var x = labelBounds.X + Math.Min(labelBounds.Width,
@@ -1290,12 +1314,12 @@ internal sealed partial class MainForm
                         {
                             var annotationBounds = new Rectangle(x, textBounds.Y, annotationWidth, textBounds.Height);
                             var annotationColor = status is "Used by AI" or "Activated for AI" ? BrandColor : HelpTextColor;
-                            TextRenderer.DrawText(graphics, annotation, rowFont, annotationBounds, annotationColor, flags);
+                            TextRenderer.DrawText(graphics, annotation, rowFont, annotationBounds, hit ? foreground : annotationColor, flags);
                         }
                     }
                 }
                 if (list.Focused && list.CurrentCell?.RowIndex == e.RowIndex && InputChrome.KeyboardInputActive)
-                    ControlPaint.DrawFocusRectangle(graphics, Rectangle.Inflate(bounds, -1, -1), PrimaryTextColor, background);
+                    ControlPaint.DrawFocusRectangle(graphics, Rectangle.Inflate(bounds, -1, -1), foreground, background);
             }
             e.Handled = true;
         };
@@ -1322,16 +1346,28 @@ internal sealed partial class MainForm
             TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.HorizontalCenter);
     }
 
-    private static void PaintEquipmentCheckbox(Graphics graphics, Rectangle bounds, int size, int stroke, bool isChecked, Pen border)
+    internal static void PaintEquipmentCheckbox(Graphics graphics, Rectangle check, int stroke, bool isChecked,
+        bool locked, bool mixed = false, bool hovered = false, bool pressed = false)
     {
-        var check = new Rectangle(bounds.X + (bounds.Width - size) / 2,
-            bounds.Y + (bounds.Height - size) / 2, size, size);
-        using var checkFill = new SolidBrush(isChecked ? ConfigSearchSurface.ColorBlend(BrandColor, Color.White, .32f) : InputBackground);
+        var size = check.Width;
+        var fill = isChecked ? ConfigSearchSurface.ColorBlend(BrandColor, Color.White, .32f) : InputBackground;
+        if (locked)
+            fill = isChecked ? ConfigSearchSurface.ColorBlend(fill, EditorBackground, .38f)
+                : ConfigSearchSurface.ColorBlend(fill, HelpTextColor, .18f);
+        else if (pressed)
+            fill = ConfigSearchSurface.ColorBlend(fill, BrandColor, .4f);
+        using var border = new Pen(hovered ? InteractionHoverColor : BorderColor, hovered ? InteractionHoverWidth : 1);
+        using var checkFill = new SolidBrush(fill);
         graphics.FillRectangle(checkFill, check);
         graphics.DrawRectangle(border, check);
         if (!isChecked) return;
 
         using var mark = new Pen(Color.FromArgb(20, 40, 60), stroke);
+        if (mixed)
+        {
+            graphics.DrawLine(mark, check.X + size / 4, check.Y + size / 2, check.X + size * 3 / 4, check.Y + size / 2);
+            return;
+        }
         var start = new Point(check.X + size / 5, check.Y + size / 2);
         var middle = new Point(check.X + size * 2 / 5, check.Y + size * 3 / 4);
         var end = new Point(check.X + size * 4 / 5, check.Y + size / 4);
@@ -1970,8 +2006,9 @@ internal sealed partial class MainForm
         lists.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, availableShare));
         lists.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100 - availableShare));
         lists.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        var availablePane = MakeListPane(availableLabel, count, grid);
-        var activePane = MakeListPane(activeLabel, activeCount, active);
+        var (availablePane, availableHeader) = MakeListPane(availableLabel, count, grid);
+        var (activePane, activeHeader) = MakeListPane(activeLabel, activeCount, active);
+        availableHeader.MinimumSize = activeHeader.MinimumSize;
         availablePane.Margin = new Padding(0, 0, Zoomed(EquipmentPaneHalfGap), 0);
         activePane.Margin = new Padding(Zoomed(EquipmentPaneHalfGap), 0, 0, 0);
         lists.Controls.Add(availablePane, 0, 0);
@@ -2030,6 +2067,12 @@ internal sealed partial class MainForm
         }
 
         searchInput.TextChanged += (_, _) => Filter();
+        searchInput.KeyDown += (_, e) =>
+        {
+            if (e.Control || e.Alt || e.KeyCode is not (Keys.Up or Keys.Down or Keys.Enter)) return;
+            e.Handled = e.SuppressKeyPress = true;
+            checklist.StepHit(e.KeyCode == Keys.Up || e.Shift ? -1 : 1);
+        };
         if (typeFilter is not null) typeFilter.SelectedIndexChanged += (_, _) => Filter();
         customId.KeyDown += (_, e) =>
         {
@@ -2041,14 +2084,14 @@ internal sealed partial class MainForm
         {
             if (checklist.ItemAt(active, row) is null) return;
             active.CurrentCell = active.Rows[row].Cells[0];
-            DeactivateStringListItemRow(table, active, grid);
+            DeactivateStringListItemRow(table, active, grid, selectMovedItem: false);
         }, checkboxOnly: true);
         if (weapons) WireEquipmentChoiceToggle(grid, checklist.ToggleWeaponSelection);
         else WireEquipmentChoiceToggle(grid, row =>
         {
             if (checklist.ItemAt(grid, row) is null) return;
             grid.CurrentCell = grid.Rows[row].Cells[0];
-            ActivateStringListItemRow(table, active, grid);
+            ActivateStringListItemRow(table, active, grid, selectMovedItem: false);
         }, checkboxOnly: true);
 
         BindManagedStringListRefresh(table, group, values => RefreshStringListGrids(active, grid, table, values));
@@ -2065,7 +2108,7 @@ internal sealed partial class MainForm
             TextAlign = inAircraftWeapons ? ContentAlignment.MiddleRight : ContentAlignment.TopLeft
         };
 
-        WarehouseCard MakeListPane(string label, Label itemCount, DataGridView choices)
+        (WarehouseCard Pane, TableLayoutPanel Header) MakeListPane(string label, Label itemCount, DataGridView choices)
         {
             var pane = new WarehouseCard(Zoomed(4), shaded: true)
             {
@@ -2087,7 +2130,7 @@ internal sealed partial class MainForm
                 Text = label, AutoSize = true, Anchor = AnchorStyles.Left,
                 Font = GetConfigValueFont(.6f, FontStyle.Bold), Margin = new Padding(0, 0, Zoomed(5), 0)
             }, 0, 0);
-            if (weapons && ReferenceEquals(choices, active))
+            if (ReferenceEquals(choices, active))
             {
                 itemCount.AutoSize = true;
                 var nav = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
@@ -2095,6 +2138,8 @@ internal sealed partial class MainForm
                 nav.Controls.Add(itemCount);
                 var previous = Arrow("↑", "Up", -1);
                 var next = Arrow("↓", "Down", 1);
+                // Hiding the arrows after an uncheck must not move the next row under the pointer.
+                caption.MinimumSize = new Size(0, caption.Padding.Vertical + Math.Max(previous.PreferredSize.Height, next.PreferredSize.Height));
                 checklist.NavigationChanged += show => previous.Visible = next.Visible = show;
                 caption.Controls.Add(nav, 1, 0);
 
@@ -2114,7 +2159,7 @@ internal sealed partial class MainForm
             else caption.Controls.Add(itemCount, 1, 0);
             pane.Controls.Add(caption, 0, 0);
             pane.Controls.Add(choices, 0, 1);
-            return pane;
+            return (pane, caption);
         }
 
         void UpdateSelection()
@@ -2271,10 +2316,10 @@ internal sealed partial class MainForm
         private StringListBucketItem[] _visible = [];
         private EquipmentSearchQuery _query = new("", null);
         private StringListBucketItem[] _selected = [];
-        private EquipmentSearch<int>? _activeWeaponIndex;
+        private EquipmentSearch<int>? _activeIndex;
         private int[] _hits = [];
         private int _hit;
-        private int? _savedScroll;
+        private (int Active, int Available)? _savedScroll;
         internal event Action<bool>? NavigationChanged;
         private readonly HashSet<string>? _weaponDraft;
         private StringListBucketItem[] _weaponMatches = [];
@@ -2298,11 +2343,8 @@ internal sealed partial class MainForm
             _active = active;
             _grid = grid;
             _weapons = weapons;
-            if (weapons)
-            {
-                _weaponDraft = new(StringComparer.Ordinal);
-                active.VisibleChanged += (_, _) => { if (active.Visible) RevealHit(); };
-            }
+            if (weapons) _weaponDraft = new(StringComparer.Ordinal);
+            active.VisibleChanged += (_, _) => { if (active.Visible) RevealHit(); };
             _activeCount = activeCount;
             _count = count;
             active.CellValueNeeded += SupplyCellValue;
@@ -2348,7 +2390,7 @@ internal sealed partial class MainForm
         {
             if (ItemAt(_grid, row) is not { } item) return;
             if (!_weaponDraft!.Remove(item.Value)) _weaponDraft.Add(item.Value);
-            if (_showSelectedWeapons) ShowWeaponRows();
+            if (_showSelectedWeapons) ShowWeaponRows(preserveScroll: true);
             else
             {
                 _grid.InvalidateRow(row);
@@ -2360,9 +2402,9 @@ internal sealed partial class MainForm
             .Select(id => _configuredWeapons!.GetValueOrDefault(id) ?? new StringListBucketItem(id, null, false, true, false))
             .ToArray();
 
-        private void ShowWeaponRows(bool repaint = false)
+        private void ShowWeaponRows(bool repaint = false, bool preserveScroll = false)
         {
-            if (!UpdateGrid(_grid, ref _visible, _showSelectedWeapons ? GetSelectedWeapons() : _weaponMatches) && repaint)
+            if (!UpdateGrid(_grid, ref _visible, _showSelectedWeapons ? GetSelectedWeapons() : _weaponMatches, preserveScroll) && repaint)
                 _grid.Invalidate();
             NotifyWeaponSelection();
         }
@@ -2372,7 +2414,9 @@ internal sealed partial class MainForm
 
         internal void RefreshCatalog()
         {
-            if (_configuredWeapons is { } configured) SetItems(configured.Values);
+            if (_configuredWeapons is not { } configured) return;
+            SetItems(configured.Values);
+            _grid.Invalidate();
         }
 
         internal void SetItems(IEnumerable<StringListBucketItem> items)
@@ -2405,12 +2449,11 @@ internal sealed partial class MainForm
             {
                 _index = new EquipmentSearch<StringListBucketItem>(sorted.Where(item => !item.IsActive), item => item.Value, weapons: false);
             }
-            _activeCount.Text = selected.Length.ToString();
+            var currentMatch = _hits.Length == 0 ? null : _selected[_hits[_hit]].Value;
             UpdateGrid(_active, ref _selected, selected);
-            if (_weapons)
-                _activeWeaponIndex = new EquipmentSearch<int>(Enumerable.Range(0, selected.Length),
-                    row => selected[row].Value, weapons: true);
-            RefreshRows();
+            _activeIndex = new EquipmentSearch<int>(Enumerable.Range(0, selected.Length),
+                row => selected[row].Value, _weapons);
+            RefreshRows(queryChanged: false, currentMatch);
         }
 
         internal string? FindAircraftId(string id) =>
@@ -2426,12 +2469,13 @@ internal sealed partial class MainForm
             }
             _query = query;
             _showSelectedWeapons = false;
-            RefreshRows();
+            RefreshRows(queryChanged: true);
         }
 
-        private void RefreshRows()
+        private void RefreshRows(bool queryChanged, string? currentMatch = null)
         {
             if (_index is null) return;
+            if (!_query.IsEmpty) _savedScroll ??= (GetFirstDisplayedRowIndex(_active), GetFirstDisplayedRowIndex(_grid));
             var visible = _index.Filter(_query);
             if (_configuredWeapons is { } configured)
             {
@@ -2444,19 +2488,28 @@ internal sealed partial class MainForm
                 if (_customWeaponIndex is not null) matches.AddRange(_customWeaponIndex.Filter(_query));
                 visible = matches.ToArray();
                 _weaponMatches = visible;
-                ShowWeaponRows();
-                if (!_query.IsEmpty) _savedScroll ??= GetFirstDisplayedRowIndex(_active);
-                var previous = _hits.Length == 0 ? -1 : _hits[_hit];
-                _hits = _query.IsEmpty ? [] : _activeWeaponIndex!.Filter(_query);
-                _hit = Math.Max(0, Array.BinarySearch(_hits, previous));
-                ShowActiveMatches();
-                if (_query.IsEmpty && _savedScroll is int scroll)
-                {
-                    RestoreFirstDisplayedRowIndex(_active, scroll);
-                    _savedScroll = null;
-                }
+                ShowWeaponRows(preserveScroll: !queryChanged);
             }
-            else UpdateGrid(_grid, ref _visible, visible);
+            else UpdateGrid(_grid, ref _visible, visible, preserveScroll: !queryChanged);
+            if (queryChanged && !_query.IsEmpty) RestoreFirstDisplayedRowIndex(_grid, 0);
+
+            var previous = _hits.Length == 0 ? -1 : _hits[_hit];
+            _hits = _query.IsEmpty ? [] : _activeIndex!.Filter(_query);
+            if (currentMatch is null)
+                _hit = Math.Max(0, Array.BinarySearch(_hits, previous));
+            else
+            {
+                // A toggle can move the same match to a different row, or remove it.
+                var index = Array.FindIndex(_hits, row => _selected[row].Value == currentMatch);
+                _hit = index >= 0 ? index : Math.Max(0, Math.Min(_hit, _hits.Length - 1));
+            }
+            ShowActiveMatches(reveal: queryChanged);
+            if (_query.IsEmpty && _savedScroll is { } scroll)
+            {
+                RestoreFirstDisplayedRowIndex(_active, scroll.Active);
+                RestoreFirstDisplayedRowIndex(_grid, scroll.Available);
+                _savedScroll = null;
+            }
             _count.Text = visible.Length > 0 ? EquipmentMatchCount(visible.Length)
                 : _hits.Length > 0 ? "→ " + EquipmentMatchCount(_hits.Length) : ManagerLocalization.Translate("No matches");
         }
@@ -2466,18 +2519,18 @@ internal sealed partial class MainForm
 
         internal void StepHit(int delta)
         {
-            if (_hits.Length < 2) return;
+            if (_hits.Length == 0) return;
             _hit = (_hit + delta + _hits.Length) % _hits.Length;
-            ShowActiveMatches();
+            ShowActiveMatches(reveal: true);
         }
 
-        private void ShowActiveMatches()
+        private void ShowActiveMatches(bool reveal)
         {
             var count = _hits.Length;
             _activeCount.Text = _query.IsEmpty ? _selected.Length.ToString()
                 : _selected.Length + " · " + (count > 1 ? $"{_hit + 1} / {count}" : EquipmentMatchCount(count));
             NavigationChanged?.Invoke(count > 1);
-            RevealHit();
+            if (reveal) RevealHit();
             _active.Invalidate();
         }
 
@@ -2491,17 +2544,29 @@ internal sealed partial class MainForm
                 RestoreFirstDisplayedRowIndex(_active, Math.Max(0, row - shown / 2));
         }
 
-        private static bool UpdateGrid(SmoothDataGridView grid, ref StringListBucketItem[] current, StringListBucketItem[] rows)
+        private static bool UpdateGrid(SmoothDataGridView grid, ref StringListBucketItem[] current, StringListBucketItem[] rows,
+            bool preserveScroll = true)
         {
             if (current.AsSpan().SequenceEqual(rows)) return false;
+            var first = preserveScroll ? GetFirstDisplayedRowIndex(grid) : -1;
+            // Keep the first visible item in place when the other list inserts a row above it.
+            if (first > 0 && first < current.Length && (first >= rows.Length || rows[first].Value != current[first].Value))
+            {
+                var anchor = current[first].Value;
+                var moved = Array.FindIndex(rows, item => item.Value == anchor);
+                if (moved >= 0) first = moved;
+            }
             grid.ClearCellHover();
             var index = grid.CurrentCellAddress.Y;
-            var selected = (uint)index < (uint)current.Length ? current[index].Value : null;
+            // Re-selecting a scrolled-away cell forces WinForms to jump to it during the refresh.
+            var selected = (uint)index < (uint)current.Length && (!preserveScroll || grid.CurrentCell!.Displayed)
+                ? current[index].Value : null;
             if (index >= 0) grid.CurrentCell = null;
             current = rows;
             if (grid.RowCount != rows.Length) grid.RowCount = rows.Length;
             if (grid.CurrentCellAddress.Y >= 0) grid.CurrentCell = null;
             if (selected is not null) SelectBucketRowByValue(grid, selected);
+            if (first >= 0 && GetFirstDisplayedRowIndex(grid) != first) RestoreFirstDisplayedRowIndex(grid, first);
             grid.Invalidate();
             return true;
         }
@@ -2514,11 +2579,37 @@ internal sealed partial class MainForm
             Term = text.Trim();
             Normalized = NormalizeEquipmentSearch(Term);
             Prefix = prefix;
+            var split = Term.LastIndexOf(' ');
+            Family = StoreFamily(Term[(split + 1)..]);
+            if (Family is not null)
+                Qualifier = split < 0 ? "" : NormalizeEquipmentSearch(Term[..split]);
+            else if (split > 0)
+            {
+                var first = Term.IndexOf(' ');
+                Family = StoreFamily(Term[..first]);
+                if (Family is not null) Qualifier = NormalizeEquipmentSearch(Term[(first + 1)..]);
+            }
         }
+
+        internal static string? StoreFamily(string word) => word.ToUpperInvariant() switch
+        {
+            "ROCKET" or "ROCKETS" => "weapons.nurs.",
+            "MISSILE" or "MISSILES" => "weapons.missiles.",
+            "BOMB" or "BOMBS" => "weapons.bombs.",
+            "TANK" or "TANKS" or "FUELTANK" or "FUELTANKS" or "DROPTANK" or "DROPTANKS" => "weapons.droptanks.",
+            "CONTAINER" or "CONTAINERS" => "weapons.containers.",
+            "GUNMOUNT" or "GUNMOUNTS" => "weapons.gunmounts.",
+            "SHELL" or "SHELLS" => "weapons.shells.",
+            "TORPEDO" or "TORPEDOES" => "weapons.torpedoes.",
+            "ADAPTER" or "ADAPTERS" or "RACK" or "RACKS" => "weapons.adapters.",
+            _ => null
+        };
 
         internal string Term { get; }
         internal string Normalized { get; }
         internal string? Prefix { get; }
+        internal string? Family { get; }
+        internal string? Qualifier { get; }
         internal bool IsEmpty => Term.Length == 0 && Prefix is null;
     }
 
@@ -2529,6 +2620,7 @@ internal sealed partial class MainForm
         private readonly T[] _items;
         private readonly IndexedItem[] _index;
         private readonly bool _weapons;
+        private readonly WeaponPickerCatalog? _catalog;
         private EquipmentSearchQuery? _lastQuery;
         private T[]? _lastResult;
 
@@ -2537,7 +2629,8 @@ internal sealed partial class MainForm
             _items = items.ToArray();
             _index = new IndexedItem[_items.Length];
             _weapons = weapons;
-            var catalog = weapons ? WarehouseWeaponCatalog.Value.Entries : null;
+            _catalog = weapons ? WarehouseWeaponCatalog.Value : null;
+            var catalog = _catalog?.Entries;
             for (var i = 0; i < _items.Length; i++)
             {
                 var id = getId(_items[i]);
@@ -2560,10 +2653,72 @@ internal sealed partial class MainForm
                     or "ANTIRADAR" => "|ARM|",
                 _ => null
             };
+            // Resolve nicknames once per query. "Hip" must not also match "anti-ship".
+            var qualifier = query.Qualifier ?? query.Normalized;
+            var plane = _catalog?.AircraftTerms.Contains(qualifier) == true ? qualifier : null;
+            string? store = null;
+            if (plane is null && _catalog is not null && query.Term.Contains(' '))
+            {
+                // Pick the longest aircraft name on either end. Store names can themselves
+                // contain spaces or end in a family word (e.g. "Laser Guided Bomb").
+                int split = 0;
+                var text = query.Normalized;
+                foreach (char ch in query.Term)
+                {
+                    if (char.IsLetterOrDigit(ch)) split++;
+                    if (ch != ' ' || split == 0 || split >= text.Length) continue;
+                    if (split > (plane?.Length ?? 0) && split <= _catalog.MaxAircraftTerm &&
+                        _catalog.AircraftTerms.Contains(text[..split]))
+                        (plane, store) = (text[..split], text[split..]);
+                    if (text.Length - split > (plane?.Length ?? 0) && text.Length - split <= _catalog.MaxAircraftTerm &&
+                        _catalog.AircraftTerms.Contains(text[split..]))
+                        (plane, store) = (text[split..], text[..split]);
+                }
+                store = store switch { "PODS" => "POD", "GUNPODS" => "GUNPOD", _ => store };
+            }
+            var storeFamily = query.Family;
+            if (store is not null && EquipmentSearchQuery.StoreFamily(store) is { } compoundFamily)
+            {
+                storeFamily = compoundFamily;
+                store = null;
+            }
+            var incompatiblePod = store is not null && _catalog!.RocketPods.TryGetValue(store, out var carriersForPod)
+                && !carriersForPod.Contains(plane!);
+            // Match designations at the start of any loadout alias. A substring
+            // also picks up "Heatblur" and the C in "AGM-12C Bullpup".
+            var designation = store is "BLU" or "CBU" || (store is { Length: > 3 } && char.IsDigit(store[3])
+                && (store.StartsWith("BLU", StringComparison.Ordinal) || store.StartsWith("CBU", StringComparison.Ordinal)))
+                ? "|" + store : null;
+            if (plane is not null) plane = "|" + plane + "|";
             var result = new List<T>();
             foreach (var item in _index)
             {
                 if (query.Prefix is not null && !item.Id.StartsWith(query.Prefix, StringComparison.OrdinalIgnoreCase)) continue;
+                if (_weapons && store is null && storeFamily is { } family)
+                {
+                    var term = query.Qualifier ?? qualifier;
+                    // A shared rack may carry rockets on one airframe and only missiles on another.
+                    var carriers = item.Id.StartsWith(family, StringComparison.Ordinal)
+                        ? item.Entry.Aircraft : item.Entry.MountAircraft?.GetValueOrDefault(family);
+                    if (carriers is not null && (carriers.Contains(plane ?? term, StringComparison.Ordinal)
+                        || plane is null && item.Entry.MatchesStore(term)))
+                    {
+                        result.Add(item.Item);
+                        continue;
+                    }
+                    // Some DCS loadout names end in "Rocket" or "Rack" even in other stock categories.
+                    if (term.Length == 0 || plane is not null) continue;
+                }
+                if (plane is not null)
+                {
+                    if ((!incompatiblePod && item.Entry.Aircraft.Contains(plane, StringComparison.Ordinal) &&
+                         (store is null || (designation is null ? item.Entry.MatchesStore(store) :
+                             item.Entry.SearchNames.Contains(designation, StringComparison.Ordinal)))) ||
+                        (store is not null && (item.Entry.MatchesStore(query.Normalized) ||
+                            item.Entry.Aircraft.Contains(query.Normalized, StringComparison.Ordinal))))
+                        result.Add(item.Item);
+                    continue;
+                }
                 if (roleAlias is not null)
                 {
                     if (item.Entry.SearchNames.Contains(roleAlias, StringComparison.Ordinal))
@@ -2574,8 +2729,7 @@ internal sealed partial class MainForm
                 if (item.Id.Contains(query.Term, StringComparison.OrdinalIgnoreCase) ||
                     item.Entry.Label.Contains(query.Term, StringComparison.OrdinalIgnoreCase) ||
                     query.Normalized.Length > 0 &&
-                    (item.Entry.SearchId.Contains(query.Normalized, StringComparison.Ordinal) ||
-                     item.Entry.SearchNames.Contains(query.Normalized, StringComparison.Ordinal)))
+                    (item.Entry.MatchesStore(query.Normalized) || item.Entry.Aircraft.Contains(query.Normalized, StringComparison.Ordinal)))
                 {
                     result.Add(item.Item);
                 }
@@ -2584,6 +2738,76 @@ internal sealed partial class MainForm
             _lastQuery = query;
             return _lastResult = result.ToArray();
         }
+    }
+
+    // Equipment lookups also accept family names and reporting names. Keep these out
+    // of the separate aircraft-selection filters, where individual variants matter.
+    private static IEnumerable<string> WeaponAircraftTerms(string id)
+    {
+        foreach (var term in AircraftSearchTerms(id)) yield return term;
+        var aliases = id.ToUpperInvariant() switch
+        {
+            "F-4E-45MC" => "F-4|F-4E|Phantom",
+            "F-104G" => "F-104|Starfighter",
+            "F-100D" => "F-100",
+            "F111C" => "F-111|Aardvark",
+            "F-15C" => "F-15",
+            "F-15ESE" => "F-15|F-15E|Mudhen|Strike Eagle",
+            "F-16C_50" => "F-16C|F-16C Block 50",
+            "F-16V" => "POBIT|F-16V POBIT",
+            "F-22A" => "F-22|Raptor",
+            "F-15EX" => "F-15|Eagle II",
+            "A-29B" => "A-29|Super Tucano",
+            "JAS39GRIPEN" => "JAS 39|Gripen",
+            "BRONCO-OV-10A" => "Bronco|OV-10|OV-10A",
+            "AH-6L" or "AH-6" => "AH-6|Little Bird",
+            "OH-6A" => "OH-6|Cayuse|Loach",
+            "UH-60L" or "UH-60" => "UH-60|Black Hawk",
+            "SU-30SM" or "SU-30" => "Su-30|Flanker C",
+            "FA-18C_HORNET" => "F-18|F-18C|FA-18C",
+            "A-4E-C" => "A-4|A-4E",
+            "A-7E-CORSAIR-II" => "A-7|A-7E",
+            "A-10A" or "A-10C" => "A-10",
+            "A-10C_2" => "A-10|A-10C|A-10C II",
+            "AV8BNA" => "AV-8|Harrier B",
+            "EUROFIGHTER" or "SYN_TYPHOONFGR4" => "Eurofighter|Typhoon|EF-2000|Eurofighter Typhoon",
+            "JF-17" => "Dragon",
+            "M-2000C" => "M-2000|Mirage|Mirage 2000C",
+            "M2000D" => "Mirage|Mirage 2000D",
+            "MI-28NE" => "Mi-28|Havoc",
+            "J-11A" => "J-11|Flanker L",
+            "SU-33" => "Sea Flanker",
+            "MIG-19P" => "MiG-19",
+            "MIG-21BIS" => "MiG-21",
+            "KA-50" or "KA-50_3" => "Shark",
+            "MI-24P" => "Mi-24",
+            "MI-8MT" => "Mi-8",
+            "AH-64D_BLK_II" => "AH-64|AH-64D",
+            "CH-47FBL1" => "CH-47|CH-47F",
+            "MV-22B" => "V-22|MV-22",
+            "C-130J-30" => "C-130J|Herc|Super Hercules",
+            "MOSQUITOFBMKVI" => "Mosquito",
+            "BF-109K-4" => "Bf-109",
+            _ when id.StartsWith("F-14A", StringComparison.Ordinal) => "F-14|F-14A",
+            _ when id.StartsWith("F-14B", StringComparison.Ordinal) => "F-14|F-14B",
+            _ when id.StartsWith("F-5E", StringComparison.Ordinal) => "F-5|F-5E|Tiger",
+            _ when id.StartsWith("F-86", StringComparison.Ordinal) => "F-86|F-86F",
+            _ when id.StartsWith("MiG-15", StringComparison.Ordinal) => "MiG-15",
+            _ when id.StartsWith("MiG-29", StringComparison.Ordinal) => "MiG-29",
+            _ when id.StartsWith("Mirage-F1", StringComparison.Ordinal) => "Mirage|Mirage F1",
+            _ when id.StartsWith("L-39", StringComparison.Ordinal) => "L-39|Maya",
+            _ when id.StartsWith("C-101", StringComparison.Ordinal) => "C-101|Aviojet",
+            _ when id.StartsWith("SA342", StringComparison.Ordinal) => "SA342",
+            _ when id.StartsWith("MB-339", StringComparison.Ordinal) => "MB-339",
+            _ when id.StartsWith("P-47", StringComparison.Ordinal) => "P-47|P-47D",
+            _ when id.StartsWith("P-51", StringComparison.Ordinal) => "P-51|P-51D",
+            _ when id.StartsWith("Spitfire", StringComparison.Ordinal) => "Spitfire",
+            _ when id.StartsWith("F4U-", StringComparison.Ordinal) => "F4U",
+            _ when id.StartsWith("FW-190", StringComparison.Ordinal) => "Fw-190",
+            _ => ""
+        };
+        foreach (var alias in aliases.Split('|', StringSplitOptions.RemoveEmptyEntries))
+            yield return alias;
     }
 
     private static IEnumerable<string> AircraftSearchTerms(string id)
@@ -2603,11 +2827,30 @@ internal sealed partial class MainForm
             "M-2000C" => "Mirage 2000",
             "AJS37" => "Viggen",
             "JF-17" => "Thunder",
+            "A-4E-C" => "Skyhawk",
+            "A-7E-CORSAIR-II" => "Corsair II",
+            "F-100D" => "Super Sabre",
+            "MV-22B" => "Osprey",
+            "J-11A" => "Flanker",
+            "MIG-29 FULCRUM" => "Fulcrum|MiG-29A|MiG-29A Fulcrum",
+            "SU-27" or "SU-33" => "Flanker",
+            "SU-25" or "SU-25T" => "Frogfoot",
+            "MIG-19P" => "Farmer",
+            "YAK-52" => "Yak",
+            _ when name.StartsWith("F4U-", StringComparison.Ordinal) => "Corsair",
+            _ when name.StartsWith("F-5E", StringComparison.Ordinal) => "Tiger II",
+            _ when name.StartsWith("F-86", StringComparison.Ordinal) => "Sabre",
+            _ when name.StartsWith("MIG-15", StringComparison.Ordinal) => "Fagot",
+            _ when name.StartsWith("L-39", StringComparison.Ordinal) => "Albatros",
+            _ when name.StartsWith("P-51", StringComparison.Ordinal) => "Mustang",
+            _ when name.StartsWith("P-47", StringComparison.Ordinal) => "Thunderbolt|Jug",
+            _ when name.StartsWith("BF-109", StringComparison.Ordinal) => "Messerschmitt",
+            _ when name.StartsWith("FW-190", StringComparison.Ordinal) => "Focke-Wulf",
             _ when name.StartsWith("AH-64", StringComparison.Ordinal) => "Apache",
             _ when name.StartsWith("CH-47", StringComparison.Ordinal) => "Chinook",
             _ when name.StartsWith("F-14", StringComparison.Ordinal) => "Tomcat",
             _ when name.StartsWith("F-15", StringComparison.Ordinal) => "Eagle",
-            _ when name.StartsWith("F-16", StringComparison.Ordinal) => "Viper|Fighting Falcon",
+            _ when name.StartsWith("F-16", StringComparison.Ordinal) => "Viper|Fighting Falcon|F-16",
             _ when name.StartsWith("F-4E", StringComparison.Ordinal) => "Phantom II",
             _ when name.StartsWith("MIG-21", StringComparison.Ordinal) => "Fishbed",
             _ when name.StartsWith("MIG-29", StringComparison.Ordinal) => "Fulcrum",

@@ -87,10 +87,25 @@ internal sealed partial class MainForm
 
     private void InitializeCategoryNavigationWidth(SplitContainer split)
     {
+        split.Cursor = Cursors.SizeWE;
+        // Keep the resize cursor on the divider only. Both panels inherit it otherwise.
+        split.Panel1.Cursor = Cursors.Default;
+        split.Panel2.Cursor = Cursors.Default;
+
+        void RefreshDividerHighlight()
+        {
+            if (!split.IsHandleCreated || split.Capture) return;
+            split.BackColor = split.SplitterRectangle.Contains(split.PointToClient(MousePosition))
+                ? InteractionHoverColor : BorderColor;
+        }
+
+        split.MouseEnter += (_, _) => split.BackColor = InteractionHoverColor;
+        split.MouseLeave += (_, _) => { if (!split.Capture) split.BackColor = BorderColor; };
         split.SplitterMoving += (_, _) => _categoryNavigationWidthMoving = true;
         split.SplitterMoved += (_, _) =>
         {
             if (!_categoryNavigationWidthMoving || IsDisposed || Disposing) return;
+            RefreshDividerHighlight();
             _categoryNavigationWidthMoving = false;
             var width = Math.Max(1, (int)Math.Round(split.SplitterDistance * UiZoomBaselinePercent / (double)_uiZoomPercent));
             if (_settings.CategoryNavigationWidth == width) return;
@@ -100,6 +115,7 @@ internal sealed partial class MainForm
         split.KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) _categoryNavigationWidthMoving = false; };
         split.MouseCaptureChanged += (_, _) =>
         {
+            RefreshDividerHighlight();
             if (!_categoryNavigationWidthMoving || split.Capture || !split.IsHandleCreated) return;
             // Mouse-up may release capture before SplitterMoved; clear a cancelled drag after that handoff.
             split.BeginInvoke((Action)(() => _categoryNavigationWidthMoving = false));

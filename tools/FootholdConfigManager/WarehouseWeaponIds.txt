@@ -1,60 +1,60 @@
 weapons.adapters.
 weapons.adapters.A4E_SUU-7
 weapons.adapters.ACH_47F_GL
-weapons.adapters.aero-3b
-weapons.adapters.apu_470
-weapons.adapters.apu_60
-weapons.adapters.apu-73
-weapons.adapters.B-8V20A
-weapons.adapters.bdz_umk2b
-weapons.adapters.BRU_42A
+weapons.adapters.aero-3b	aero-3b adapter
+weapons.adapters.apu_470	APU-470 rail	APU-470 - R-27 launch rail	Empty Pylon APU-470	MIG-29A_EMPTY_APU-470	APU-470 adapter
+weapons.adapters.apu_60	APU-60 rail	APU-60 - R-60 / R-60M launch rail	APU-60 adapter	Aphid launcher
+weapons.adapters.apu-73	APU-73 rail	APU-73 - R-73 launch rail	Empty Pylon APU-73	MIG-29A_EMPTY_APU-73	APU-73 adapter	Archer launcher
+weapons.adapters.B-8V20A	B-8V20A pod
+weapons.adapters.bdz_umk2b	BDZ-UMK2-B rack	BDZ-UMK2-B - Pylon adapter	B-8M1	APU-68	B-M81
+weapons.adapters.BRU_42A	BRU-42A rack
 weapons.adapters.CHAP_AIM92LN
 weapons.adapters.CHAP_FZ225
 weapons.adapters.CHAP_HOT3LN
-weapons.adapters.F16V_gbu_sdb_BRU61	F16V BRU-61/A SDB rack
-weapons.adapters.GD_F100_SUU-13
-weapons.adapters.HB_F-4E_LAU-34
-weapons.adapters.kmgu-2
+weapons.adapters.F16V_gbu_sdb_BRU61	BRU-61/A SDB rack (F-16V)	F16V BRU-61/A SDB rack
+weapons.adapters.GD_F100_SUU-13	GD F100 SUU-13 adapter
+weapons.adapters.HB_F-4E_LAU-34	HB F-4E LAU-34 adapter
+weapons.adapters.kmgu-2	kmgu-2 adapter
 weapons.adapters.KMGU-2
 weapons.adapters.Lau_33_A
-weapons.adapters.LAU-10
-weapons.adapters.LAU-3
-weapons.adapters.LAU-61
-weapons.adapters.LAU-68
+weapons.adapters.LAU-10	LAU-10 pod
+weapons.adapters.LAU-3	LAU-3 pod
+weapons.adapters.LAU-61	LAU-61 pod
+weapons.adapters.LAU-68	LAU-68 pod
 weapons.adapters.lau-88
 weapons.adapters.M260
-weapons.adapters.M299
+weapons.adapters.M299	M299 adapter
 weapons.adapters.M299_AGM114
 weapons.adapters.MBD-3-LAU-61
-weapons.adapters.mbdz_u2t
-weapons.adapters.mer_a4e
+weapons.adapters.mbdz_u2t	MBD3-U2T-1 rack
+weapons.adapters.mer_a4e	mer a4e adapter
 weapons.adapters.OH-58D_Gorgona
-weapons.adapters.OH-6_XM158
-weapons.adapters.SidewinderPylon
-weapons.adapters.XM158
+weapons.adapters.OH-6_XM158	XM158 rocket pod (OH-6A)
+weapons.adapters.SidewinderPylon	SidewinderPylon adapter
+weapons.adapters.XM158	XM158 pod
 weapons.bombs.250-2
 weapons.bombs.250-3
 weapons.bombs.AAA Vulcan M163 Air [21666lb]
 weapons.bombs.AAA Vulcan M163 Skid [21577lb]
 weapons.bombs.AAA ZSU-23-4 Shilka [32912lb]
-weapons.bombs.AB_250_2_SD_10A
-weapons.bombs.AB_250_2_SD_2
-weapons.bombs.AB_500_1_SD_10A
-weapons.bombs.AGM_62	AGM-62 Walleye II	TV guided
-weapons.bombs.AGM_62_I	AGM-62 Walleye I	TV guided
+weapons.bombs.AB_250_2_SD_10A	AB 250 2 SD 10A	CBU	AB 250-2 - 17 x SD-10A, 250kg CBU with 10kg Frag/HE submunitions
+weapons.bombs.AB_250_2_SD_2	AB 250 2 SD 2	CBU	AB 250-2 - 144 x SD-2, 250kg CBU with HE submunitions
+weapons.bombs.AB_500_1_SD_10A	AB 500 1 SD 10A	CBU	AB 500-1 - 34 x SD-10A, 500kg CBU with 10kg Frag/HE submunitions
+weapons.bombs.AGM_62	AGM-62 Walleye II	TV guided	AGM-62 Walleye II - Guided Weapon Mk 5 (TV Guided)
+weapons.bombs.AGM_62_I	AGM-62 Walleye I	TV guided	AGM-62 Walleye I - Guided Weapon Mk 1 (TV Guided)
 weapons.bombs.AH6_SMOKE_BLUE
 weapons.bombs.AH6_SMOKE_GREEN
 weapons.bombs.AH6_SMOKE_RED
 weapons.bombs.AH6_SMOKE_YELLOW
-weapons.bombs.AN_M30A1
-weapons.bombs.AN_M57
-weapons.bombs.AN_M64
-weapons.bombs.AN_M65
+weapons.bombs.AN_M30A1	AN-M30A1	AN-M30A1 - 100lb GP Bomb LD
+weapons.bombs.AN_M57	AN-M57	AN-M57 - 250lb GP Bomb LD	2 x AN-M57 - 250lb GP Bomb LD (TER)	3 x AN-M57 - 250lb GP Bomb LD (TER)	5 x AN-M57 - 250lb GP Bomb LD (MER)	6 x AN-M57 - 250lb GP Bomb LD (MER)
+weapons.bombs.AN_M64	AN-M64	AN-M64 - 500lb GP Bomb LD
+weapons.bombs.AN_M65	AN-M65	AN-M65 - 1000lb GP Bomb LD
 weapons.bombs.AN_M66
-weapons.bombs.AN-M66A2
-weapons.bombs.AN-M81
-weapons.bombs.AN-M88
-weapons.bombs.AO_25SL
+weapons.bombs.AN-M66A2	AN-M66A2	AN-M66A2 - 2000lb GP Bomb LD
+weapons.bombs.AN-M81	AN-M81	AN-M81 - 260lb GP Bomb LD	5 x AN-M81 - 260lb GP Bomb LD (MER)	6 x AN-M81 - 260lb GP Bomb LD (MER)
+weapons.bombs.AN-M88	AN-M88	AN-M88 - 220lb GP Bomb LD	5 x AN-M88 - 220lb GP Bomb LD (MER)	6 x AN-M88 - 220lb GP Bomb LD (MER)
+weapons.bombs.AO_25SL	AO-25SL
 weapons.bombs.APC BTR-80 Air [23936lb]
 weapons.bombs.APC BTR-80 Skid [23826lb]
 weapons.bombs.APC BTR-82A Air [24998lb]
@@ -74,100 +74,100 @@ weapons.bombs.ARV BRDM-2 Skid [12210lb]
 weapons.bombs.ATGM M1045 HMMWV TOW Air [7183lb]
 weapons.bombs.ATGM M1045 HMMWV TOW Skid [7073lb]
 weapons.bombs.ATGM M1134 Stryker [30337lb]
-weapons.bombs.BAP_100
-weapons.bombs.BAP-100
-weapons.bombs.BAT-120
-weapons.bombs.BDU_33
-weapons.bombs.BDU_45
-weapons.bombs.BDU_45B
-weapons.bombs.BDU_45LGB	BDU-45 Laser-Guided Practice Bomb	laser	laser guided
-weapons.bombs.BDU_50HD
-weapons.bombs.BDU_50LD
-weapons.bombs.BDU_50LGB	BDU-50LGB Laser-Guided Practice Bomb	laser	laser guided
-weapons.bombs.BEER_BOMB
-weapons.bombs.BetAB_500
-weapons.bombs.BetAB_500ShP
+weapons.bombs.BAP_100	BAP-100	BAP-100 x 6	BAP-100 x 12	BAP-100 x 18
+weapons.bombs.BAP-100	BAP-100	14-3-M2 - 6 x BAP-100 - 32kg Concrete Piercing Chute Retarded Bomb w/Booster	14-3-M2 - 9 x BAP-100 - 32kg Concrete Piercing Chute Retarded Bomb w/Booster	30-6-M2 - 12 x BAP-100 - 32kg Concrete Piercing Chute Retarded Bomb w/Booster	30-6-M2 - 18 x BAP-100 - 32kg Concrete Piercing Chute Retarded Bomb w/Booster
+weapons.bombs.BAT-120	BAT-120	14-3-M2 - 6 x BAT-120 ABL - 34kg HE/Frag Chute Retarded Bomb HD	14-3-M2 - 9 x BAT-120 ABL - 34kg HE/Frag Chute Retarded Bomb HD	30-6-M2 - 12 x BAT-120 ABL - 34kg HE/Frag Chute Retarded Bomb HD	30-6-M2 - 18 x BAT-120 ABL - 34kg HE/Frag Chute Retarded Bomb HD
+weapons.bombs.BDU_33	BDU-33	3 BDU-33	MAK79 3 BDU-33	MAK79 4 BDU-33	BDU-33 - 25lb Practice Bomb LD	2x BDU-33 - 25lb Practice Bomb LD (TER)	3x BDU-33 - 25lb Practice Bomb LD (TER)	6x BDU-33 - 25lb Practice Bomb LD (MER)	5 x BDU-33 - 25lb Practice Bomb LD (MER)	BRU-42 - 3 x BDU-33 - 25lb Practice Bomb LD	BRU-41A - 6 x BDU-33 - 25lb Practice Bomb LD	TER-9/A - 3 x BDU-33 - 25lb Practice Bomb LD	4*BDU-33 - AF/B37K Rack with 4*25lb Practice Bomb LD	(Special Weapons Adapter) 2x BDU-33 - 25lb Practice Bomb LD (TER)	(Special Weapons Adapter) 3x BDU-33 - 25lb Practice Bomb LD (TER)
+weapons.bombs.BDU_45	BDU-45	2 BDU-45	MAK79 3 BDU-45	MAK79 4 BDU-45	BDU-45 - 500lb Practice Bomb	BRU-33 with 2 x BDU-45 - 500lb Practice Bomb
+weapons.bombs.BDU_45B	BDU-45B	2 BDU-45B	MAK79 3 BDU-45B	MAK79 4 BDU-45B	BDU-45B - 500lb Practice Bomb	BRU-33 with 2 x BDU-45B - 500lb Practice Bomb
+weapons.bombs.BDU_45LGB	BDU-45 Laser-Guided Practice Bomb	laser	laser guided	BDU-45 LG - 500lb Practice Laser Guided Bomb	2x BDU-45 LG - 500lb Practice Laser Guided Bomb (TER)	BRU-33 with 2 x BDU-45 LG 500lb Practice Laser Guided Bomb	(Special Weapons Adapter) BDU-45 LG - 500lb Practice Laser Guided Bomb	(Special Weapons Adapter) 2x BDU-45 LG - 500lb Practice Laser Guided Bomb (TER)
+weapons.bombs.BDU_50HD	BDU-50HD	BDU-50HD * 2	BDU-50HD * 3	BDU-50HD * 6	BDU-50HD - 500lb Inert Practice Bomb HD	2x BDU-50HD - 500lb Practice Bomb HD (TER)	3x BDU-50HD - 500lb Practice Bomb HD (TER)	6x BDU-50HD - 500lb Practice Bomb HD (MER)	3x BDU-50HD - 500lb Inert Practice Bomb HD (TER)	TER-9/A - 3 x BDU-50HD - 500lb Inert Practice Bomb HD	(Special Weapons Adapter) 2x BDU-50HD - 500lb Practice Bomb HD (TER)
+weapons.bombs.BDU_50LD	BDU-50LD	BDU-50LD * 2	BDU-50LD * 3	BDU-50LD * 6	BDU-50LD - 500lb Inert Practice Bomb LD	2x BDU-50LD - 500lb Practice Bomb LD (TER)	3x BDU-50LD - 500lb Practice Bomb LD (TER)	6x BDU-50LD - 500lb Practice Bomb LD (MER)	3x BDU-50LD - 500lb Inert Practice Bomb LD (TER)	TER-9/A - 3 x BDU-50LD - 500lb Inert Practice Bomb LD	(Special Weapons Adapter) 2x BDU-50LD - 500lb Practice Bomb LD (TER)
+weapons.bombs.BDU_50LGB	BDU-50LGB Laser-Guided Practice Bomb	laser	laser guided	BDU-50LGB - 500lb Laser Guided Inert Practice Bomb LD	TER-9/A - 2 x BDU-50LGB - 500lb Laser Guided Inert Practice Bomb LD	BDU-50LGB * 2	BDU-50LGB * 4
+weapons.bombs.BEER_BOMB	"Beer Bomb" (Pale Ale)	"Beer Bomb" (Bitter Ale)
+weapons.bombs.BetAB_500	BetAB-500	BetAB-500 - 500 kg Concrete Piercing Bomb LD	MBD3-U2T-1 with 2 x BetAB-500 - 500 kg Concrete Piercing Bomb LD
+weapons.bombs.BetAB_500ShP	BetAB-500ShP	BetAB-500ShP - 500 kg Concrete Piercing Bomb HD w booster
 weapons.bombs.BETAB-500M
 weapons.bombs.BETAB-500S
-weapons.bombs.BIN_200
-weapons.bombs.BKF_AO2_5RT
-weapons.bombs.BKF_PTAB2_5KO
-weapons.bombs.BL_755
-weapons.bombs.BLG66
-weapons.bombs.BLG66_BELOUGA
+weapons.bombs.BIN_200	BIN-200	BIN-200 - 200kg Napalm Incendiary Bomb
+weapons.bombs.BKF_AO2_5RT	KMGU-2 - AO-2.5RT	CBU	KMGU-2 - 96 x AO-2.5RT Dispenser (CBU) HE/Frag
+weapons.bombs.BKF_PTAB2_5KO	KMGU-2 - PTAB-2.5KO	CBU	KMGU-2 - 96 x PTAB-2.5KO Dispenser (CBU) HEAT/AP
+weapons.bombs.BL_755	BL 755	CBU	1x BL-755 - 147 Frag/Pen bomblets (TER)	2x BL-755 - 147 Frag/Pen bomblets (TER)	3x BL-755 - 147 Frag/Pen bomblets (TER)	BL-755 CBU - 450kg, 147 Frag/Pen bomblets
+weapons.bombs.BLG66	BLG-66 Belouga AC	CBU	BLG-66 Belouga AC - CBU, 151 x HEAT Bomblets	AUF 2 - 2 x BLG-66 Belouga AC - CBU, 151 x HEAT Bomblets
+weapons.bombs.BLG66_BELOUGA	BLG66 BELOUGA	BLG-66-AC Belouga	AUF2 BLG-66-AC x 2
 weapons.bombs.BLG66_EG
-weapons.bombs.BLU-18/B_GROUP
-weapons.bombs.BLU-3_GROUP
+weapons.bombs.BLU-18/B_GROUP	BLU-18/B (CBU-7/A)	BLU-18/B GROUP	CBU-7/A x 30x40 (1200) BLU-18/B Bomblets, HE	1x CBU-7/A x 30x40 (1200) BLU-18/B Bomblets, HE (MER)	1x CBU-7/A x 30x40 (1200) BLU-18/B Bomblets, HE (TER)	2x CBU-7/A x 30x40 (1200) BLU-18/B Bomblets, HE (MER)	2x CBU-7/A x 30x40 (1200) BLU-18/B Bomblets, HE (TER)	3x CBU-7/A x 30x40 (1200) BLU-18/B Bomblets, HE (MER)	3x CBU-7/A x 30x40 (1200) BLU-18/B Bomblets, HE (TER)	4x CBU-7/A x 30x40 (1200) BLU-18/B Bomblets, HE (MER)	2x CBU-7/A x 30x40 (1200) BLU-18/B Bomblets, HE (MER) Opposed	1x CBU-7/A x 30x40 (1200) BLU-18/B Bomblets, HE (TER) Alternate
+weapons.bombs.BLU-3_GROUP	BLU-3 (CBU-2/A)	BLU-3 GROUP	CBU-2/A x 19x19 (361) BLU-3 Bomblets, HE	1x CBU-2/A x 19x19 (361) BLU-3 Bomblets, HE (MER)	2x CBU-2/A x 19x19 (361) BLU-3 Bomblets, HE (MER)	2 x CBU-2/A x 19x19 (361) BLU-3 Bomblets, HE (TER)	CBU-2/A pod - 19 x tubes of Bomblets BLU-3B x 19, HE
 weapons.bombs.BLU-3_R_GROUP_R
-weapons.bombs.BLU-3B_GROUP
+weapons.bombs.BLU-3B_GROUP	BLU-3B (CBU-2B/A)	BLU-3B GROUP	1x CBU-2B/A x 22x19 (418) BLU-3B Bomblets, HE (MER)	2x CBU-2B/A x 22x19 (418) BLU-3B Bomblets, HE (MER)	CBU-2B/A pod - 19 x tubes of Bomblets BLU-3B x 22, HE	2 x CBU-2B/A x 22x19 (418) BLU-3B Bomblets, HE (TER)
 weapons.bombs.BLU-3B_R_GROUP_R
-weapons.bombs.BLU-49/B
-weapons.bombs.BLU-4B_GROUP
+weapons.bombs.BLU-49/B	BLU-49/B (CBU-38/A)	BLU-49/B	CBU-38/A x 1x40 (40) BLU-49/B Bomblets, HE	1x CBU-38/A x 1x40 (40) BLU-49/B Bomblets, HE (MER)	1x CBU-38/A x 1x40 (40) BLU-49/B Bomblets, HE (TER)	2x CBU-38/A x 1x40 (40) BLU-49/B Bomblets, HE (MER)	2x CBU-38/A x 1x40 (40) BLU-49/B Bomblets, HE (TER)	3x CBU-38/A x 1x40 (40) BLU-49/B Bomblets, HE (MER)	3x CBU-38/A x 1x40 (40) BLU-49/B Bomblets, HE (TER)	4x CBU-38/A x 1x40 (40) BLU-49/B Bomblets, HE (MER)	2x CBU-38/A x 1x40 (40) BLU-49/B Bomblets, HE (MER) Opposed	1x CBU-38/A x 1x40 (40) BLU-49/B Bomblets, HE (TER) Alternate
+weapons.bombs.BLU-4B_GROUP	BLU-4B (CBU-1A/A)	BLU-4B GROUP	CBU-1A/A x 27x19 (513) BLU-4B Bomblets, HE	1x CBU-1A/A x 27x19 (513) BLU-4B Bomblets, HE (MER)	2x CBU-1A/A x 27x19 (513) BLU-4B Bomblets, HE (MER)	2 x CBU-1A/A x 27x19 (513) BLU-4B Bomblets, HE (TER)	CBU-1/A pod - 19 x tubes of Bomblets BLU-3B x 27, HE
 weapons.bombs.BLU-4B_R_GROUP_R
-weapons.bombs.BOLT-117
-weapons.bombs.BR_250
-weapons.bombs.BR_500
-weapons.bombs.British_GP_250LB_Bomb_Mk1
-weapons.bombs.British_GP_250LB_Bomb_Mk4
-weapons.bombs.British_GP_250LB_Bomb_Mk5
-weapons.bombs.British_GP_500LB_Bomb_Mk1
-weapons.bombs.British_GP_500LB_Bomb_Mk4
-weapons.bombs.British_GP_500LB_Bomb_Mk4_Short
-weapons.bombs.British_GP_500LB_Bomb_Mk5
-weapons.bombs.British_MC_250LB_Bomb_Mk1
-weapons.bombs.British_MC_250LB_Bomb_Mk2
-weapons.bombs.British_MC_500LB_Bomb_Mk1_Short
-weapons.bombs.British_MC_500LB_Bomb_Mk2
-weapons.bombs.British_SAP_250LB_Bomb_Mk5
-weapons.bombs.British_SAP_500LB_Bomb_Mk5
-weapons.bombs.CBU_103	CBU-103 WCMD	INS	inertial guided
-weapons.bombs.CBU_105	CBU-105 WCMD	INS	inertial guided
-weapons.bombs.CBU_52B
-weapons.bombs.CBU_87
-weapons.bombs.CBU_97	CBU-97 SFW	Cluster bomb
-weapons.bombs.CBU_99
-weapons.bombs.Durandal
+weapons.bombs.BOLT-117	BOLT-117	BOLT-117 - 750 lb Laser Guided Bomb
+weapons.bombs.BR_250	BR-250	BR-250 - 250kg GP Bomb LD	AUF 2 - 2 x BR-250 - 250kg GP Bomb LD	CLB 4 - 4 x BR-250 - 250kg GP Bomb LD
+weapons.bombs.BR_500	BR-500	BR-500 - 500kg GP Bomb LD
+weapons.bombs.British_GP_250LB_Bomb_Mk1	British GP 250LB Bomb Mk1	250 lb GP Mk.I
+weapons.bombs.British_GP_250LB_Bomb_Mk4	British GP 250LB Bomb Mk4	250 lb GP Mk.IV
+weapons.bombs.British_GP_250LB_Bomb_Mk5	British GP 250LB Bomb Mk5	250 lb GP Mk.V
+weapons.bombs.British_GP_500LB_Bomb_Mk1	British GP 500LB Bomb Mk1	500 lb GP Mk.I
+weapons.bombs.British_GP_500LB_Bomb_Mk4	British GP 500LB Bomb Mk4	500 lb GP Mk.IV
+weapons.bombs.British_GP_500LB_Bomb_Mk4_Short	British GP 500LB Bomb Mk4 Short	500 lb GP Short tail
+weapons.bombs.British_GP_500LB_Bomb_Mk5	British GP 500LB Bomb Mk5	500 lb GP Mk.V
+weapons.bombs.British_MC_250LB_Bomb_Mk1	British MC 250LB Bomb Mk1	250 lb MC Mk.I
+weapons.bombs.British_MC_250LB_Bomb_Mk2	British MC 250LB Bomb Mk2	250 lb MC Mk.II
+weapons.bombs.British_MC_500LB_Bomb_Mk1_Short	British MC 500LB Bomb Mk1 Short	500 lb MC Short tail
+weapons.bombs.British_MC_500LB_Bomb_Mk2	British MC 500LB Bomb Mk2	500 lb MC Mk.II
+weapons.bombs.British_SAP_250LB_Bomb_Mk5	British SAP 250LB Bomb Mk5	250 lb S.A.P.
+weapons.bombs.British_SAP_500LB_Bomb_Mk5	British SAP 500LB Bomb Mk5	500 lb S.A.P.
+weapons.bombs.CBU_103	CBU-103 WCMD	INS	inertial guided	CBU-103 - 202 x CEM, CBU with WCMD	BRU-57 with 2 x CBU-103 - 202 x CEM, CBU with WCMD
+weapons.bombs.CBU_105	CBU-105 WCMD	INS	inertial guided	CBU-105 - 10 x SFW, CBU with WCMD	BRU-57 with 2 x CBU-105 - 10 x SFW, CBU with WCMD
+weapons.bombs.CBU_52B	CBU-52B	CBU-52B - 220 x HE/Frag bomblets	1x CBU-52B - 220 x HE/Frag bomblets (TER)	2x CBU-52B - 220 x HE/Frag bomblets (TER)	3x CBU-52B - 220 x HE/Frag bomblets (MER)	(Special Weapons Adapter) CBU-52B - 220 x HE/Frag bomblets	(Special Weapons Adapter) 2x CBU-52B - 220 x HE/Frag bomblets (TER)
+weapons.bombs.CBU_87	CBU-87	CBU-87 * 3	CBU-87 * 6	CBU-87 - 202 x CEM Cluster Bomb	2x CBU-87 - 202 x CEM Cluster Bomb (TER)	3x CBU-87 - 202 x CEM Cluster Bomb (MER)	4x CBU-87 - 202 x CEM Cluster Bomb (MER)	TER-9/A - 2 x CBU-87 - 202 x CEM Cluster Bomb	TER-9/A - 3 x CBU-87 - 202 x CEM Cluster Bomb	(Special Weapons Adapter) CBU-87 - 202 x CEM Cluster Bomb	(Special Weapons Adapter) 2x CBU-87 - 202 x CEM Cluster Bomb (TER)
+weapons.bombs.CBU_97	CBU-97 SFW	Cluster bomb	CBU-97 * 3	CBU-97 * 6	CBU-97 - 10 x SFW Cluster Bomb	TER-9/A - 2 x CBU-97 - 10 x SFW Cluster Bomb	TER-9/A - 3 x CBU-97 - 10 x SFW Cluster Bomb
+weapons.bombs.CBU_99	CBU-99	2 CBU-99	MAK79 CBU-99	MAK79 2 CBU-99	CBU-99 - 490lbs, 247 x HEAT Bomblets	BRU-33 with 2 x CBU-99 - 490lbs, 247 x HEAT Bomblets
+weapons.bombs.Durandal	BLU-107/B Durandal	Durandal	BLU-107 * 3	BLU-107 * 6	BLU-107/B Durandal - 219kg Concrete Piercing Chute Retarded Bomb w/Booster	3x BLU-107/B Durandal - 219kg Concrete Piercing Chute Retarded Bomb w/Booster (TER)	6x BLU-107/B Durandal - 219kg Concrete Piercing Chute Retarded Bomb w/Booster (MER)	AUF 2 - 2 x BLU-107/B Durandal - 219kg Concrete Piercing Chute Retarded Bomb w/Booster	CLB 4 - 4 x BLU-107/B Durandal - 219kg Concrete Piercing Chute Retarded Bomb w/Booster	(Special Weapons Adapter) 3x BLU-107/B Durandal - 219kg Concrete Piercing Chute Retarded Bomb w/Booster (TER)
 weapons.bombs.EWR SBORKA Air [21624lb]
 weapons.bombs.EWR SBORKA Skid [21624lb]
 weapons.bombs.F16V_GBU39	F16V GBU-39/B SDB (bomb ID)	GPS	GPS guided	GPS/INS
 weapons.bombs.F16V_GBU53	F16V GBU-53/B SDB II (bomb ID)	StormBreaker
-weapons.bombs.FAB_100
-weapons.bombs.FAB_100M
-weapons.bombs.FAB_100SV
+weapons.bombs.FAB_100	FAB-100	FAB-100 x 4	OFAB-100-120 - 100 kg GP Bomb LD	MBD2-67U - 4 x OFAB-100-120 - 100 kg GP Bomb LD	MBD3-U6-68 - 6 x OFAB-100-120 - 100 kg GP Bomb LD
+weapons.bombs.FAB_100M	FAB-100M	FAB-100M - 100kg GP Bomb LD
+weapons.bombs.FAB_100SV	FAB-100SV
 weapons.bombs.FAB_1500
-weapons.bombs.FAB_250
-weapons.bombs.FAB_50
-weapons.bombs.FAB_500
-weapons.bombs.FAB-250-M62
+weapons.bombs.FAB_250	OFAB-250-270	2 x FAB-250	OFAB-250-270 - 250 kg GP Bomb LD	MBD3-U6-68 - 3 x OFAB-250-270 - 250 kg GP Bomb LD	MBD3-U6-68 - 4 x OFAB-250-270 - 250 kg GP Bomb LD	MBD3-U6-68 - 5 x OFAB-250-270 - 250 kg GP Bomb LD	MBD3-U6-68 - 6 x OFAB-250-270 - 250 kg GP Bomb LD	MBD3-U2T-1 with 2 x OFAB-250-270 - 250 kg GP Bomb LD
+weapons.bombs.FAB_50	FAB-50	FAB-50 - 50kg GP Bomb LD
+weapons.bombs.FAB_500	FAB-500M-62	2 x FAB-500	FAB-500M-62 - 500 kg GP Bomb LD	MBD3-U2T-1 with 2 x FAB-500M-62 - 500 kg GP Bomb LD
+weapons.bombs.FAB-250-M62	FAB-250M-62	FAB-250M-62 - 250 kg GP Bomb LD	MBD3-U2T-1 with 2 x FAB-250M-62 - 250 kg GP Bomb LD
 weapons.bombs.FAB-250M54
-weapons.bombs.FAB-250M54TU
+weapons.bombs.FAB-250M54TU	FAB-250 M54 TU	FAB-250 M54 TU - 235 kg, bomb, parachute
 weapons.bombs.FAB-500M54
 weapons.bombs.FAB-500M54TU
 weapons.bombs.FAB-500SL
 weapons.bombs.FAB-500TA
-weapons.bombs.GBU_10	GBU-10 Paveway II	laser	laser guided
-weapons.bombs.GBU_12	GBU-12 Paveway II	laser	laser guided
+weapons.bombs.GBU_10	GBU-10 Paveway II	laser	laser guided	GBU-10	GBU-10 * 2	GBU-10 - 2000lb Laser Guided Bomb
+weapons.bombs.GBU_12	GBU-12 Paveway II	laser	laser guided	GBU-12	GBU-12 * 2	GBU-12 * 4	2 GBU-12 *-*	AUF2 GBU-12 x 2	GDJ-II19 - 2 x GBU-12	GBU-12 - 500lb Laser Guided Bomb	2x GBU-12 - 500lb Laser Guided Bomb (TER)	AUF 2 - 2 x GBU-12 - 500lb Laser Guided Bomb	BRU-42 - 1 x GBU-12 - 500lb Laser Guided Bomb	BRU-42 - 2 x GBU-12 - 500lb Laser Guided Bomb	BRU-42 - 3 x GBU-12 - 500lb Laser Guided Bomb	TER-9/A - 2 x GBU-12 - 500lb Laser Guided Bomb	BRU-33 with 2 x GBU-12 - 500lb Laser Guided Bomb	(Special Weapons Adapter) GBU-12 - 500lb Laser Guided Bomb	(Special Weapons Adapter) 2x GBU-12 - 500lb Laser Guided Bomb (TER)
 weapons.bombs.GBU_15_V_1_B
 weapons.bombs.GBU_15_V_31_B
-weapons.bombs.GBU_16	GBU-16 Paveway II	laser	laser guided
-weapons.bombs.GBU_24	GBU-24 Paveway III	laser	laser guided
-weapons.bombs.GBU_24E	GBU-24E/B Enhanced Paveway III	laser	laser guided	GPS	GPS guided	GPS/INS
+weapons.bombs.GBU_16	GBU-16 Paveway II	laser	laser guided	GBU-16	GBU-16 - 1000lb Laser Guided Bomb
+weapons.bombs.GBU_24	GBU-24 Paveway III	laser	laser guided	GBU-24	GBU-24A/B Paveway III - 2000lb Laser Guided Bomb	GBU-24B/B Paveway III - 2000lb Laser Guided Bomb
+weapons.bombs.GBU_24E	GBU-24E/B Enhanced Paveway III	laser	laser guided	GPS	GPS guided	GPS/INS	GBU-24E/B Enhanced Paveway III - 2000lb GPS/Laser Guided Bomb
 weapons.bombs.GBU_27	GBU-27 Paveway III	laser	laser guided
 weapons.bombs.GBU_28	GBU-28 Paveway III	laser	laser guided
-weapons.bombs.GBU_31	GBU-31(V)1/B JDAM	GPS	GPS guided
-weapons.bombs.GBU_31_V_2B	GBU-31(V)2/B JDAM	GPS	GPS guided
-weapons.bombs.GBU_31_V_3B	GBU-31(V)3/B JDAM	GPS	GPS guided
-weapons.bombs.GBU_31_V_4B	GBU-31(V)4/B JDAM	GPS	GPS guided
-weapons.bombs.GBU_32_V_2B	GBU-32(V)2/B JDAM	GPS	GPS guided
-weapons.bombs.GBU_38	GBU-38(V)1/B JDAM	GPS	GPS guided
+weapons.bombs.GBU_31	GBU-31(V)1/B JDAM	GPS	GPS guided	GBU-31(V)1/B * 2	GBU-31(V)1/B - JDAM, 2000lb GPS Guided Bomb
+weapons.bombs.GBU_31_V_2B	GBU-31(V)2/B JDAM	GPS	GPS guided	GBU-31(V)2/B - JDAM, 2000lb GPS Guided Bomb
+weapons.bombs.GBU_31_V_3B	GBU-31(V)3/B JDAM	GPS	GPS guided	GBU-31(V)3/B * 2	GBU-31(V)3/B - JDAM, 2000lb GPS Guided Penetrator Bomb
+weapons.bombs.GBU_31_V_4B	GBU-31(V)4/B JDAM	GPS	GPS guided	GBU-31(V)4/B - JDAM, 2000lb GPS Guided Penetrator Bomb
+weapons.bombs.GBU_32_V_2B	GBU-32(V)2/B JDAM	GPS	GPS guided	GBU-32(V)2/B - JDAM, 1000lb GPS Guided Bomb	BRU-55 with 2 x GBU-32(V)2/B - JDAM, 1000lb GPS Guided Bomb
+weapons.bombs.GBU_38	GBU-38(V)1/B JDAM	GPS	GPS guided	3 GBU-38	GBU-38 * 3	2 GBU-38 *-*	GBU-38(V)1/B - JDAM, 500lb GPS Guided Bomb	BRU-55 with 2 x GBU-38 - JDAM, 500lb GPS Guided Bomb	BRU-57 with 2 x GBU-38 - JDAM, 500lb GPS Guided Bomb
 weapons.bombs.GBU_39	GBU-39/B Small Diameter Bomb	SDB	GPS	GPS guided	GPS/INS
 weapons.bombs.GBU_43	GBU-43/B MOAB	GPS	GPS guided	GPS/INS
-weapons.bombs.GBU_54_V_1B	GBU-54(V)1/B Laser JDAM	LJDAM	GPS	GPS guided	laser guided
-weapons.bombs.GBU_8_B
+weapons.bombs.GBU_54_V_1B	GBU-54(V)1/B Laser JDAM	LJDAM	GPS	GPS guided	laser guided	GBU-54B * 3	3 GBU-54(V)1/B	2 GBU-54(V)1/B *-*	GBU-54(V)1/B - LJDAM, 500lb Laser & GPS Guided Bomb LD
+weapons.bombs.GBU_8_B	GBU-8/B HOBOS	GBU-8/B HOBOS - 2000 lb TV Guided Bomb
 weapons.bombs.Generic Crate [20000lb]
-weapons.bombs.HB_F4E_GBU15V1
-weapons.bombs.HEBOMB
-weapons.bombs.HEBOMBD
+weapons.bombs.HB_F4E_GBU15V1	GBU-15 V1 (Heatblur)	GBU-15 V1 - 2000 lb TV Guided Bomb
+weapons.bombs.HEBOMB	HEBOMB	4x SB M/71 120kg GP Bomb Low-drag
+weapons.bombs.HEBOMBD	HEBOMBD	4x SB M/71 120kg GP Bomb High-drag
 weapons.bombs.HEMTT TFFT [34400lb]
 weapons.bombs.IAB-500
 weapons.bombs.IFV BMD-1 Air [18040lb]
@@ -184,63 +184,63 @@ weapons.bombs.KAB_1500Kr
 weapons.bombs.KAB_1500LG	KAB-1500LG	laser	laser guided
 weapons.bombs.KAB_1500T
 weapons.bombs.KAB_500
-weapons.bombs.KAB_500Kr
+weapons.bombs.KAB_500Kr	KAB-500Kr	KAB-500Kr - 500kg TV Guided Bomb
 weapons.bombs.KAB_500KrOD
 weapons.bombs.KAB_500S	KAB-500S	GPS	GPS guided
-weapons.bombs.LS_6_100	LS-6-100 Laser JDAM	laser	laser guided	GPS	GPS guided	GPS/INS
-weapons.bombs.LUU_2B
-weapons.bombs.LYSBOMB 11086
-weapons.bombs.LYSBOMB 11087
-weapons.bombs.LYSBOMB 11088
-weapons.bombs.LYSBOMB 11089
-weapons.bombs.M_117
+weapons.bombs.LS_6_100	LS-6-100 Laser JDAM	laser	laser guided	GPS	GPS guided	GPS/INS	LS-6-100 Dual
+weapons.bombs.LUU_2B	LUU 2B	SUU-25 * 8 LUU-2	2 SUU-25 * 8 LUU-2	SUU-25 - 8 x Illumination Flare, LUU-2B	2x SUU-25 x 8 LUU-2 - Target Marker Flares (MER)	BRU-42: 1 x SUU-25 - 8 x Illumination Flare, LUU-2B	BRU-42: 2 x SUU-25 - 8 x Illumination Flare, LUU-2B	BRU-42: 3 x SUU-25 - 8 x Illumination Flare, LUU-2B
+weapons.bombs.LYSBOMB 11086	LYSBOMB 11086	2x 80kg LYSB-71 Illumination Bomb - S7V
+weapons.bombs.LYSBOMB 11087	LYSBOMB 11087	2x 80kg LYSB-71 Illumination Bomb - S7H
+weapons.bombs.LYSBOMB 11088	LYSBOMB 11088	2x 80kg LYSB-71 Illumination Bomb - V7V
+weapons.bombs.LYSBOMB 11089	LYSBOMB 11089	2x 80kg LYSB-71 Illumination Bomb - V7H
+weapons.bombs.M_117	M117	M117 - 750lb GP Bomb LD	2x M117 - 750lb GP Bomb LD (TER)	3x M117 - 750lb GP Bomb LD (MER)	3x M117 - 750lb GP Bomb LD (TER)	5x M117 - 750lb GP Bomb LD (MER)
 weapons.bombs.M1025 HMMWV Air [6160lb]
 weapons.bombs.M1025 HMMWV Skid [6050lb]
-weapons.bombs.Mk_81
-weapons.bombs.Mk_82
-weapons.bombs.MK_82AIR
-weapons.bombs.MK_82SNAKEYE
-weapons.bombs.Mk_82Y
-weapons.bombs.Mk_83
-weapons.bombs.Mk_83AIR
+weapons.bombs.Mk_81	Mk-81	2 Mk-81	3 Mk-81	3 x Mk 81	6 x Mk 81	MAK79 3 Mk-81	MAK79 4 Mk-81	Mk-81 - 250lb GP Bomb LD	1x Mk-81 - 250lb GP Bomb LD (TER)	2x Mk-81 - 250lb GP Bomb LD (TER)	3x Mk-81 - 250lb GP Bomb LD (TER)	6x Mk-81 - 250lb GP Bomb LD (MER)	5 x Mk-81 - 250lb GP Bomb LD (MER)	(Special Weapons Adapter) 2x Mk-81 - 250lb GP Bomb LD (TER)
+weapons.bombs.Mk_82	Mk-82	2 Mk-82	3 Mk-82	3 x Mk 82	6 x Mk 82	Mk-82 * 2	Mk-82 * 3	Mk-82 * 6	MAK79 3 Mk-82	MAK79 4 Mk-82	AUF2 MK-82 x 2	GDJ-II19 - 2 x Mk-82	Mk-82 - 500lb GP Bomb LD	5 x Mk-82 - 500lb GP Bombs LD	1x Mk-82 - 500lb GP Bomb LD (TER)	2x Mk-82 - 500lb GP Bomb LD (TER)	3x Mk-82 - 500lb GP Bomb LD (TER)	6x Mk-82 - 500lb GP Bomb LD (MER)	4 x Mk-82 - 500lb GP Bomb LD (MER)	AUF 2 - 2 x Mk-82 - 500lb GP Bomb LD	CLB 4 - 4 x Mk-82 - 500lb GP Bomb LD	BRU-42 - 1 x Mk-82 - 500lb GP Bomb LD	BRU-42 - 2 x Mk-82 - 500lb GP Bomb LD	BRU-42 - 3 x Mk-82 - 500lb GP Bomb LD	TER-9/A - 2 x Mk-82 - 500lb GP Bomb LD	TER-9/A - 3 x Mk-82 - 500lb GP Bomb LD	BRU-33 with 2 x Mk-82 - 500lb GP Bomb LD	(Special Weapons Adapter) 2x Mk-82 - 500lb GP Bomb LD (TER)	BRU-41A - 6 x Mk-82 - 500lb GP Bomb LD
+weapons.bombs.MK_82AIR	Mk-82AIR	2 Mk-82AIR	3 Mk-82 AIR	Mk-82 AIR * 2	Mk-82 AIR * 3	Mk-82 AIR * 6	MAK79 3 Mk-82AIR	MAK79 4 Mk-82AIR	AUF2 MK-82 Air x 2	Mk-82 AIR Ballute - 500lb GP Bomb HD	2x Mk-82 AIR Ballute - 500lb GP Bomb HD (TER)	3x Mk-82 AIR Ballute - 500lb GP Bomb HD (TER)	6x Mk-82 AIR Ballute - 500lb GP Bomb HD (MER)	BRU-42 - 1 x Mk-82 AIR Ballute - 500lb GP Bomb HD	BRU-42 - 2 x Mk-82 AIR Ballute - 500lb GP Bomb HD	BRU-42 - 3 x Mk-82 AIR Ballute - 500lb GP Bomb HD	TER-9/A - 2 x Mk-82 AIR Ballute - 500lb GP Bomb HD	TER-9/A - 3 x Mk-82 AIR Ballute - 500lb GP Bomb HD	(Special Weapons Adapter) 2x Mk-82 AIR Ballute - 500lb GP Bomb HD (TER)
+weapons.bombs.MK_82SNAKEYE	MK 82SNAKEYE	Mk-82 SnakeEye	3 Mk-82 Snakeye	2 Mk-82 SnakeEye	3 x Mk 82 Snakeye	Mk-82 SnakeEye * 2	Mk-82 SnakeEye * 3	Mk-82 SnakeEye * 6	2 Mk-82 Snakeye */*	MAK79 3 Mk-82 SnakeEye	MAK79 4 Mk-82 SnakeEye	AUF2 MK-82 Snakeyes x 2	GDJ-II19 - 2 x Mk-82 SnakeEye	Mk-82 Snakeye - 500lb GP Bomb HD	5 x Mk-82 Snakeye - 500lb GP Bomb HD	1x Mk-82 Snakeye - 500lb GP Bomb HD (TER)	2x Mk-82 Snakeye - 500lb GP Bomb HD (TER)	3x Mk-82 Snakeye - 500lb GP Bomb HD (TER)	6x Mk-82 Snakeye - 500lb GP Bomb HD (MER)	4 x Mk-82 Snakeye - 500lb GP Bomb HD (MER)	TER-9/A - 2 x Mk-82 Snakeye - 500lb GP Bomb HD	TER-9/A - 3 x Mk-82 Snakeye - 500lb GP Bomb HD	BRU-33 with 2 x Mk-82 Snakeye - 500lb GP Bomb HD	(Special Weapons Adapter) 2x Mk-82 Snakeye - 500lb GP Bomb HD (TER)
+weapons.bombs.Mk_82Y	Mk-82Y	Mk-82Y - 500lb GP Chute Retarded HD	BRU-33 with 2 x Mk-82Y - 500lb GP Chute Retarded HD
+weapons.bombs.Mk_83	Mk-83	2 x Mk 83	3 x Mk 83	2 Mk-83 */*	MAK79 Mk-83	MAK79 3 Mk-83	Mk-83 - 1000lb GP Bomb LD	2x Mk-83 - 1000lb GP Bomb LD (MER)	2x Mk-83 - 1000lb GP Bomb LD (TER)	3x Mk-83 - 1000lb GP Bomb LD (MER)	3x Mk-83 - 1000lb GP Bomb LD (TER)	1x Mk-83 - 1000lb GP Bomb LD (MER) Ripple	3x Mk-83 - 1000lb GP Bomb LD (MER) Ripple	BRU-33 with 2 x Mk-83 - 1000lb GP Bomb LD
+weapons.bombs.Mk_83AIR	Mk-83AIR	MAK79 Mk-83AIR	MAK79 3 Mk-83AIR	Mk-83 AIR (BSU-85) - 1000 lb GP Chute Retarded Bomb HD	BRU-33 with 2 x Mk-83 AIR (BSU-85) - 1000 lb GP Chute Retarded Bomb HD
 weapons.bombs.Mk_83CT
-weapons.bombs.Mk_84
-weapons.bombs.Mk_84AIR_GP
-weapons.bombs.Mk_84AIR_TP
-weapons.bombs.MK-81SE
-weapons.bombs.MK106
-weapons.bombs.MK76
-weapons.bombs.MK77mod0-WPN
-weapons.bombs.MK77mod1-WPN
+weapons.bombs.Mk_84	Mk-84	Mk-84 * 2	Mk-84 - 2000lb GP Bomb LD
+weapons.bombs.Mk_84AIR_GP	Mk 84AIR GP	Mk-84 AIR * 2	Mk-84 AIR (BSU-50) - 2000 lb GP Chute Retarded Bomb HD
+weapons.bombs.Mk_84AIR_TP	Mk-84 AIR TP	Mk-84 AIR TP * 2	Mk-84 AIR (BSU-50) - 2000 lb TP Chute Retarded Bomb HD
+weapons.bombs.MK-81SE	MK-81SE	Mk-81 Snakeye - 250lb GP Bomb HD	5 x Mk-81 Snakeye - 250lb GP Bomb HD (MER)	6 x Mk-81 Snakeye - 250lb GP Bomb HD (MER)
+weapons.bombs.MK106	MK106	BRD-4-250 - 4 x Mk 106 - 5lb Practice Bomb LD
+weapons.bombs.MK76	MK76	BRD-4-250 - 4 x Mk 76 - 25lb Practice Bomb LD
+weapons.bombs.MK77mod0-WPN	MK77mod0-WPN	Mk-77 mod 0 - 750lb Fire Bomb LD
+weapons.bombs.MK77mod1-WPN	MK77mod1-WPN	Mk-77 mod 1 - 500lb Fire Bomb LD	2 x Mk-77 mod 1 - 500lb Fire Bomb LD (TER)
 weapons.bombs.ODAB-500PM
-weapons.bombs.OFAB-100 Jupiter
-weapons.bombs.OFAB-100-120TU
-weapons.bombs.OH58D_Blue_Smoke_Grenade
-weapons.bombs.OH58D_Green_Smoke_Grenade
-weapons.bombs.OH58D_Red_Smoke_Grenade
-weapons.bombs.OH58D_Violet_Smoke_Grenade
-weapons.bombs.OH58D_White_Smoke_Grenade
-weapons.bombs.OH58D_Yellow_Smoke_Grenade
+weapons.bombs.OFAB-100 Jupiter	OFAB-100 Jupiter	OFAB-100 Jupiter - 100kg GP Bomb HD	2 x OFAB-100 Jupiter - 100kg GP Bombs HD
+weapons.bombs.OFAB-100-120TU	OFAB-100-120-TU	OFAB-100-120-TU x 4
+weapons.bombs.OH58D_Blue_Smoke_Grenade	OH58D Blue Smoke Grenade	1xBlue Smoke Grenade
+weapons.bombs.OH58D_Green_Smoke_Grenade	OH58D Green Smoke Grenade	1xGreen Smoke Grenade
+weapons.bombs.OH58D_Red_Smoke_Grenade	OH58D Red Smoke Grenade	1xRed Smoke Grenade
+weapons.bombs.OH58D_Violet_Smoke_Grenade	OH58D Violet Smoke Grenade	1xViolet Smoke Grenade
+weapons.bombs.OH58D_White_Smoke_Grenade	OH58D White Smoke Grenade	1xWhite Smoke Grenade
+weapons.bombs.OH58D_Yellow_Smoke_Grenade	OH58D Yellow Smoke Grenade	1xYellow Smoke Grenade
 weapons.bombs.OH6_FRAG
 weapons.bombs.OH6_SMOKE_BLUE
 weapons.bombs.OH6_SMOKE_GREEN
 weapons.bombs.OH6_SMOKE_RED
 weapons.bombs.OH6_SMOKE_YELLOW
-weapons.bombs.P-50T
+weapons.bombs.P-50T	P-50T	P-50T - 50kg Practice Bomb LD
 weapons.bombs.POBIT_F16V_AGM154C	POBIT F16V AGM154C JSOW (bomb ID)	GPS	GPS guided	GPS/INS
 weapons.bombs.POBIT_F16V_GBU54	POBIT F16V GBU-54 LJDAM	laser	laser guided	GPS	GPS guided	GPS/INS
 weapons.bombs.POBIT_F16V_LJDAM_ER	POBIT F16V GBU-62 LJDAM-ER	laser	laser guided	GPS	GPS guided	GPS/INS
 weapons.bombs.PTAB_2_5KO
-weapons.bombs.RBK_250
-weapons.bombs.RBK_250_275_AO_1SCH
-weapons.bombs.RBK_500AO
-weapons.bombs.RBK_500U
-weapons.bombs.RBK_500U_OAB_2_5RT
-weapons.bombs.RN-24
-weapons.bombs.RN-28
-weapons.bombs.ROCKEYE
-weapons.bombs.SAB_100MN
-weapons.bombs.SAB_250_200
+weapons.bombs.RBK_250	RBK-250 - PTAB-2.5M	CBU	2 x RBK-250 PTAB-2.5M	RBK-250 - 42 x PTAB-2.5M, 250kg CBU Medium HEAT/AP
+weapons.bombs.RBK_250_275_AO_1SCH	RBK-250-275 - AO-1SCh	CBU	RBK-250-275 - 150 x AO-1SCh, 250kg CBU HE/Frag
+weapons.bombs.RBK_500AO	RBK-500-255 - PTAB-10-5	CBU	2 x RBK-500-255 PTAB-10-5	RBK-500-255 - 30 x PTAB-10-5, 500kg CBU Heavy HEAT/AP
+weapons.bombs.RBK_500U	RBK-500 - PTAB-1M	CBU	RBK-500 - 268 x PTAB-1M, 500kg CBU Light HEAT/AP
+weapons.bombs.RBK_500U_OAB_2_5RT	RBK 500U OAB 2 5RT	CBU	RBK-500U - 126 x OAB-2.5RT, 500kg CBU HE/Frag
+weapons.bombs.RN-24	RN-24	RN-24 - 470kg, nuclear bomb, free fall
+weapons.bombs.RN-28	RN-28	RN-28 - 260 kg, nuclear bomb, free fall
+weapons.bombs.ROCKEYE	ROCKEYE	CBU	Mk-20	2 MK-20	MAK79 MK-20	MAK79 2 MK-20	Mk-20 Rockeye * 3	Mk-20 Rockeye * 6	2 Mk-20 Rockeye */*	GDJ-II19 - 2 x Mk-20	Mk-20 Rockeye - 490lbs CBU, 247 x HEAT Bomblets	1x Mk-20 Rockeye - 490lbs CBU, 247 x HEAT Bomblets (TER)	2x Mk-20 Rockeye - 490lbs CBU, 247 x HEAT Bomblets (TER)	3x Mk-20 Rockeye - 490lbs CBU, 247 x HEAT Bomblets (TER)	6x Mk-20 Rockeye - 490lbs CBU, 247 x HEAT Bomblets (MER)	BRU-33 with 2 x Mk-20 Rockeye - 490lbs CBU, 247 x HEAT Bomblets	(Special Weapons Adapter) 2x Mk-20 Rockeye - 490lbs CBU, 247 x HEAT Bomblets (TER)
+weapons.bombs.SAB_100MN	SAB-100MN	SAB-100MN - 100 kg Illumination Bomb
+weapons.bombs.SAB_250_200	SAB-250-200	SAB-250-200 - 200 kg Illumination Bomb
 weapons.bombs.SAM Avenger M1097 Air [7200lb]
 weapons.bombs.SAM Avenger M1097 Skid [7090lb]
 weapons.bombs.SAM CHAPARRAL Air [21624lb]
@@ -250,18 +250,18 @@ weapons.bombs.SAM ROLAND ADS [34720lb]
 weapons.bombs.SAM ROLAND LN [34720b]
 weapons.bombs.SAM SA-13 STRELA [21624lb]
 weapons.bombs.SAM SA-19 Tunguska 2S6 [34720lb]
-weapons.bombs.SAMP125LD
-weapons.bombs.SAMP250HD
-weapons.bombs.SAMP250LD
-weapons.bombs.SAMP400HD
-weapons.bombs.SAMP400LD
-weapons.bombs.SC_250_T1_L2
-weapons.bombs.SC_250_T3_J
-weapons.bombs.SC_50
-weapons.bombs.SC_500_J
-weapons.bombs.SC_500_L2
-weapons.bombs.SD_250_Stg
-weapons.bombs.SD_500_A
+weapons.bombs.SAMP125LD	SAMP125LD	SAMP-125 - 125 kg GP Bomb LD	AUF 2 - 2 x SAMP-125 - 125 kg GP Bomb LD	CLB 4 - 4 x SAMP-125 - 125 kg GP Bomb LD
+weapons.bombs.SAMP250HD	SAMP-250 HD	AUF2 SAMP-250 HD x 2	SAMP-250 - 250 kg GP Chute Retarded Bomb HD	1x SAMP-250 - 250KG GP Chute Retarded Bomb HD (TER)	2x SAMP-250 - 250KG GP Chute Retarded Bomb HD (TER)	3x SAMP-250 - 250KG GP Chute Retarded Bomb HD (TER)	AUF 2 - 2 x SAMP-250 - 250 kg GP Chute Retarded Bomb HD	CLB 4 - 4 x SAMP-250 - 250 kg GP Chute Retarded Bomb HD
+weapons.bombs.SAMP250LD	SAMP-250 LD	SAMP250LD	AUF2 SAMP-250 x 2	SAMP-250 - 250 kg GP Bomb LD	1x SAMP-250 - 250KG GP Bomb LD (TER)	2x SAMP-250 - 250KG GP Bomb LD (TER)	3x SAMP-250 - 250KG GP Bomb LD (TER)	AUF 2 - 2 x SAMP-250 - 250 kg GP Bomb LD	CLB 4 - 4 x SAMP-250 - 250 kg GP Bomb LD
+weapons.bombs.SAMP400HD	SAMP400HD	SAMP-400 - 400 kg GP Chute Retarded Bomb HD	CLB 4 - 4 x SAMP-400 - 400 kg GP Chute Retarded Bomb HD
+weapons.bombs.SAMP400LD	SAMP400LD	SAMP-400 - 400 kg GP Bomb LD	CLB 4 - 4 x SAMP-400 - 400 kg GP Bomb LD
+weapons.bombs.SC_250_T1_L2	SC 250 T1 L2	SC 250 Type 1 L2 - 250kg GP Bomb LD
+weapons.bombs.SC_250_T3_J	SC 250 T3 J	SC 250 Type 3 J - 250kg GP Bomb LD
+weapons.bombs.SC_50	SC 50	4 x SC 50 - 50kg GP Bomb LD
+weapons.bombs.SC_500_J	SC 500 J	SC 500 J - 500kg GP Bomb LD
+weapons.bombs.SC_500_L2	SC 500 L2	SC 500 L2 - 500kg GP Bomb LD
+weapons.bombs.SD_250_Stg	SD 250 Stg	SD 250 Stg - 250kg GP Bomb LD
+weapons.bombs.SD_500_A	SD 500 A	SD 500 A - 500kg GP Bomb LD
 weapons.bombs.SONOBUOY
 weapons.bombs.SPG M1128 Stryker MGS [33036lb]
 weapons.bombs.Squad 30 x Soldier [7950lb]
@@ -271,9 +271,9 @@ weapons.bombs.Transport Tigr Air [15900lb]
 weapons.bombs.Transport Tigr Skid [15730lb]
 weapons.bombs.Transport UAZ-469 Air [3747lb]
 weapons.bombs.Transport URAL-375 [14815lb]
-weapons.bombs.Type_200A
+weapons.bombs.Type_200A	TYPE-200A	TYPE-200A Dual
 weapons.containers.
-weapons.containers.{05544F1A-C39C-466b-BC37-5BD1D52E57BB}
+weapons.containers.{05544F1A-C39C-466b-BC37-5BD1D52E57BB}	UPK-23-250 - 2 x 23mm GSh-23L Autocannon Pod
 weapons.containers.{5d5aa063-a002-4de8-8a89-6eda1e80ee7b}
 weapons.containers.{ACH_47_M230_Combat_Mix}
 weapons.containers.{ACH_47_M230_NoTracers}
@@ -284,69 +284,69 @@ weapons.containers.{AH-6_FN_HMP400}
 weapons.containers.{AH-6_Gunners}
 weapons.containers.{AH6_M134L}
 weapons.containers.{AH6_M134R}
-weapons.containers.{AKAN_NO_TRC}
-weapons.containers.{AKAN}
-weapons.containers.{AN-M3}
-weapons.containers.{C_A4E_CBU-1A}
-weapons.containers.{C_A4E_CBU-2A}
-weapons.containers.{C_A4E_CBU-2BA}
-weapons.containers.{C-101-DEFA553}
-weapons.containers.{C130-Cargo-Bay-M4}
+weapons.containers.{AKAN_NO_TRC}	AKAN M/55 Gunpod, 150 rnds MINGR55-HE (no Tracer)
+weapons.containers.{AKAN}	AKAN M/55 Gunpod, 150 rnds MINGR55-HE
+weapons.containers.{AN-M3}	AN-M3 - 2*Browning Machine Guns 12.7mm
+weapons.containers.{C_A4E_CBU-1A}	CBU-1A/A x 27x19 (513) BLU-4B Bomblets, HE
+weapons.containers.{C_A4E_CBU-2A}	CBU-2/A x 19x19 (361) BLU-3 Bomblets, HE
+weapons.containers.{C_A4E_CBU-2BA}	CBU-2B/A x 22x19 (418) BLU-3B Bomblets, HE
+weapons.containers.{C-101-DEFA553}	DEFA-553 - 30mm Revolver Cannon
+weapons.containers.{C130-Cargo-Bay-M4}	Cargo-Bay-M4
 weapons.containers.{C130-M18-Sidearm}
-weapons.containers.{CC420_GUN_POD}
-weapons.containers.{CE2_SMOKE_WHITE}
-weapons.containers.{CH47_AFT_M240H}
+weapons.containers.{CC420_GUN_POD}	CC420 DEFA-550 gun pod - 30mm Revolver Cannon
+weapons.containers.{CE2_SMOKE_WHITE}	Christen Eagle II white smoke	Smoke for Christen Eagle II, white
+weapons.containers.{CH47_AFT_M240H}	M240H
 weapons.containers.{CH47_AFT_M3M}
-weapons.containers.{CH47_AFT_M60D}
+weapons.containers.{CH47_AFT_M60D}	M60D
 weapons.containers.{CH47_PORT_M134D}
-weapons.containers.{CH47_PORT_M240H}
-weapons.containers.{CH47_PORT_M60D}
+weapons.containers.{CH47_PORT_M240H}	M240H
+weapons.containers.{CH47_PORT_M60D}	M60D
 weapons.containers.{CH47_STBD_M134D}
-weapons.containers.{CH47_STBD_M240H}
-weapons.containers.{CH47_STBD_M60D}
+weapons.containers.{CH47_STBD_M240H}	M240H
+weapons.containers.{CH47_STBD_M60D}	M60D
 weapons.containers.{CHAP_HMP400LC}
-weapons.containers.{E92CBFE5-C153-11d8-9897-000476191836}
-weapons.containers.{Eclair}
-weapons.containers.{EclairM_06}
-weapons.containers.{EclairM_15}
-weapons.containers.{EclairM_24}
-weapons.containers.{EclairM_33}
-weapons.containers.{EclairM_42}
-weapons.containers.{EclairM_51}
-weapons.containers.{EclairM_60}
+weapons.containers.{E92CBFE5-C153-11d8-9897-000476191836}	SPPU-22-1 - 2 x 23mm GSh-23L Autocannon Pod
+weapons.containers.{Eclair}	Eclair 16 flares 16 chaffs
+weapons.containers.{EclairM_06}	Eclair-M 0/6 : 108 chaffs
+weapons.containers.{EclairM_15}	Eclair-M 1/5 : 8 flares 90 chaffs
+weapons.containers.{EclairM_24}	Eclair-M 2/4 : 16 flares 72 chaffs
+weapons.containers.{EclairM_33}	Eclair-M 3/3 : 24 flares 54 chaffs
+weapons.containers.{EclairM_42}	Eclair-M 4/2 : 32 flares 36 chaffs
+weapons.containers.{EclairM_51}	Eclair-M 5/1 : 40 flares 18 chaffs
+weapons.containers.{EclairM_60}	Eclair-M 6/0 : 48 flares
 weapons.containers.{ECM_POD_L_175V}
-weapons.containers.{F14-LANTIRN-TP}
+weapons.containers.{F14-LANTIRN-TP}	LANTIRN Targeting Pod
 weapons.containers.{F4U1D_SMOKE_WHITE}
-weapons.containers.{FN_HMP400_100}
-weapons.containers.{FN_HMP400_200}
-weapons.containers.{FN_HMP400}
-weapons.containers.{GAU_12_Equalizer_AP}
-weapons.containers.{GAU_12_Equalizer_HE}
-weapons.containers.{GAU_12_Equalizer}
-weapons.containers.{GIAT_M621_AP}
-weapons.containers.{GIAT_M621_APHE}
-weapons.containers.{GIAT_M621_HE}
-weapons.containers.{GIAT_M621_HEAP}
-weapons.containers.{GIAT_M621_SAPHEI}
-weapons.containers.{GPU_5_POD}
+weapons.containers.{FN_HMP400_100}	FN HMP400 (100rnds)
+weapons.containers.{FN_HMP400_200}	FN HMP400 (200rnds)
+weapons.containers.{FN_HMP400}	FN HMP400 (400rnds)
+weapons.containers.{GAU_12_Equalizer_AP}	GAU 12 Gunpod w/AP M79
+weapons.containers.{GAU_12_Equalizer_HE}	GAU 12 Gunpod w/HE M792
+weapons.containers.{GAU_12_Equalizer}	GAU 12 Gunpod w/SAPHEI-T
+weapons.containers.{GIAT_M621_AP}	GIAT M621 (240x AP)
+weapons.containers.{GIAT_M621_APHE}	GIAT M621 (240x Combat mix 4x AP 1x HE)
+weapons.containers.{GIAT_M621_HE}	GIAT M621 (240x HE)
+weapons.containers.{GIAT_M621_HEAP}	GIAT M621 (240x combat mix 4x HE 1x AP)
+weapons.containers.{GIAT_M621_SAPHEI}	GIAT M621 (240x SAPHEI)
+weapons.containers.{GPU_5_POD}	GPU-5 gun pod	GPU-5
 weapons.containers.{Herc_GAU_23A_Chain_Gun}
 weapons.containers.{Herc_M61_Vulcan_Rotary_Cannon}
-weapons.containers.{INV-SMOKE-BLUE}
-weapons.containers.{INV-SMOKE-GREEN}
-weapons.containers.{INV-SMOKE-ORANGE}
-weapons.containers.{INV-SMOKE-WHITE}
-weapons.containers.{INV-SMOKE-YELLOW}
+weapons.containers.{INV-SMOKE-BLUE}	Smoke Generator - blue
+weapons.containers.{INV-SMOKE-GREEN}	Smoke Generator - green
+weapons.containers.{INV-SMOKE-ORANGE}	Smoke Generator - orange
+weapons.containers.{INV-SMOKE-WHITE}	Smoke Generator - white
+weapons.containers.{INV-SMOKE-YELLOW}	Smoke Generator - yellow
 weapons.containers.{M2KC_AAF}
-weapons.containers.{M2KC_AGF}
-weapons.containers.{MB339_ANM3_L}
-weapons.containers.{MB339_ANM3_R}
-weapons.containers.{MB339_DEFA553_L}
-weapons.containers.{MB339_DEFA553_R}
+weapons.containers.{M2KC_AGF}	A/G Training
+weapons.containers.{MB339_ANM3_L}	AN/M3 Gunpod Left
+weapons.containers.{MB339_ANM3_R}	AN/M3 Gunpod Right
+weapons.containers.{MB339_DEFA553_L}	DEFA553 Gunpod Left
+weapons.containers.{MB339_DEFA553_R}	DEFA553 Gunpod Right
 weapons.containers.{MH60_GAU-21}
 weapons.containers.{MH60_M240}
 weapons.containers.{MIG21_SMOKE_RED}
-weapons.containers.{MIG21_SMOKE_WHITE}
-weapons.containers.{Mk4 HIPEG}
+weapons.containers.{MIG21_SMOKE_WHITE}	Smoke - white - 21
+weapons.containers.{Mk4 HIPEG}	Mk4 HIPEG - Gunpod
 weapons.containers.{MK4_Mod0_OV10}
 weapons.containers.{OH-6_M134_Door}
 weapons.containers.{OH-6_M134_Minigun1}
@@ -365,13 +365,13 @@ weapons.containers.{OH-6_M134_Minigun8}
 weapons.containers.{OH-6_M134_Minigun9}
 weapons.containers.{OH-6_M60_Door}
 weapons.containers.{OV10_SMOKE}
-weapons.containers.{PK-3}
-weapons.containers.{RKL609_L}
-weapons.containers.{RKL609_R}
+weapons.containers.{PK-3}	PK-3 - 7.62mm GPMG
+weapons.containers.{RKL609_L}	RKL609 ECM Pod (Left)
+weapons.containers.{RKL609_R}	RKL609 ECM Pod (Right)
 weapons.containers.{SA342_M134_SIDE_R}
 weapons.containers.{SMOKE_WHITE}
-weapons.containers.{SUU_23_POD_Centerline}
-weapons.containers.{SUU_23_POD_Wing}
+weapons.containers.{SUU_23_POD_Centerline}	SUU-23 gun pod (centerline)	SUU 23 POD Centerline	SUU-23
+weapons.containers.{SUU_23_POD_Wing}	SUU-23 gun pod (wing)	SUU 23 POD Wing	SUU-23
 weapons.containers.{SUU_23_POD}
 weapons.containers.{UH60_GAU19_LEFT}
 weapons.containers.{UH60_GAU19_RIGHT}
@@ -382,47 +382,47 @@ weapons.containers.{UH60_M230_RIGHT}
 weapons.containers.{UH60L_M134_GUNNER}
 weapons.containers.{UH60L_M2_GUNNER}
 weapons.containers.{UH60L_M60_GUNNER}
-weapons.containers.{US_M10_SMOKE_TANK_BLUE}
-weapons.containers.{US_M10_SMOKE_TANK_GREEN}
-weapons.containers.{US_M10_SMOKE_TANK_ORANGE}
-weapons.containers.{US_M10_SMOKE_TANK_RED}
-weapons.containers.{US_M10_SMOKE_TANK_WHITE}
-weapons.containers.{US_M10_SMOKE_TANK_YELLOW}
-weapons.containers.16c_hts_pod
+weapons.containers.{US_M10_SMOKE_TANK_BLUE}	M10 Smoke Tank - blue
+weapons.containers.{US_M10_SMOKE_TANK_GREEN}	M10 Smoke Tank - green
+weapons.containers.{US_M10_SMOKE_TANK_ORANGE}	M10 Smoke Tank - orange
+weapons.containers.{US_M10_SMOKE_TANK_RED}	M10 Smoke Tank - red
+weapons.containers.{US_M10_SMOKE_TANK_WHITE}	M10 Smoke Tank - white
+weapons.containers.{US_M10_SMOKE_TANK_YELLOW}	M10 Smoke Tank - yellow
+weapons.containers.16c_hts_pod	AN/ASQ-213 HTS pod (F-16C)	16c hts pod	AN/ASQ-213 HTS - HARM Targeting System
 weapons.containers.A4E_SUU-7
 weapons.containers.AAQ-28_LITENING	AN/AAQ-28 LITENING - Targeting Pod	Lightning	Lightning pod	Litening pod
-weapons.containers.aaq-28LEFT litening	AN/AAQ-28 LITENING - Targeting Pod (left)	Lightning	Lightning pod	Litening pod
+weapons.containers.aaq-28LEFT litening	AN/AAQ-28 LITENING - Targeting Pod (left)	Lightning	Lightning pod	Litening pod	AN/AAQ-28 LITENING - Targeting Pod
 weapons.containers.ACH_47F_GL
 weapons.containers.ACH_47F_Left
 weapons.containers.ACH_47F_Right
-weapons.containers.aero-3b
-weapons.containers.ah-64d_radar
-weapons.containers.AIM-9S
-weapons.containers.ais-pod-t50
-weapons.containers.ALQ-131
-weapons.containers.ALQ-184	AN/ALQ-184 - ECM Pod	jammer	radar jammer
-weapons.containers.alq-184long	AN/ALQ-184 Long - ECM Pod	jammer	radar jammer
-weapons.containers.AN_AAQ_33	AN/AAQ-33 Sniper - Advanced Targeting Pod (F-16)	Sniper	Sniper pod	Sniper XR
+weapons.containers.aero-3b	aero-3b	LAU-7 with AN/ASQ-T50 TCTS Pod - ACMI Pod
+weapons.containers.ah-64d_radar	ah-64d radar	AN/APG-78 - Fire Control Radar/Radar Frequency Interferometer (FCR/RFI)
+weapons.containers.AIM-9S	AIM-9S	Smokewinder - red
+weapons.containers.ais-pod-t50	AN/ASQ-T50 TCTS ACMI pod	ais-pod-t50	AN/ASQ-T50 TCTS Pod - ACMI Pod
+weapons.containers.ALQ-131	ALQ-131	ALQ-131 - ECM Pod	ALQ-131 - ECM Pod Rack
+weapons.containers.ALQ-184	AN/ALQ-184 - ECM Pod	jammer	radar jammer	ALQ-184 - ECM Pod
+weapons.containers.alq-184long	AN/ALQ-184 Long - ECM Pod	jammer	radar jammer	ALQ-184 Long - ECM Pod
+weapons.containers.AN_AAQ_33	AN/AAQ-33 Sniper - Advanced Targeting Pod (F-16)	Sniper	Sniper pod	Sniper XR	AN/AAQ-33 - Advanced Targeting Pod
 weapons.containers.AN_AAQ16D
 weapons.containers.AN_ASQ_228	AN/ASQ-228 ATFLIR - Targeting Pod	ATFLIR pod
-weapons.containers.ANAWW_13
+weapons.containers.ANAWW_13	ANAWW 13	AWW-13 DATALINK POD
 weapons.containers.APK-9
-weapons.containers.apu-73
-weapons.containers.ASO-2
-weapons.containers.AV8BNA_ALQ164
-weapons.containers.BARAX
+weapons.containers.apu-73	APU-73 (container)	Smoke Generator - red
+weapons.containers.ASO-2	ASO-2	ASO-2 - countermeasures pod
+weapons.containers.AV8BNA_ALQ164	AV8BNA ALQ164	AN/ALQ-164 DECM Pod
+weapons.containers.BARAX	BARAX	BARAX - ECM Pod
 weapons.containers.BMP-3
 weapons.containers.BOZ-100
-weapons.containers.BRD-4-250
-weapons.containers.BRU_42A
-weapons.containers.BRU-42_LS
-weapons.containers.dlpod_akg
+weapons.containers.BRD-4-250	BRD-4-250	BRD-4-250 - 4 x Mk 76 - 25lb Practice Bomb LD
+weapons.containers.BRU_42A	BRU 42A	2 x CBU-1A/A x 27x19 (513) BLU-4B Bomblets, HE (TER)
+weapons.containers.BRU-42_LS	BRU-42 LS	BRU-42 - Triple Ejector Rack (TER)
+weapons.containers.dlpod_akg	dlpod akg	DATA-LINK POD
 weapons.containers.ETHER
-weapons.containers.F-15E_AAQ-13_LANTIRN
-weapons.containers.F-15E_AAQ-14_LANTIRN
+weapons.containers.F-15E_AAQ-13_LANTIRN	F-15E AAQ-13 LANTIRN	AN/AAQ-13 LANTIRN NAV POD
+weapons.containers.F-15E_AAQ-14_LANTIRN	F-15E AAQ-14 LANTIRN	AN/AAQ-14 LANTIRN TGT Pod
 weapons.containers.F-15E_AAQ-28_LITENING	AN/AAQ-28 LITENING AT	Lightning	Lightning pod	Litening pod
 weapons.containers.F-15E_AAQ-33_XR_ATP-SE	AN/AAQ-33 Sniper - Advanced Targeting Pod (F-15E)	Sniper pod	Sniper XR
-weapons.containers.F-15E_AXQ-14_DATALINK
+weapons.containers.F-15E_AXQ-14_DATALINK	F-15E AXQ-14 DATALINK	AN/AXQ-14 Data Link Pod
 weapons.containers.F-18-FLIR-POD
 weapons.containers.F-18-LDT-POD
 weapons.containers.F100_CAMERA_KA71A
@@ -432,234 +432,234 @@ weapons.containers.F16V_aux_pod	F16V AUX pod (Type 1)
 weapons.containers.F16V_cft_aux_aux_02	F16V CFT AUX pod
 weapons.containers.F16V_pids_plus_POBIT_F16V_PIDS_FIT_0001	POBIT F16V PIDS+ (ALQ-165 jammer, AAR-57 MWS)
 weapons.containers.F4-PILON
-weapons.containers.Fantasm
-weapons.containers.FAS
+weapons.containers.Fantasm	L-081 Fantasmagoria ELINT pod
+weapons.containers.FAS	FAS	Sand Filter
 weapons.containers.fullCargoSeats
-weapons.containers.GD_F100_STRIKE_CAMERA
-weapons.containers.GD_F100_SUU-13
+weapons.containers.GD_F100_STRIKE_CAMERA	GD F100 STRIKE CAMERA	Strike Camera Pod
+weapons.containers.GD_F100_SUU-13	GD F100 SUU-13	CBU-7/A x 30x40 (1200) BLU-18/B Bomblets, HE	1x CBU-7/A x 30x40 (1200) BLU-18/B Bomblets, HE (MER)	1x CBU-7/A x 30x40 (1200) BLU-18/B Bomblets, HE (TER)	2x CBU-7/A x 30x40 (1200) BLU-18/B Bomblets, HE (MER)	2x CBU-7/A x 30x40 (1200) BLU-18/B Bomblets, HE (TER)	3x CBU-7/A x 30x40 (1200) BLU-18/B Bomblets, HE (MER)	4x CBU-7/A x 30x40 (1200) BLU-18/B Bomblets, HE (MER)	2x CBU-7/A x 30x40 (1200) BLU-18/B Bomblets, HE (MER) Opposed	1x CBU-7/A x 30x40 (1200) BLU-18/B Bomblets, HE (TER) Alternate
 weapons.containers.Gepard
-weapons.containers.GUV_VOG
-weapons.containers.GUV_YakB_GSHP
-weapons.containers.HB_ALE_40_0_0
-weapons.containers.HB_ALE_40_0_120
-weapons.containers.HB_ALE_40_15_90
-weapons.containers.HB_ALE_40_30_0
-weapons.containers.HB_ALE_40_30_60
+weapons.containers.GUV_VOG	GUV VOG	GUV-8700 w AP-30 - 30mm Grenade Launcher
+weapons.containers.GUV_YakB_GSHP	GUV YakB GSHP	GUV-8700 w 1x12.7 mm & 2x7.62 mm Rotary HMG
+weapons.containers.HB_ALE_40_0_0	HB ALE 40 0 0	ALE-40 Dispensers (Empty)
+weapons.containers.HB_ALE_40_0_120	HB ALE 40 0 120	ALE-40 Dispensers (120 Chaff)
+weapons.containers.HB_ALE_40_15_90	HB ALE 40 15 90	ALE-40 Dispensers (15 Flares + 90 Chaff)
+weapons.containers.HB_ALE_40_30_0	HB ALE 40 30 0	ALE-40 Dispensers (30 Flares)
+weapons.containers.HB_ALE_40_30_60	HB ALE 40 30 60	ALE-40 Dispensers (30 Flares + 60 Chaff)
 weapons.containers.HB_F-4E_BRU-42
-weapons.containers.HB_F14_EXT_AN_APQ-167
-weapons.containers.HB_F14_EXT_BRU34
-weapons.containers.HB_F14_EXT_ECA
-weapons.containers.HB_F14_EXT_LAU-7
-weapons.containers.HB_F14_EXT_TARPS
-weapons.containers.HB_ORD_MER
+weapons.containers.HB_F14_EXT_AN_APQ-167	HB F14 EXT AN APQ-167	ALQ-167 (non-functional)
+weapons.containers.HB_F14_EXT_BRU34	HB F14 EXT BRU34	ALQ-167 (non-functional)
+weapons.containers.HB_F14_EXT_ECA	HB F14 EXT ECA	Expanded Chaff Adapter
+weapons.containers.HB_F14_EXT_LAU-7	HB F14 EXT LAU-7	LAU-7 AN/ASQ-T50 TCTS Pod - ACMI Pod
+weapons.containers.HB_F14_EXT_TARPS	HB F14 EXT TARPS	Tactical Airborne Reconnaissance Pod System
+weapons.containers.HB_ORD_MER	HB ORD MER	2x SUU-25 x 8 LUU-2 - Target Marker Flares (MER)
 weapons.containers.HB_ORD_Missile_Well_Adapter
-weapons.containers.HB_ORD_Pave_Spike
-weapons.containers.HB_ORD_Pave_Spike_Fast
-weapons.containers.HB_ORD_SUU_7
+weapons.containers.HB_ORD_Pave_Spike	AN/AVQ-23 Pave Spike targeting pod	HB ORD Pave Spike	AN/AVQ-23 Pave Spike - Targeting Pod Rack
+weapons.containers.HB_ORD_Pave_Spike_Fast	AN/AVQ-23 Pave Spike targeting pod (Fast/Smart Track)	HB ORD Pave Spike Fast	AN/AVQ-23 Pave Spike (Fast/Smart Track) - Targeting Pod Rack
+weapons.containers.HB_ORD_SUU_7	SUU-7 dispenser	HB ORD SUU 7
 weapons.containers.Hercules_Battle_Station_TGP
-weapons.containers.HVAR_rocket
-weapons.containers.hvar_SmokeGenerator
-weapons.containers.IRDeflector
-weapons.containers.KBpod
-weapons.containers.kg600
-weapons.containers.KINGAL
-weapons.containers.KORD_12_7
-weapons.containers.KORD_12_7_MI24_L
-weapons.containers.KORD_12_7_MI24_R
+weapons.containers.HVAR_rocket	HVAR rocket	HVAR SMOKE, UnGd Rkt
+weapons.containers.hvar_SmokeGenerator	HVAR Smoke Generator
+weapons.containers.IRDeflector	IR Deflector
+weapons.containers.KBpod	KBpod	KB Flare/Chaff dispenser pod
+weapons.containers.kg600	KG-600
+weapons.containers.KINGAL	KINGAL	Mercury LLTV Pod
+weapons.containers.KORD_12_7	Kord 12.7mm HMG
+weapons.containers.KORD_12_7_MI24_L	KORD 12 7 MI24 L	Kord 12.7mm HMG
+weapons.containers.KORD_12_7_MI24_R	KORD 12 7 MI24 R	Kord 12.7mm HMG
 weapons.containers.LANTIRN
 weapons.containers.LANTIRN-F14-TARGET
-weapons.containers.lau-105
+weapons.containers.lau-105	LAU-105	LAU-105 - 1 x AN/ASQ-T50 TCTS Pod - ACMI Pod	DRA - 2 x LAU-105
 weapons.containers.lav-25
 weapons.containers.leftSeat
 weapons.containers.m-113
 weapons.containers.M1126
-weapons.containers.M134_L
-weapons.containers.M134_R
-weapons.containers.M134_SIDE_L
-weapons.containers.M134_SIDE_R
-weapons.containers.M60_SIDE_L
-weapons.containers.M60_SIDE_R
-weapons.containers.MATRA-PHIMAT
-weapons.containers.MB339_SMOKE-POD
-weapons.containers.MB339_TravelPod
-weapons.containers.MB339_Vinten
-weapons.containers.MPS-410
-weapons.containers.MXU-648
+weapons.containers.M134_L	M134 L	M134 - 6 x 7.62mm MiniGun left
+weapons.containers.M134_R	M134 R	M134 - 6 x 7.62mm MiniGun right
+weapons.containers.M134_SIDE_L	M134 SIDE L	M134 - 6 x 7.62mm MiniGun left door
+weapons.containers.M134_SIDE_R	M134 SIDE R	M134 - 6 x 7.62mm MiniGun right door
+weapons.containers.M60_SIDE_L	M60 SIDE L	M60 - 7.62mm MG left door
+weapons.containers.M60_SIDE_R	M60 SIDE R	M60 - 7.62mm MG right door
+weapons.containers.MATRA-PHIMAT	MATRA-PHIMAT	PHIMAT - Chaff Pod
+weapons.containers.MB339_SMOKE-POD	MB339 SMOKE-POD	MB339 Red Smoke	MB339 Black Smoke	MB339 Green Smoke	MB339 White Smoke
+weapons.containers.MB339_TravelPod	MB339 TravelPod	Luggage Container
+weapons.containers.MB339_Vinten	MB339 Vinten	Photo-Recon Pod (4*70mm Vinten Cameras)
+weapons.containers.MPS-410	MPS-410
+weapons.containers.MXU-648	MXU-648 Travel Pod
 weapons.containers.oh-58-brauning
-weapons.containers.OH58D_M3P_L100
-weapons.containers.OH58D_M3P_L200
-weapons.containers.OH58D_M3P_L300
-weapons.containers.OH58D_M3P_L400
-weapons.containers.OH58D_M3P_L500
+weapons.containers.OH58D_M3P_L100	OH58D M3P L100	M3P100
+weapons.containers.OH58D_M3P_L200	OH58D M3P L200	M3P200
+weapons.containers.OH58D_M3P_L300	OH58D M3P L300	M3P300
+weapons.containers.OH58D_M3P_L400	OH58D M3P L400	M3P400
+weapons.containers.OH58D_M3P_L500	OH58D M3P L500	M3P500
 weapons.containers.Otokar_Cobra
 weapons.containers.OV-10A_Paratrooper
 weapons.containers.PAVETACK
-weapons.containers.PKT_7_62
+weapons.containers.PKT_7_62	PKT 7.62mm MMG
 weapons.containers.POBIT_F16V_AUX_Type2	POBIT F16V AUX pod (Type 2)
 weapons.containers.POBIT_F16V_AUX_Type3	POBIT F16V AUX pod (Type 3)
 weapons.containers.POBIT_F16V_AWW13	POBIT F16V AN/AWW-13 data link pod
-weapons.containers.R-73U
+weapons.containers.R-73U	R-73U	Smoke Generator - red
 weapons.containers.rearCargoSeats
 weapons.containers.rightSeat
-weapons.containers.sa342_dipole_antenna
+weapons.containers.sa342_dipole_antenna	sa342 dipole antenna	Dipole Antanna (aesthetic)
 weapons.containers.SHPIL
 weapons.containers.SKY_SHADOW
-weapons.containers.smoke_pod
-weapons.containers.SORBCIJA_L
-weapons.containers.SORBCIJA_R
+weapons.containers.smoke_pod	smoke pod	MB339 ORANGE Smoke	MB339 YELLOW Smoke	Smoke System red colorant	Smoke System (White Smoke)	Smoke System yellow colorant
+weapons.containers.SORBCIJA_L	SORBCIJA L	L005 Sorbtsiya ECM pod (left)
+weapons.containers.SORBCIJA_R	SORBCIJA R	L005 Sorbtsiya ECM pod (right)
 weapons.containers.Spear
-weapons.containers.SPRD-99
-weapons.containers.SPS-141
-weapons.containers.SPS-141-100
+weapons.containers.SPRD-99	SPRD-99
+weapons.containers.SPS-141	SPS-141	SPS-141 - ECM Jamming Pod
+weapons.containers.SPS-141-100	SPS-141-100 (21)	SPS-141-100 (21) - jamming and countermeasures pod
 weapons.containers.TANGAZH
-weapons.containers.U22
-weapons.containers.U22A
+weapons.containers.U22	U/22 Jammer pod
+weapons.containers.U22A	U22/A Jammer
 weapons.containers.uaz-469
-weapons.containers.wmd7
-weapons.containers.ZellRocket
-weapons.droptanks.{IAFS_ComboPak_100}
-weapons.droptanks.1100L Tank
-weapons.droptanks.1100L Tank Empty
-weapons.droptanks.800L Tank
-weapons.droptanks.800L Tank Empty
+weapons.containers.wmd7	AVIC WMD7 FLIR/LDT POD
+weapons.containers.ZellRocket	ZellRocket	ZELL Booster
+weapons.droptanks.{IAFS_ComboPak_100}	Internal Auxiliary Fuel tank 100 gal Combo Pak
+weapons.droptanks.1100L Tank	1100L Tank
+weapons.droptanks.1100L Tank Empty	1100L Tank Empty
+weapons.droptanks.800L Tank	800L Tank
+weapons.droptanks.800L Tank Empty	800L Tank Empty
 weapons.droptanks.ah6_auxtank
-weapons.droptanks.AV8BNA_AERO1D
-weapons.droptanks.AV8BNA_AERO1D_EMPTY
+weapons.droptanks.AV8BNA_AERO1D	AV8BNA AERO1D	AERO 1D 300 Gallons Fuel Tank
+weapons.droptanks.AV8BNA_AERO1D_EMPTY	AV8BNA AERO1D EMPTY	AERO 1D 300 Gallons Fuel Tank (Empty)
 weapons.droptanks.Bidon
-weapons.droptanks.C130J_Ext_Tank_L
-weapons.droptanks.C130J_Ext_Tank_R
+weapons.droptanks.C130J_Ext_Tank_L	C130J Ext Tank L	Fuel Tank 8900 pounds
+weapons.droptanks.C130J_Ext_Tank_R	C130J Ext Tank R	Fuel Tank 8900 pounds
 weapons.droptanks.CHAP_TigerUHT_fueltank
-weapons.droptanks.DFT_150_GAL_A4E
-weapons.droptanks.DFT_300_GAL_A4E
-weapons.droptanks.DFT_300_GAL_A4E_LR
-weapons.droptanks.DFT_400_GAL_A4E
-weapons.droptanks.Drop tank 75gal
-weapons.droptanks.Drop_Tank_300_Liter
-weapons.droptanks.droptank_108_gal
-weapons.droptanks.droptank_110_gal
-weapons.droptanks.droptank_150_gal
-weapons.droptanks.F-15E_Drop_Tank
-weapons.droptanks.F-15E_Drop_Tank_Empty
+weapons.droptanks.DFT_150_GAL_A4E	DFT 150 GAL A4E	Fuel Tank 150 gallons	Fuel Tank 150 gallons (EMPTY)
+weapons.droptanks.DFT_300_GAL_A4E	DFT 300 GAL A4E	Fuel Tank 300 gallons	Fuel Tank 300 gallons (EMPTY)
+weapons.droptanks.DFT_300_GAL_A4E_LR	DFT 300 GAL A4E LR	Fuel Tank 300 gallons	Fuel Tank 300 gallons (EMPTY)
+weapons.droptanks.DFT_400_GAL_A4E	DFT 400 GAL A4E	Fuel Tank 400 gallons	Fuel Tank 400 gallons (EMPTY)
+weapons.droptanks.Drop tank 75gal	Drop tank 75gal	75 US gal. Fuel Tank
+weapons.droptanks.Drop_Tank_300_Liter	Drop Tank 300 Liter	300 liter Fuel Tank
+weapons.droptanks.droptank_108_gal	droptank 108 gal	108 US gal. Paper Fuel Tank
+weapons.droptanks.droptank_110_gal	droptank 110 gal	110 US gal. Fuel Tank
+weapons.droptanks.droptank_150_gal	droptank 150 gal	150 US gal. Fuel Tank
+weapons.droptanks.F-15E_Drop_Tank	F-15E Drop Tank	Fuel tank 610 gal
+weapons.droptanks.F-15E_Drop_Tank_Empty	F-15E Drop Tank Empty	Fuel tank 610 gal (Empty)
 weapons.droptanks.F-16-PTB-N2
 weapons.droptanks.f-18c-ptb
-weapons.droptanks.F15-PTB
+weapons.droptanks.F15-PTB	F15-PTB	Fuel tank 610 gal
 weapons.droptanks.F16V_cft_aux_cft_03	F16V CFT conformal fuel tank (AUX, 3060 lb)
 weapons.droptanks.F16V_cft_tank	F16V CFT conformal fuel tank (3060 lb)
 weapons.droptanks.F4-BAK-C
 weapons.droptanks.F4-BAK-L
-weapons.droptanks.F4U-1D_Drop_Tank_Aux
-weapons.droptanks.F4U-1D_Drop_Tank_Mk5
-weapons.droptanks.F4U-1D_Drop_Tank_Mk6
-weapons.droptanks.FPU_8A
-weapons.droptanks.FT600
-weapons.droptanks.fuel_tank_230
-weapons.droptanks.fuel_tank_300gal
-weapons.droptanks.fuel_tank_370gal
-weapons.droptanks.FuelTank_150L
-weapons.droptanks.FuelTank_350L
+weapons.droptanks.F4U-1D_Drop_Tank_Aux	F4U-1D Drop Tank Aux	Auxiliary Drop Tank 175 U.S. Gal
+weapons.droptanks.F4U-1D_Drop_Tank_Mk5	F4U-1D Drop Tank Mk5	Mk.5 Universal Drop Tank 150 U.S. Gal
+weapons.droptanks.F4U-1D_Drop_Tank_Mk6	F4U-1D Drop Tank Mk6	Mk.6 Lockheed Drop Tank 165 U.S. Gal
+weapons.droptanks.FPU_8A	FPU-8A Fuel Tank 330 gallons
+weapons.droptanks.FT600	Fuel tank FT600
+weapons.droptanks.fuel_tank_230	Fuel tank 230 gal
+weapons.droptanks.fuel_tank_300gal	Fuel tank 300 gal
+weapons.droptanks.fuel_tank_370gal	Fuel tank 370 gal
+weapons.droptanks.FuelTank_150L	Fuel Tank 150 liters
+weapons.droptanks.FuelTank_350L	Fuel Tank 350 liters
 weapons.droptanks.fueltank200
 weapons.droptanks.fueltank230
 weapons.droptanks.fueltank450
-weapons.droptanks.FW-190_Fuel-Tank
-weapons.droptanks.GD_F100_TANK_200
-weapons.droptanks.GD_F100_TANK_275_L
-weapons.droptanks.GD_F100_TANK_275_R
-weapons.droptanks.GD_F100_TANK_335_L
-weapons.droptanks.GD_F100_TANK_335_R
-weapons.droptanks.GD_F100_TANK_450
-weapons.droptanks.HB_A6E_AERO1D
+weapons.droptanks.FW-190_Fuel-Tank	FW-190 Fuel-Tank	300 liter Fuel Tank Type E2
+weapons.droptanks.GD_F100_TANK_200	GD F100 TANK 200	Fuel Tank 200 Gal (Not Refuelable)	Fuel Tank 200 Gal (Not Refuelable) (Empty)
+weapons.droptanks.GD_F100_TANK_275_L	GD F100 TANK 275 L	Fuel Tank 275 Gal (Not Refuelable)	Fuel Tank 275 Gal (Not Refuelable) (Empty)
+weapons.droptanks.GD_F100_TANK_275_R	GD F100 TANK 275 R	Fuel Tank 275 Gal (Not Refuelable)	Fuel Tank 275 Gal (Not Refuelable) (Empty)
+weapons.droptanks.GD_F100_TANK_335_L	GD F100 TANK 335 L	Fuel Tank 335 Gal	Fuel Tank 335 Gal (Empty)
+weapons.droptanks.GD_F100_TANK_335_R	GD F100 TANK 335 R	Fuel Tank 335 Gal	Fuel Tank 335 Gal (Empty)
+weapons.droptanks.GD_F100_TANK_450	GD F100 TANK 450	Fuel Tank 450 Gal	Fuel Tank 450 Gal (Empty)
+weapons.droptanks.HB_A6E_AERO1D	HB A6E AERO1D	AERO 1D 300 Gallons Fuel Tank
 weapons.droptanks.HB_A6E_AERO1D_EMPTY
 weapons.droptanks.HB_A6E_D704
-weapons.droptanks.HB_F-4E_EXT_Center_Fuel_Tank
-weapons.droptanks.HB_F-4E_EXT_Center_Fuel_Tank_EMPTY
-weapons.droptanks.HB_F-4E_EXT_WingTank
-weapons.droptanks.HB_F-4E_EXT_WingTank_EMPTY
-weapons.droptanks.HB_F-4E_EXT_WingTank_R
-weapons.droptanks.HB_F-4E_EXT_WingTank_R_EMPTY
-weapons.droptanks.HB_F14_EXT_DROPTANK
-weapons.droptanks.HB_F14_EXT_DROPTANK_EMPTY
+weapons.droptanks.HB_F-4E_EXT_Center_Fuel_Tank	F-4E centerline fuel tank	HB F-4E EXT Center Fuel Tank	Sargent Fletcher Fuel Tank 600 gallons
+weapons.droptanks.HB_F-4E_EXT_Center_Fuel_Tank_EMPTY	F-4E centerline fuel tank (empty)	HB F-4E EXT Center Fuel Tank EMPTY	Sargent Fletcher Fuel Tank 600 gallons (empty)
+weapons.droptanks.HB_F-4E_EXT_WingTank	F-4E left wing fuel tank	HB F-4E EXT WingTank	Sargent Fletcher Fuel Tank 370 gallons
+weapons.droptanks.HB_F-4E_EXT_WingTank_EMPTY	F-4E left wing fuel tank (empty)	HB F-4E EXT WingTank EMPTY	Sargent Fletcher Fuel Tank 370 gallons (empty)
+weapons.droptanks.HB_F-4E_EXT_WingTank_R	F-4E right wing fuel tank	HB F-4E EXT WingTank R	Sargent Fletcher Fuel Tank 370 gallons
+weapons.droptanks.HB_F-4E_EXT_WingTank_R_EMPTY	F-4E right wing fuel tank (empty)	HB F-4E EXT WingTank R EMPTY	Sargent Fletcher Fuel Tank 370 gallons (empty)
+weapons.droptanks.HB_F14_EXT_DROPTANK	HB F14 EXT DROPTANK	Fuel tank 300 gal
+weapons.droptanks.HB_F14_EXT_DROPTANK_EMPTY	HB F14 EXT DROPTANK EMPTY	Fuel tank 300 gal (empty)
 weapons.droptanks.HB_HIGH_PERFORMANCE_CENTERLINE_600_GAL
-weapons.droptanks.i16_eft
-weapons.droptanks.LNS_VIG_XTANK
+weapons.droptanks.i16_eft	i16 eft	I-16 External Fuel Tank
+weapons.droptanks.LNS_VIG_XTANK	LNS VIG XTANK	AJS External-tank 1013kg fuel
 weapons.droptanks.M2000-PTB
-weapons.droptanks.M2KC_02_RPL541
-weapons.droptanks.M2KC_02_RPL541_EMPTY
-weapons.droptanks.M2KC_08_RPL541
-weapons.droptanks.M2KC_08_RPL541_EMPTY
-weapons.droptanks.M2KC_RPL_522
-weapons.droptanks.M2KC_RPL_522_EMPTY
-weapons.droptanks.MB339_FT330
-weapons.droptanks.MB339_TT320_L
-weapons.droptanks.MB339_TT320_R
-weapons.droptanks.MB339_TT500_L
-weapons.droptanks.MB339_TT500_R
+weapons.droptanks.M2KC_02_RPL541	M2KC 02 RPL541	RPL 541 2000 liters Fuel Tank
+weapons.droptanks.M2KC_02_RPL541_EMPTY	M2KC 02 RPL541 EMPTY	RPL 541 2000 liters Fuel Tank (Empty)
+weapons.droptanks.M2KC_08_RPL541	M2KC 08 RPL541	RPL 541 2000 liters Fuel Tank
+weapons.droptanks.M2KC_08_RPL541_EMPTY	M2KC 08 RPL541 EMPTY	RPL 541 2000 liters Fuel Tank (Empty)
+weapons.droptanks.M2KC_RPL_522	M2KC RPL 522	RPL 522 1300 liters Fuel Tank
+weapons.droptanks.M2KC_RPL_522_EMPTY	M2KC RPL 522 EMPTY	RPL 522 1300 liters Fuel Tank (Empty)
+weapons.droptanks.MB339_FT330	MB339 FT330	Fuel Tank 330lt
+weapons.droptanks.MB339_TT320_L	MB339 TT320 L	Elliptic Tip Tank 320lt
+weapons.droptanks.MB339_TT320_R	MB339 TT320 R	Elliptic Tip Tank 320lt
+weapons.droptanks.MB339_TT500_L	MB339 TT500 L	Cylindrical Tip Tank 500lt
+weapons.droptanks.MB339_TT500_R	MB339 TT500 R	Cylindrical Tip Tank 500lt
 weapons.droptanks.mh_tank
 weapons.droptanks.MIG-23-PTB
 weapons.droptanks.MIG-25-PTB
-weapons.droptanks.Mosquito_Drop_Tank_100gal
-weapons.droptanks.Mosquito_Drop_Tank_50gal
-weapons.droptanks.oiltank
-weapons.droptanks.PTB_120_F86F35
-weapons.droptanks.PTB_1200_F1
-weapons.droptanks.PTB_1500_MIG29A
-weapons.droptanks.PTB_200_F86F35
-weapons.droptanks.PTB_580G_F1
+weapons.droptanks.Mosquito_Drop_Tank_100gal	Mosquito Drop Tank 100gal	100 gal. Drop Tank
+weapons.droptanks.Mosquito_Drop_Tank_50gal	Mosquito Drop Tank 50gal	50 gal. Drop Tank
+weapons.droptanks.oiltank	Color Oil Tank	White Oil Tank
+weapons.droptanks.PTB_120_F86F35	PTB 120 F86F35	Fuel Tank 120 gallons
+weapons.droptanks.PTB_1200_F1	PTB 1200 F1	RP35 Pylon Fuel Tank (1137 l usable)	RP35 Pylon Fuel Tank (1137 l usable) [Empty]
+weapons.droptanks.PTB_1500_MIG29A	PTB-1500 (MiG-29A)	Fuel tank 1400L
+weapons.droptanks.PTB_200_F86F35	PTB 200 F86F35	Fuel Tank 200 gallons
+weapons.droptanks.PTB_580G_F1	PTB 580G F1	RPL201 Pylon Fuel Tank (2310 l usable)	RPL201 Pylon Fuel Tank (2310 l usable) [Empty]
 weapons.droptanks.PTB-1150
-weapons.droptanks.PTB-1150-29
-weapons.droptanks.PTB-150
-weapons.droptanks.PTB-1500
+weapons.droptanks.PTB-1150-29	PTB-1150-29	Fuel tank 1150L MiG-29
+weapons.droptanks.PTB-150	PTB-150	F-5 150Gal Fuel tank
+weapons.droptanks.PTB-1500	PTB-1500	Fuel tank 1400L
 weapons.droptanks.PTB-2000
-weapons.droptanks.PTB-275
+weapons.droptanks.PTB-275	PTB-275	F-5 275Gal Fuel tank
 weapons.droptanks.PTB-3000
-weapons.droptanks.PTB-450
-weapons.droptanks.PTB-490-MIG21
-weapons.droptanks.PTB-490C-MIG21
-weapons.droptanks.PTB-800
-weapons.droptanks.PTB-800-MIG21
-weapons.droptanks.PTB300_MIG15
-weapons.droptanks.PTB400_MIG15
+weapons.droptanks.PTB-450	Fuel tank PTB-450
+weapons.droptanks.PTB-490-MIG21	PTB-490-MIG21	Fuel Tank 490 L (21)
+weapons.droptanks.PTB-490C-MIG21	PTB-490C-MIG21	Fuel Tank 490 L Central (21)
+weapons.droptanks.PTB-800	PTB-800	Fuel tank 800L Wing
+weapons.droptanks.PTB-800-MIG21	PTB-800-MIG21	Fuel Tank 800 L (21)
+weapons.droptanks.PTB300_MIG15	PTB300 MIG15	Fuel Tank 300 liters
+weapons.droptanks.PTB400_MIG15	PTB400 MIG15	Fuel Tank 400 liters
 weapons.droptanks.PTB400_MIG19
-weapons.droptanks.PTB600_MIG15
-weapons.droptanks.PTB760_MIG19
+weapons.droptanks.PTB600_MIG15	PTB600 MIG15	Fuel Tank 600 liters
+weapons.droptanks.PTB760_MIG19	PTB760 MIG19	Fuel Tank 760 liters
 weapons.droptanks.S-3-PTB
-weapons.droptanks.Spitfire_slipper_tank
-weapons.droptanks.Spitfire_tank_1
+weapons.droptanks.Spitfire_slipper_tank	Spitfire slipper tank	45 gal. Slipper Tank
+weapons.droptanks.Spitfire_tank_1	Spitfire tank 1	45 gal. Torpedo Tank
 weapons.droptanks.T-PTB
 weapons.droptanks.uh60l_iafts
 weapons.gunmounts.{ACH_47_M230_Combat_Mix}
 weapons.gunmounts.{ACH_47_M230_NoTracers}
 weapons.gunmounts.{ADEN_GUNPOD}
-weapons.gunmounts.{AKAN_NO_TRC}
-weapons.gunmounts.{AKAN}
-weapons.gunmounts.{AN-M3}
-weapons.gunmounts.{C-101-DEFA553}
-weapons.gunmounts.{C130-Cargo-Bay-M4}
+weapons.gunmounts.{AKAN_NO_TRC}	{AKAN NO TRC}	AKAN M/55 Gunpod, 150 rnds MINGR55-HE (no Tracer)
+weapons.gunmounts.{AKAN}	{AKAN}	AKAN M/55 Gunpod, 150 rnds MINGR55-HE
+weapons.gunmounts.{AN-M3}	{AN-M3}	AN-M3 - 2*Browning Machine Guns 12.7mm
+weapons.gunmounts.{C-101-DEFA553}	{C-101-DEFA553}	DEFA-553 - 30mm Revolver Cannon
+weapons.gunmounts.{C130-Cargo-Bay-M4}	{C130-Cargo-Bay-M4}
 weapons.gunmounts.{C130-M18-Sidearm}
-weapons.gunmounts.{CC420_GUN_POD}
-weapons.gunmounts.{CH47_AFT_M240H}
+weapons.gunmounts.{CC420_GUN_POD}	{CC420 GUN POD}	CC420 DEFA-550 gun pod - 30mm Revolver Cannon
+weapons.gunmounts.{CH47_AFT_M240H}	{CH47 AFT M240H}
 weapons.gunmounts.{CH47_AFT_M3M}
-weapons.gunmounts.{CH47_AFT_M60D}
+weapons.gunmounts.{CH47_AFT_M60D}	{CH47 AFT M60D}
 weapons.gunmounts.{CH47_PORT_M134D}
-weapons.gunmounts.{CH47_PORT_M240H}
-weapons.gunmounts.{CH47_PORT_M60D}
+weapons.gunmounts.{CH47_PORT_M240H}	{CH47 PORT M240H}
+weapons.gunmounts.{CH47_PORT_M60D}	{CH47 PORT M60D}
 weapons.gunmounts.{CH47_STBD_M134D}
-weapons.gunmounts.{CH47_STBD_M240H}
-weapons.gunmounts.{CH47_STBD_M60D}
-weapons.gunmounts.{FN_HMP400_100}
-weapons.gunmounts.{FN_HMP400_200}
-weapons.gunmounts.{FN_HMP400}
-weapons.gunmounts.{GAU_12_Equalizer_AP}
-weapons.gunmounts.{GAU_12_Equalizer_HE}
-weapons.gunmounts.{GAU_12_Equalizer}
-weapons.gunmounts.{GIAT_M621_AP}
-weapons.gunmounts.{GIAT_M621_APHE}
-weapons.gunmounts.{GIAT_M621_HE}
-weapons.gunmounts.{GIAT_M621_HEAP}
-weapons.gunmounts.{GIAT_M621_SAPHEI}
-weapons.gunmounts.{MB339_ANM3_L}
-weapons.gunmounts.{MB339_ANM3_R}
-weapons.gunmounts.{MB339_DEFA553_L}
-weapons.gunmounts.{MB339_DEFA553_R}
+weapons.gunmounts.{CH47_STBD_M240H}	{CH47 STBD M240H}
+weapons.gunmounts.{CH47_STBD_M60D}	{CH47 STBD M60D}
+weapons.gunmounts.{FN_HMP400_100}	{FN HMP400 100}	FN HMP400 (100rnds)
+weapons.gunmounts.{FN_HMP400_200}	{FN HMP400 200}	FN HMP400 (200rnds)
+weapons.gunmounts.{FN_HMP400}	{FN HMP400}	FN HMP400 (400rnds)
+weapons.gunmounts.{GAU_12_Equalizer_AP}	{GAU 12 Equalizer AP}	GAU 12 Gunpod w/AP M79
+weapons.gunmounts.{GAU_12_Equalizer_HE}	{GAU 12 Equalizer HE}	GAU 12 Gunpod w/HE M792
+weapons.gunmounts.{GAU_12_Equalizer}	{GAU 12 Equalizer}	GAU 12 Gunpod w/SAPHEI-T
+weapons.gunmounts.{GIAT_M621_AP}	{GIAT M621 AP}	GIAT M621 (240x AP)
+weapons.gunmounts.{GIAT_M621_APHE}	{GIAT M621 APHE}	GIAT M621 (240x Combat mix 4x AP 1x HE)
+weapons.gunmounts.{GIAT_M621_HE}	{GIAT M621 HE}	GIAT M621 (240x HE)
+weapons.gunmounts.{GIAT_M621_HEAP}	{GIAT M621 HEAP}	GIAT M621 (240x combat mix 4x HE 1x AP)
+weapons.gunmounts.{GIAT_M621_SAPHEI}	{GIAT M621 SAPHEI}	GIAT M621 (240x SAPHEI)
+weapons.gunmounts.{MB339_ANM3_L}	{MB339 ANM3 L}	AN/M3 Gunpod Left
+weapons.gunmounts.{MB339_ANM3_R}	{MB339 ANM3 R}	AN/M3 Gunpod Right
+weapons.gunmounts.{MB339_DEFA553_L}	{MB339 DEFA553 L}	DEFA553 Gunpod Left
+weapons.gunmounts.{MB339_DEFA553_R}	{MB339 DEFA553 R}	DEFA553 Gunpod Right
 weapons.gunmounts.{MK4_Mod0_OV10}
 weapons.gunmounts.{OH-6_M134_Door}
 weapons.gunmounts.{OH-6_M134_Minigun1}
@@ -677,7 +677,7 @@ weapons.gunmounts.{OH-6_M134_Minigun7}
 weapons.gunmounts.{OH-6_M134_Minigun8}
 weapons.gunmounts.{OH-6_M134_Minigun9}
 weapons.gunmounts.{OH-6_M60_Door}
-weapons.gunmounts.{PK-3}
+weapons.gunmounts.{PK-3}	{PK-3}	PK-3 - 7.62mm GPMG
 weapons.gunmounts.{SA342_M134_SIDE_R}
 weapons.gunmounts.{SUU_23_POD}
 weapons.gunmounts.{UH60_GAU19_LEFT}
@@ -767,81 +767,81 @@ weapons.gunmounts.UH-60L GAU-19
 weapons.gunmounts.UH60_M134
 weapons.gunmounts.UH60L_M134
 weapons.gunmounts.UPK_23_25
-weapons.missiles.ADM_141A	ADM-141A TALD	TALD	TALDs
+weapons.missiles.ADM_141A	ADM-141A TALD	TALD	TALDs	ADM_141A	BRU-42 - 1 x ADM-141A TALD	BRU-42 - 2 x ADM-141A TALD	BRU-42 - 3 x ADM-141A TALD
 weapons.missiles.ADM_141B	ADM-141B TALD	TALD	TALDs
-weapons.missiles.AGM_114	AGM-114L Longbow Hellfire
-weapons.missiles.AGM_114K	AGM-114K Hellfire	laser	laser guided
+weapons.missiles.AGM_114	AGM-114L Longbow Hellfire	M299 - 2 x AGM-114L Hellfire	M299 - 4 x AGM-114L Hellfire	M299 - 1 x AGM-114L Hellfire, Port	M299 - 3 x AGM-114L Hellfire, Port	M299 - 1 x AGM-114L Hellfire, Starboard	M299 - 3 x AGM-114L Hellfire, Starboard	M299 - 1 x AGM-114K, 3 x AGM-114L Hellfire, Port	M299 - 1 x AGM-114K, 3 x AGM-114L Hellfire, Starboard	M299 - 2 x AGM-114K, 2 x AGM-114L Hellfire	M299 - 3 x AGM-114K, 1 x AGM-114L Hellfire, Port	M299 - 3 x AGM-114K, 1 x AGM-114L Hellfire, Starboard
+weapons.missiles.AGM_114K	AGM-114K Hellfire	laser	laser guided	1xAGM-114K	2xAGM-114K	M299 - Empty Launcher	M299 - 2 x AGM-114K Hellfire	M299 - 4 x AGM-114K Hellfire	M299 - 1 x AGM-114K Hellfire, Port	M299 - 3 x AGM-114K Hellfire, Port	M299 - 1 x AGM-114K Hellfire, Starboard	M299 - 3 x AGM-114K Hellfire, Starboard	M299 - 1 x AGM-114K, 3 x AGM-114L Hellfire, Port	M299 - 1 x AGM-114K, 3 x AGM-114L Hellfire, Starboard	M299 - 2 x AGM-114K, 2 x AGM-114L Hellfire	M299 - 3 x AGM-114K, 1 x AGM-114L Hellfire, Port	M299 - 3 x AGM-114K, 1 x AGM-114L Hellfire, Starboard
 weapons.missiles.AGM_114N	AGM-114N Hellfire
 weapons.missiles.AGM_119	AGM-119 Penguin	ASM
-weapons.missiles.AGM_122	AGM-122A Sidearm	ARM
-weapons.missiles.AGM_12A
-weapons.missiles.AGM_12B
-weapons.missiles.AGM_12C_ED	AGM-12C Bullpup
+weapons.missiles.AGM_122	AGM-122A Sidearm	ARM	AGM-122 Sidearm
+weapons.missiles.AGM_12A	AGM-12A Bullpup MCLOS ASM (LAU-34)
+weapons.missiles.AGM_12B	AGM-12B Bullpup MCLOS ASM (LAU-34)
+weapons.missiles.AGM_12C_ED	AGM-12C Bullpup	AGM-12C Bullpup MCLOS ASM
 weapons.missiles.AGM_130
-weapons.missiles.AGM_154	AGM-154C JSOW	GPS	GPS guided	GPS/INS
-weapons.missiles.AGM_154A	AGM-154A JSOW	GPS	GPS guided	GPS/INS
+weapons.missiles.AGM_154	AGM-154C JSOW	GPS	GPS guided	GPS/INS	AGM-154C - JSOW Unitary BROACH	BRU-55 with 2 x AGM-154C - JSOW Unitary BROACH
+weapons.missiles.AGM_154A	AGM-154A JSOW	GPS	GPS guided	GPS/INS	AGM-154A - JSOW CEB (CBU-type)	BRU-55 with 2 x AGM-154A - JSOW CEB (CBU-type)	BRU-57 with 2 x AGM-154A - JSOW CEB (CBU-type)
 weapons.missiles.AGM_154B	AGM-154B JSOW	GPS	GPS guided	GPS/INS
-weapons.missiles.AGM_45A	AGM-45A Shrike	ARM
-weapons.missiles.AGM_45B	AGM-45B Shrike	ARM
-weapons.missiles.AGM_65A	AGM-65A Maverick	TV guided
-weapons.missiles.AGM_65B	AGM-65B Maverick	TV guided
-weapons.missiles.AGM_65D	AGM-65D Maverick	infrared	IIR
-weapons.missiles.AGM_65E	AGM-65E Maverick	laser	laser guided
-weapons.missiles.AGM_65F	AGM-65F Maverick	infrared	IIR	ASM
-weapons.missiles.AGM_65G	AGM-65G Maverick	infrared	IIR
-weapons.missiles.AGM_65H	AGM-65H Maverick	CCD
-weapons.missiles.AGM_65K	AGM-65K Maverick	CCD
-weapons.missiles.AGM_65L	AGM-65E2/L Maverick	AGM-65L	laser	laser guided
+weapons.missiles.AGM_45A	AGM-45A Shrike	ARM	AGM-45A Shrike ARM	AGM-45A Shrike ARM (LAU-34)	(Special Weapons Adapter) AGM-45A Shrike ARM (LAU-34)
+weapons.missiles.AGM_45B	AGM-45B Shrike	ARM	AGM-45B Shrike ARM	AGM-45B Shrike ARM (LAU-34)	(Special Weapons Adapter) AGM-45B Shrike ARM (LAU-34)
+weapons.missiles.AGM_65A	AGM-65A Maverick	TV guided	AGM-65A - Maverick A (TV Guided) (LAU-117)	LAU-117 - AGM-65A - Maverick A (TV Guided)	2x AGM-65A - Maverick A (TV Guided) (LAU-88)	3x AGM-65A - Maverick A (TV Guided) (LAU-88)	(Special Weapons Adapter) AGM-65A - Maverick A (TV Guided) (LAU-117)(Special Weapons Adapter)
+weapons.missiles.AGM_65B	AGM-65B Maverick	TV guided	AGM-65B - Maverick B (TV Guided) (LAU-117)	LAU-117 - AGM-65B - Maverick B (TV Guided)	2x AGM-65B - Maverick B (TV Guided) (LAU-88)	3x AGM-65B - Maverick B (TV Guided) (LAU-88)	(Special Weapons Adapter) AGM-65B - Maverick B (TV Guided) (LAU-117)(Special Weapons Adapter)
+weapons.missiles.AGM_65D	AGM-65D Maverick	infrared	IIR	AGM-65D - Maverick D (IIR ASM) (LAU-117)	LAU-117 - AGM-65D - Maverick D (IIR ASM)	2x AGM-65D - Maverick D (IIR ASM) (LAU-88)	3x AGM-65D - Maverick D (IIR ASM) (LAU-88)	LAU-88 - 1 x AGM-65D - Maverick D (IIR ASM)	LAU-88 - 2 x AGM-65D - Maverick D (IIR ASM)	LAU-88 - 3 x AGM-65D - Maverick D (IIR ASM)	(Special Weapons Adapter) AGM-65D - Maverick D (IIR ASM) (LAU-117)(Special Weapons Adapter)
+weapons.missiles.AGM_65E	AGM-65E Maverick	laser	laser guided	LAU-117 - AGM-65E - Maverick E (Laser ASM - Lg Whd)
+weapons.missiles.AGM_65F	AGM-65F Maverick	infrared	IIR	ASM	LAU-117 - AGM-65F - Maverick F (IIR ASM)
+weapons.missiles.AGM_65G	AGM-65G Maverick	infrared	IIR	AGM-65G - Maverick G (IIR ASM - Lg Whd) (LAU-117)	LAU-117 - AGM-65G - Maverick G (IIR ASM - Lg Whd)
+weapons.missiles.AGM_65H	AGM-65H Maverick	CCD	LAU-117 - AGM-65H - Maverick H (CCD Imp ASM)	LAU-88 - 1 x AGM-65H - Maverick H (CCD Imp ASM)	LAU-88 - 2 x AGM-65H - Maverick H (CCD Imp ASM)	LAU-88 - 3 x AGM-65H - Maverick H (CCD Imp ASM)
+weapons.missiles.AGM_65K	AGM-65K Maverick	CCD	LAU-117 - AGM-65K - Maverick K (CCD Imp ASM)
+weapons.missiles.AGM_65L	AGM-65E2/L Maverick	AGM-65L	laser	laser guided	LAU-117 - AGM-65E2/L - Maverick E2/L (Laser Guided ASM)
 weapons.missiles.AGM_78A	AGM-78A Standard ARM	ARM
 weapons.missiles.AGM_78B	AGM-78B Standard ARM	ARM
 weapons.missiles.AGM_84A	AGM-84A Harpoon	ASM
-weapons.missiles.AGM_84D	AGM-84D Harpoon	ASM
-weapons.missiles.AGM_84E	AGM-84E SLAM	GPS	GPS/INS	infrared	IIR
-weapons.missiles.AGM_84H	AGM-84H SLAM-ER	GPS	GPS/INS	infrared	IIR
+weapons.missiles.AGM_84D	AGM-84D Harpoon	ASM	AGM-84D Harpoon AShM
+weapons.missiles.AGM_84E	AGM-84E SLAM	GPS	GPS/INS	infrared	IIR	AGM-84E Harpoon/SLAM (Stand-Off Land-Attack Missile)
+weapons.missiles.AGM_84H	AGM-84H SLAM-ER	GPS	GPS/INS	infrared	IIR	AGM-84H SLAM-ER (Expanded Response)
 weapons.missiles.AGM_86
 weapons.missiles.AGM_86C
-weapons.missiles.AGM_88	AGM-88C HARM	ARM	HARMs
-weapons.missiles.AGR_20_M282	AGR-20 APKWS (M282)	laser	laser guided
-weapons.missiles.AGR_20A	AGR-20A APKWS	laser	laser guided
-weapons.missiles.AIM_120	AIM-120B AMRAAM	AIM-120	Fox 3	Fox Three
-weapons.missiles.AIM_120C	AIM-120C AMRAAM	Fox 3	Fox Three
+weapons.missiles.AGM_88	AGM-88C HARM	ARM	HARMs	AGM-88C HARM - High Speed Anti-Radiation Missile
+weapons.missiles.AGR_20_M282	AGR-20 APKWS (M282)	laser	laser guided	LAU-131 - 7 x Laser Guided Rkts, 70 mm Hydra 70 M282 MPP APKWS	BRU-42: 2 x LAU-131 - 7 x Laser Guided Rkts, 70 mm Hydra 70 M282 MPP APKWS	BRU-42: 3 x LAU-131 - 7 x Laser Guided Rkts, 70 mm Hydra 70 M282 MPP APKWS
+weapons.missiles.AGR_20A	AGR-20A APKWS	laser	laser guided	M260 - 7 x Laser Guided Rkts, 70 mm Hydra 70 M151 HE APKWS	LAU-131 - 7 x Laser Guided Rkts, 70 mm Hydra 70 M151 HE APKWS	BRU-42: 2 x LAU-131 - 7 x Laser Guided Rkts, 70 mm Hydra 70 M151 HE APKWS	BRU-42: 3 x LAU-131 - 7 x Laser Guided Rkts, 70 mm Hydra 70 M151 HE APKWS
+weapons.missiles.AIM_120	AIM-120B AMRAAM	AIM-120	Fox 3	Fox Three	AIM-120B AMRAAM - Active Radar AAM	LAU-115: 2 x LAU-127 - 1 x AIM-120B AMRAAM - Active Radar AAM	LAU-115: 2 x LAU-127 - 2 x AIM-120B AMRAAM - Active Radar AAM
+weapons.missiles.AIM_120C	AIM-120C AMRAAM	Fox 3	Fox Three	AIM-120C AMRAAM - Active Radar AAM	LAU-115: 2 x LAU-127 - 1 x AIM-120C AMRAAM - Active Radar AAM	LAU-115: 2 x LAU-127 - 2 x AIM-120C AMRAAM - Active Radar AAM
 weapons.missiles.AIM_54	AIM-54 Phoenix	Fox 3	Fox Three
-weapons.missiles.AIM_54A_Mk47	AIM-54A Mk 47 Phoenix	Fox 3	Fox Three
-weapons.missiles.AIM_54A_Mk60	AIM-54A Mk 60 Phoenix	Fox 3	Fox Three
-weapons.missiles.AIM_54C_Mk47	AIM-54C Mk 47 Phoenix	Fox 3	Fox Three
-weapons.missiles.AIM_54C_Mk60	AIM-54C Mk 60 Phoenix	Fox 3	Fox Three
-weapons.missiles.AIM_7	AIM-7 Sparrow
-weapons.missiles.AIM_9	AIM-9 Sidewinder
-weapons.missiles.AIM_9X	AIM-9X Sidewinder
-weapons.missiles.AIM-7E	AIM-7E Sparrow
+weapons.missiles.AIM_54A_Mk47	AIM-54A Mk 47 Phoenix	Fox 3	Fox Three	AIM-54A-Mk47
+weapons.missiles.AIM_54A_Mk60	AIM-54A Mk 60 Phoenix	Fox 3	Fox Three	AIM-54A-Mk60
+weapons.missiles.AIM_54C_Mk47	AIM-54C Mk 47 Phoenix	Fox 3	Fox Three	AIM-54C-Mk47
+weapons.missiles.AIM_54C_Mk60	AIM-54C Mk 60 Phoenix	Fox 3	Fox Three	AIM-54C-Mk60
+weapons.missiles.AIM_7	AIM-7 Sparrow	AIM-7M	AIM-7M Sparrow Semi-Active Radar	LAU-115C - AIM-7M Sparrow Semi-Active Radar
+weapons.missiles.AIM_9	AIM-9 Sidewinder	LAU-7 AIM-9M	LAU-138 AIM-9M	AIM-9M Sidewinder IR AAM	LAU-7 - AIM-9M Sidewinder IR AAM	LAU-105 - 1 x AIM-9M Sidewinder IR AAM	LAU-105 - 2 x AIM-9M Sidewinder IR AAM	1x AIM-9M Sidewinder IR AAM (hypothetical for 90s)	2x AIM-9M Sidewinder IR AAM (hypothetical for 90s)	LAU-115: 2 x LAU-127 - 1 x AIM-9M Sidewinder IR AAM	LAU-115: 2 x LAU-127 - 2 x AIM-9M Sidewinder IR AAM
+weapons.missiles.AIM_9X	AIM-9X Sidewinder	AIM-9X Sidewinder IR AAM	LAU-115: 2 x LAU-127 - 1 x AIM-9X Sidewinder IR AAM	LAU-115: 2 x LAU-127 - 2 x AIM-9X Sidewinder IR AAM
+weapons.missiles.AIM-7E	AIM-7E Sparrow	AIM-7E	AIM-7E Sparrow Semi-Active Radar
 weapons.missiles.AIM-7E-2	AIM-7E-2 Sparrow
-weapons.missiles.AIM-7F	AIM-7F Sparrow
-weapons.missiles.AIM-7MH	AIM-7MH Sparrow
-weapons.missiles.AIM-7P	AIM-7P Sparrow
-weapons.missiles.AIM-9E	AIM-9E Sidewinder
-weapons.missiles.AIM-9J	AIM-9J Sidewinder
-weapons.missiles.AIM-9JULI	AIM-9JULI Sidewinder
-weapons.missiles.AIM-9L	AIM-9L Sidewinder
-weapons.missiles.AIM-9P	AIM-9P Sidewinder
-weapons.missiles.AIM-9P3	AIM-9P3 Sidewinder
-weapons.missiles.AIM-9P5	AIM-9P5 Sidewinder
+weapons.missiles.AIM-7F	AIM-7F Sparrow	AIM-7F	AIM-7F Sparrow Semi-Active Radar	LAU-115C - AIM-7F Sparrow Semi-Active Radar
+weapons.missiles.AIM-7MH	AIM-7MH Sparrow	AIM-7MH	AIM-7MH Sparrow Semi-Active Radar	LAU-115C - AIM-7MH Sparrow Semi-Active Radar
+weapons.missiles.AIM-7P	AIM-7P Sparrow	AIM-7P	AIM-7P Sparrow Semi-Active Radar	LAU-115C - AIM-7P Sparrow Semi-Active Radar
+weapons.missiles.AIM-9E	AIM-9E Sidewinder	AIM-9E Sidewinder IR AAM	1x AIM-9E Sidewinder IR AAM	2x AIM-9E Sidewinder IR AAM
+weapons.missiles.AIM-9J	AIM-9J Sidewinder	LAU-7 AIM-9J	LAU-7 with AIM-9J	AIM-9J Sidewinder IR AAM	1x AIM-9J Sidewinder IR AAM	2x AIM-9J Sidewinder IR AAM	LAU-7 - AIM-9J Sidewinder IR AAM
+weapons.missiles.AIM-9JULI	AIM-9JULI Sidewinder	AIM-9JULI Sidewinder IR AAM
+weapons.missiles.AIM-9L	AIM-9L Sidewinder	LAU-7 AIM-9L	LAU-138 AIM-9L	LAU-7 with AIM-9L	AIM-9L Sidewinder IR AAM	LAU-7 with AIM-9L Sidewinder IR AAM	LAU-105 - 1 x AIM-9L Sidewinder IR AAM	LAU-105 - 2 x AIM-9L Sidewinder IR AAM	1x AIM-9L Sidewinder IR AAM (hypothetical for 90s)	2x AIM-9L Sidewinder IR AAM (hypothetical for 90s)	LAU-115: 2 x LAU-127 - 1 x AIM-9L Sidewinder IR AAM	LAU-115: 2 x LAU-127 - 2 x AIM-9L Sidewinder IR AAM
+weapons.missiles.AIM-9P	AIM-9P Sidewinder	LAU-7 AIM-9P	LAU-7 with AIM-9P	AIM-9P Sidewinder IR AAM	LAU-7 - AIM-9P Sidewinder IR AAM	LAU-105 - 2 x AIM-9P Sidewinder IR AAM	1x AIM-9P Sidewinder IR AAM (backwards compatible)	2x AIM-9P Sidewinder IR AAM (backwards compatible)
+weapons.missiles.AIM-9P3	AIM-9P3 Sidewinder	AIM-9P3 Sidewinder IR AAM	LAU-7 - AIM-9P3 Sidewinder IR AAM	LAU-105 - 2 x AIM-9P3 Sidewinder IR AAM	1x AIM-9P3 Sidewinder IR AAM (backwards compatible)	2x AIM-9P3 Sidewinder IR AAM (backwards compatible)
+weapons.missiles.AIM-9P5	AIM-9P5 Sidewinder	AIM-9P5 Sidewinder IR AAM	LAU-7 - AIM-9P5 Sidewinder IR AAM	LAU-105 - 2 x AIM-9P5 Sidewinder IR AAM	1x AIM-9P5 Sidewinder IR AAM (backwards compatible)	2x AIM-9P5 Sidewinder IR AAM (backwards compatible)
 weapons.missiles.AKD-10
 weapons.missiles.ALARM	ALARM	ARM
 weapons.missiles.AM39	AM39 Exocet	ASM
-weapons.missiles.ASM_N_2	ASM-N-2 Bat	ASM
-weapons.missiles.AT_6
-weapons.missiles.Ataka_9M120	9M120 Ataka (AT-9 Spiral-2)	Attacka
-weapons.missiles.Ataka_9M120F	9M120F Ataka (AT-9 Spiral-2)	Attacka
-weapons.missiles.Ataka_9M220	9M220O Ataka (AT-9 Spiral-2)	Attacka
-weapons.missiles.BK90_MJ1
-weapons.missiles.BK90_MJ1_MJ2
-weapons.missiles.BK90_MJ2
-weapons.missiles.BRM-1_90MM	BRM-1 90 mm Rocket	laser	laser guided
-weapons.missiles.C_701IR
-weapons.missiles.C_701T
+weapons.missiles.ASM_N_2	ASM-N-2 Bat	ASM	ASM-N-2 Bat - 1000lb Radar Guided Glide Bomb
+weapons.missiles.AT_6	9M114 Shturm (AT-6)	2 x 9M114 Shturm (AT-6 Spiral) - ATGM, SACLOS, HEAT
+weapons.missiles.Ataka_9M120	9M120 Ataka (AT-9 Spiral-2)	Attacka	2 x 9M120 Ataka (AT-9 Spiral-2) - ATGM, SACLOS, Tandem HEAT
+weapons.missiles.Ataka_9M120F	9M120F Ataka (AT-9 Spiral-2)	Attacka	2 x 9M120F Ataka (AT-9 Spiral-2) - AGM, SACLOS, HE
+weapons.missiles.Ataka_9M220	9M220O Ataka (AT-9 Spiral-2)	Attacka	2 x 9M220O Ataka (AT-9 Spiral-2) - AAM, SACLOS, Frag
+weapons.missiles.BK90_MJ1	BK-90 MJ1 (72 x MJ1 HE-FRAG Bomblets)
+weapons.missiles.BK90_MJ1_MJ2	BK90 MJ1 MJ2	BK-90 MJ1+2 (12x MJ2 HEAT / 36x MJ1 HE-FRAG Bomblets)
+weapons.missiles.BK90_MJ2	BK-90 MJ2 (24 x MJ2 HEAT Bomblets)
+weapons.missiles.BRM-1_90MM	BRM-1 90 mm Rocket	laser	laser guided	HF20 - 16 x BRM-1 90mm Laser-guided Rocket
+weapons.missiles.C_701IR	C-701IR
+weapons.missiles.C_701T	C-701T
 weapons.missiles.C_802AK	C-802AK	ASM
-weapons.missiles.CATM_65K
-weapons.missiles.CATM_9M
+weapons.missiles.CATM_65K	CATM 65K	LAU-117 - CATM-65K - Captive Trg Round for Mav K (CCD)
+weapons.missiles.CATM_9M	CATM 9M	Captive AIM-9M for ACM	LAU-7 Captive AIM-9M for ACM	LAU-138 Captive AIM-9M for ACM	LAU-105 - 1 x Captive AIM-9M for ACM	LAU-105 - 2 x Captive AIM-9M for ACM	LAU-115: 2 x LAU-127 - 1 x Captive AIM-9M for ACM	LAU-115: 2 x LAU-127 - 2 x Captive AIM-9M for ACM
 weapons.missiles.CHAP_AIM92
 weapons.missiles.CM_802AKG	CM-802AKG (ED variant)	ASM
 weapons.missiles.CM-400AKG
@@ -851,46 +851,46 @@ weapons.missiles.DWS39_MJ1_MJ2
 weapons.missiles.DWS39_MJ2
 weapons.missiles.F16V_GBU39	F16V GBU-39/B SDB (missile ID)	GPS	GPS guided	GPS/INS
 weapons.missiles.F16V_GBU53	F16V GBU-53/B SDB II (missile ID)	StormBreaker
-weapons.missiles.GAR-8
+weapons.missiles.GAR-8	AIM-9B Sidewinder	LAU-7 with AIM-9B	AIM-9B Sidewinder IR AAM	1x AIM-9B Sidewinder IR AAM	2x AIM-9B Sidewinder IR AAM	LAU-7 - AIM-9B Sidewinder IR AAM
 weapons.missiles.GB-6	GB-6	GPS	GPS guided	GPS/INS
 weapons.missiles.GB-6-HE	GB-6-HE	GPS	GPS guided	GPS/INS
 weapons.missiles.GB-6-SFW	GB-6-SFW	GPS	GPS guided	GPS/INS
 weapons.missiles.HB_AGM_78	AGM-78 Standard ARM (Heatblur)	ARM
-weapons.missiles.HB-AIM-7E	AIM-7E Sparrow (Heatblur)
-weapons.missiles.HB-AIM-7E-2	AIM-7E-2 Sparrow (Heatblur)
+weapons.missiles.HB-AIM-7E	AIM-7E Sparrow (Heatblur)	AIM-7E Sparrow Semi-Active Radar
+weapons.missiles.HB-AIM-7E-2	AIM-7E-2 Sparrow (Heatblur)	AIM-7E-2 Sparrow Semi-Active Radar
 weapons.missiles.HJ-12
-weapons.missiles.HOT3_MBDA
-weapons.missiles.Igla_1E
+weapons.missiles.HOT3_MBDA	HOT-3	1 x HOT-3 - ATGM, SACLOS, HEAT	2 x HOT-3 - ATGM, SACLOS, HEAT
+weapons.missiles.Igla_1E	Igla 9M39	9S846 Strelets - 2 x 9M39 Igla
 weapons.missiles.KD_20
 weapons.missiles.KD_63
 weapons.missiles.KD_63B
-weapons.missiles.Kh-66_Grom
-weapons.missiles.Kh25MP_PRGS1VP	Kh-25MP (PRGS-1VP)	ARM
+weapons.missiles.Kh-66_Grom	Kh-66 Grom (21)	Kh-66 Grom (21) - AGM, radar guided APU-68
+weapons.missiles.Kh25MP_PRGS1VP	Kh-25MP (PRGS-1VP)	ARM	Kh-25MP (AS-12 Kegler) - 320kg, ARM, Pas Rdr
 weapons.missiles.Kormoran	AS.34 Kormoran	ASM
-weapons.missiles.LD-10	LD-10	ARM
-weapons.missiles.LS_6	LS-6-250	GPS	GPS guided	GPS/INS
+weapons.missiles.LD-10	LD-10	ARM	LD-10 x 2
+weapons.missiles.LS_6	LS-6-250	GPS	GPS guided	GPS/INS	LS-6-250 Dual
 weapons.missiles.LS_6_500	LS-6-500	GPS	GPS guided	GPS/INS
-weapons.missiles.Matra Super 530D
+weapons.missiles.Matra Super 530D	Matra Super 530D
 weapons.missiles.MICA_R	MICA R	Fox 3	Fox Three
 weapons.missiles.MICA_T
-weapons.missiles.Mistral
-weapons.missiles.MMagicII
+weapons.missiles.Mistral	Mistral	ATAM - 1 x Mistral	ATAM - 2 x Mistral
+weapons.missiles.MMagicII	MMagicII	Matra Magic II	Matra Magic II / DDM
 weapons.missiles.OH_6_FIM_92
-weapons.missiles.OH58D_FIM_92
+weapons.missiles.OH58D_FIM_92	FIM-92 Stinger (OH-58D)	2xFIM-92
 weapons.missiles.P_24R
 weapons.missiles.P_24T
-weapons.missiles.P_27P	R-27R Alamo	AA-10
-weapons.missiles.P_27PE	R-27ER Alamo	AA-10
-weapons.missiles.P_27T	R-27T Alamo	AA-10
-weapons.missiles.P_27TE	R-27ET Alamo	AA-10
+weapons.missiles.P_27P	R-27R	R-27R Alamo	AA-10	R-27R (AA-10 Alamo A) - Semi-Act Rdr	APU-470	MISSILE_R-27R_APU-470
+weapons.missiles.P_27PE	R-27ER	R-27ER Alamo	AA-10	R-27ER (AA-10 Alamo C) - Semi-Act Extended Range	APU-470	MISSILE_R-27ER_APU-470
+weapons.missiles.P_27T	R-27T	R-27T Alamo	AA-10	R-27T (AA-10 Alamo B) - Infra Red	APU-470	MISSILE_R-27T_APU-470
+weapons.missiles.P_27TE	R-27ET	R-27ET Alamo	AA-10	R-27ET (AA-10 Alamo D) - IR Extended Range	APU-470	MISSILE_R-27ET_APU-470
 weapons.missiles.P_33E
 weapons.missiles.P_40R
 weapons.missiles.P_40T
-weapons.missiles.P_60
-weapons.missiles.P_73	R-73 Archer	AA-11
-weapons.missiles.P_77	R-77 Adder	AA-12	Fox 3	Fox Three
+weapons.missiles.P_60	R-60M	R-60M (AA-8 Aphid-B) - IR AAM	R-60M Aphid-B	APU-60	MISSILE_R-60M_APU-60	Infrared missile	APU-60-1M with R-60M (AA-8 Aphid-B) - IR AAM	APU-60-2M with 2 x R-60M (AA-8 Aphid-B) - IR AAM
+weapons.missiles.P_73	R-73	R-73 (AA-11 Archer) - Infra Red	R-73 Archer	AA-11	APU-73	MISSILE_R-73_APU-73	IR AAM	Infrared missile
+weapons.missiles.P_77	R-77 Adder	AA-12	Fox 3	Fox Three	R-77 (AA-12 Adder) - Active Rdr
 weapons.missiles.PL-12	PL-12	Fox 3	Fox Three
-weapons.missiles.PL-5EII
+weapons.missiles.PL-5EII	PL-5EII
 weapons.missiles.PL-8A
 weapons.missiles.PL-8B
 weapons.missiles.POBIT_F16V_AGM154C	POBIT F16V AGM154C JSOW (missile ID)	GPS	GPS guided	GPS/INS
@@ -902,137 +902,137 @@ weapons.missiles.POBIT_F16V_AGM88F	POBIT F16V AGM88F HARM	ARM	HARMs
 weapons.missiles.POBIT_F16V_APKWS_M151_ROUND	POBIT F16V APKWS M151 HE	laser	laser guided
 weapons.missiles.POBIT_F16V_APKWS_M282_ROUND	POBIT F16V APKWS M282 MPP	laser	laser guided
 weapons.missiles.POBIT_F16V_SIAW	POBIT F16V AGM88J HARM (SiAW)	ARM	HARMs
-weapons.missiles.R_530F_EM
-weapons.missiles.R_530F_IR
-weapons.missiles.R_550
-weapons.missiles.R_550_M1
-weapons.missiles.R-13M
-weapons.missiles.R-13M1
-weapons.missiles.R-3R
-weapons.missiles.R-3S
-weapons.missiles.R-55
-weapons.missiles.R-60
-weapons.missiles.Rb 04E	Rb 04E	ASM
-weapons.missiles.Rb 04E (for A.I.)	Rb 04E (AI)	ASM
-weapons.missiles.Rb 05A
-weapons.missiles.Rb 15F	Rb 15F	ASM
-weapons.missiles.Rb 15F (for A.I.)	Rb 15F (AI)	ASM
-weapons.missiles.Rb 24
-weapons.missiles.Rb 24J
-weapons.missiles.Rb 74
+weapons.missiles.R_530F_EM	R530F EM
+weapons.missiles.R_530F_IR	R530F IR
+weapons.missiles.R_550	Magic II	LAU-7 with Magic II	R550 Magic 2 IR AAM
+weapons.missiles.R_550_M1	Magic I	LAU-7 with Magic I	R550 Magic 1 IR AAM
+weapons.missiles.R-13M	APU-13MT with R-13M (AA-2 Atoll-D)	APU-13MT with R-13M (AA-2 Atoll-D) - IR AAM
+weapons.missiles.R-13M1	APU-13MT with R-13M1 (AA-2 Atoll-D)	APU-13MT with R-13M1 (AA-2 Atoll-D) - IR AAM
+weapons.missiles.R-3R	APU-13U-2 with R-3R (AA-2 Atoll-C)	APU-13U-2 with R-3R (AA-2 Atoll-C) - Semi Active AAM
+weapons.missiles.R-3S	R-3S	K-13A	APU-13U-2 with R-3S (AA-2 Atoll-B) - IR AAM
+weapons.missiles.R-55	R-55	R-55 - AAM, IR guided
+weapons.missiles.R-60	R-60	R-60 (AA-8 Aphid) - IR AAM	R-60 Aphid	APU-60	MISSILE_R-60_APU-60	Infrared missile	APU-60-1M with R-60 (AA-8 Aphid) - IR AAM	APU-60-2M with 2 x R-60 (AA-8 Aphid) - IR AAM
+weapons.missiles.Rb 04E	Rb 04E	ASM	Rb-04E Anti-ship Missile
+weapons.missiles.Rb 04E (for A.I.)	Rb 04E (AI)	ASM	RB-04E (for A.I.) with launcher
+weapons.missiles.Rb 05A	Rb-05A MCLOS ASM/AShM/AAM
+weapons.missiles.Rb 15F	Rb 15F	ASM	Rb-15F Programmable Anti-ship Missile
+weapons.missiles.Rb 15F (for A.I.)	Rb 15F (AI)	ASM	RB-15F (for A.I.) with launcher
+weapons.missiles.Rb 24	Rb 24	LAU-7 - RB-24 (AIM-9B) Sidewinder IR AAM
+weapons.missiles.Rb 24J	Rb 24J	LAU-7 - RB-24J (AIM-9P3) Sidewinder IR AAM
+weapons.missiles.Rb 74	Rb 74	LAU-7 - RB-74 (AIM-9L) Sidewinder IR AAM
 weapons.missiles.Rb_04	Rb 04	ASM
-weapons.missiles.RB75
-weapons.missiles.RB75B
-weapons.missiles.RB75T
-weapons.missiles.RS2US
-weapons.missiles.S_25L	S-25L	laser	laser guided
-weapons.missiles.SD-10	SD-10	Fox 3	Fox Three
-weapons.missiles.Sea_Eagle	Sea Eagle	ASM
+weapons.missiles.RB75	Rb-75A (AGM-65A Maverick) (TV ASM)
+weapons.missiles.RB75B	Rb-75B (AGM-65B Maverick) (TV ASM)
+weapons.missiles.RB75T	RB75T	Rb-75T (AGM-65A Maverick) (TV ASM Lg HE Whd)
+weapons.missiles.RS2US	RS2US	RS2US - AAM, beam-rider
+weapons.missiles.S_25L	S-25L	laser	laser guided	S-25L - 320Kg, 340mm Laser Guided Rkt
+weapons.missiles.SD-10	SD-10	Fox 3	Fox Three	SD-10A AAM	SD-10A AAM x 2
+weapons.missiles.Sea_Eagle	Sea Eagle	ASM	Sea Eagle - ASM
 weapons.missiles.SPIKE_ER
 weapons.missiles.SPIKE_ER2
 weapons.missiles.Super_530D
-weapons.missiles.Super_530F
-weapons.missiles.TGM_65D
-weapons.missiles.TGM_65G
-weapons.missiles.TGM_65H
+weapons.missiles.Super_530F	Super 530F	S530F
+weapons.missiles.TGM_65D	TGM 65D	LAU-117 - TGM-65D - Trg Round for Mav D (IIR)
+weapons.missiles.TGM_65G	TGM 65G	LAU-117 - TGM-65G - Trg Round for Mav G (IIR)
+weapons.missiles.TGM_65H	TGM 65H	LAU-117 - TGM-65H - Trg Round for Mav H (CCD)
 weapons.missiles.TOW
 weapons.missiles.V-1
-weapons.missiles.Vikhr_M	9M127 Vikhr	laser	laser beam-riding
+weapons.missiles.Vikhr_M	9M127 Vikhr	laser	laser beam-riding	APU-6 - 6 x 9M127 Vikhr - ATGM, LOSBR, Tandem HEAT/Frag	APU-8 - 8 x 9M127 Vikhr - ATGM, LOSBR, Tandem HEAT/Frag
 weapons.missiles.X_101
 weapons.missiles.X_22	Kh-22 Burya	ASM
-weapons.missiles.X_25ML	Kh-25ML	laser	laser guided
-weapons.missiles.X_25MP	Kh-25MP	ARM
+weapons.missiles.X_25ML	Kh-25ML	laser	laser guided	Kh-25ML (AS-10 Karen) - 300kg, ASM, Semi-Act Laser
+weapons.missiles.X_25MP	Kh-25MP	ARM	Kh-25MPU (Updated AS-12 Kegler) - 320kg, ARM, IN & Pas Rdr
 weapons.missiles.X_25MR
 weapons.missiles.X_28	Kh-28	ARM
-weapons.missiles.X_29L	Kh-29L	laser	laser guided
-weapons.missiles.X_29T
+weapons.missiles.X_29L	Kh-29L	laser	laser guided	Kh-29L (AS-14 Kedge) - 657kg, ASM, Semi-Act Laser
+weapons.missiles.X_29T	Kh-29T	Kh-29T (AS-14 Kedge) - 670kg, ASM, TV Guided
 weapons.missiles.X_31A	Kh-31A	ASM
 weapons.missiles.X_31P	Kh-31P	ARM
 weapons.missiles.X_35	Kh-35	ASM
 weapons.missiles.X_41	Kh-41	ASM
 weapons.missiles.X_555
-weapons.missiles.X_58	Kh-58	ARM
+weapons.missiles.X_58	Kh-58	ARM	Kh-58U (AS-11 Kilter) - 640kg, ARM, IN & Pas Rdr
 weapons.missiles.X_59M
 weapons.missiles.X_65
 weapons.missiles.YJ-12	YJ-12	ASM
 weapons.missiles.YJ-83K	YJ-83K	ASM
-weapons.nurs.ARAKM70BAP
-weapons.nurs.ARAKM70BAPPX
-weapons.nurs.ARAKM70BHE
-weapons.nurs.ARF8M3API
-weapons.nurs.ARF8M3HEI
-weapons.nurs.ARF8M3TPSM
-weapons.nurs.British_AP_25LBNo1_3INCHNo1
-weapons.nurs.British_HE_60LBFNo1_3INCHNo1
-weapons.nurs.British_HE_60LBSAPNo2_3INCHNo1
-weapons.nurs.C_13
-weapons.nurs.C_24
-weapons.nurs.C_25
-weapons.nurs.C_5
-weapons.nurs.C_8
-weapons.nurs.C_8CM
-weapons.nurs.C_8CM_BU
-weapons.nurs.C_8CM_GN
-weapons.nurs.C_8CM_RD
-weapons.nurs.C_8CM_VT
-weapons.nurs.C_8CM_WH
-weapons.nurs.C_8CM_YE
-weapons.nurs.C_8OFP2
-weapons.nurs.C_8OM
-weapons.nurs.FFAR M156 WP
-weapons.nurs.FFAR Mk1 HE
-weapons.nurs.FFAR Mk5 HEAT
-weapons.nurs.FFAR_Mk61
-weapons.nurs.HVAR
-weapons.nurs.HVAR USN Mk28 Mod4
-weapons.nurs.HYDRA_70_M151
-weapons.nurs.HYDRA_70_M151_M433
-weapons.nurs.HYDRA_70_M156
-weapons.nurs.HYDRA_70_M229
-weapons.nurs.HYDRA_70_M257
-weapons.nurs.HYDRA_70_M259
-weapons.nurs.HYDRA_70_M274
-weapons.nurs.HYDRA_70_M282
-weapons.nurs.HYDRA_70_MK1
-weapons.nurs.HYDRA_70_MK5
-weapons.nurs.HYDRA_70_MK61
-weapons.nurs.HYDRA_70_WTU1B
-weapons.nurs.M8rocket
-weapons.nurs.Mi28NE_BL13L
-weapons.nurs.OH6Rocket FFAR
-weapons.nurs.R4M
-weapons.nurs.Rkt_90-1_HE
-weapons.nurs.RS-82
-weapons.nurs.S_5KP
-weapons.nurs.S_5M
-weapons.nurs.S-24A
-weapons.nurs.S-24B
-weapons.nurs.S-25-O
-weapons.nurs.S-5M
-weapons.nurs.S5M1_HEFRAG_FFAR
-weapons.nurs.S5MO_HEFRAG_FFAR
-weapons.nurs.SNEB_TYPE250_F1B
-weapons.nurs.SNEB_TYPE251_F1B
-weapons.nurs.SNEB_TYPE251_H1
-weapons.nurs.SNEB_TYPE252_F1B
-weapons.nurs.SNEB_TYPE252_H1
-weapons.nurs.SNEB_TYPE253_F1B
-weapons.nurs.SNEB_TYPE253_H1
-weapons.nurs.SNEB_TYPE254_F1B_GREEN
-weapons.nurs.SNEB_TYPE254_F1B_RED
-weapons.nurs.SNEB_TYPE254_F1B_YELLOW
-weapons.nurs.SNEB_TYPE254_H1_GREEN
-weapons.nurs.SNEB_TYPE254_H1_RED
-weapons.nurs.SNEB_TYPE254_H1_YELLOW
-weapons.nurs.SNEB_TYPE256_F1B
-weapons.nurs.SNEB_TYPE256_H1
-weapons.nurs.SNEB_TYPE257_F1B
-weapons.nurs.SNEB_TYPE257_H1
-weapons.nurs.SNEB_TYPE259E_F1B
-weapons.nurs.SNEB_TYPE259E_H1
-weapons.nurs.Tiny Tim
-weapons.nurs.WGr21
-weapons.nurs.Zuni_127
+weapons.nurs.ARAKM70BAP	ARAK M/70B AP - 135 mm HEAT Rocket	ARAK M/70B AP 6x 135mm UnGd Rkts, Pshu70 HEAT
+weapons.nurs.ARAKM70BAPPX	ARAK M/70B AP - 135 mm HEAT Rocket (Zonar m/70)	ARAK M/70B AP 6x 135mm UnGd Rkts, Pshu70 HEAT, Zonar m/70
+weapons.nurs.ARAKM70BHE	ARAK M/70B HE - 135 mm HE/Frag Rocket	ARAK M/70B HE 6x 135mm UnGd Rkts, Shu70 HE/FRAG
+weapons.nurs.ARF8M3API	ARF-8/M3 - 50 mm API Rocket	LR-25 - 25 x UnGd Rkts, 50 mm ARF-8/M3 API
+weapons.nurs.ARF8M3HEI	ARF-8/M3 - 50 mm Heavy HEI Rocket	LR-25 - 25 x UnGd Rkts, 50 mm ARF-8/M3 HEI Heavy
+weapons.nurs.ARF8M3TPSM	ARF-8/M3 - 50 mm Practice Smoke Rocket	LR-25 - 25 x UnGd Rkts, 50 mm ARF-8/M3 TP-SM
+weapons.nurs.British_AP_25LBNo1_3INCHNo1	British 3-inch Rocket - 25 lb AP No. 1	RP-3 25 lb AP	3 inch No. 1	2 x RP-3 25lb AP Mk.I	4 x RP-3 25lb AP Mk.I
+weapons.nurs.British_HE_60LBFNo1_3INCHNo1	British 3-inch Rocket - 60 lb HE F No. 1	RP-3 60 lb HE	3 inch No. 1	2 x RP-3 60lb F No1 Mk.I	4 x RP-3 60lb F No1 Mk.I
+weapons.nurs.British_HE_60LBSAPNo2_3INCHNo1	British 3-inch Rocket - 60 lb SAP No. 2	RP-3 60 lb SAP	3 inch No. 1	2 x RP-3 60lb SAP No2 Mk.I	4 x RP-3 60lb SAP No2 Mk.I
+weapons.nurs.C_13	B-13L - S-13OF	S-13OF - 122 mm Blast/Fragmentation Rocket	B-13L - 5 x UnGd Rkts, 122 mm S-13OF Blast/Fragmentation	2 x B-13L - 5 S-13 OF	2 x B-13L - 5 x UnGd Rkts, 122 mm S-13OF Blast/Fragmentation
+weapons.nurs.C_24	APU-68 - S-24B	S-24B - 240 mm HE/Frag Rocket (APU-68)	APU-68 - S-24B - 240mm UnGd Rkt, 235kg, HE/Frag, (Low Smk)	ROCKETS_S24B_BDZ-UMK2-B	APU-68UM3	APU-68UM3 - S-24B - 240mm UnGd Rkt, 235kg, HE/Frag, (Low Smk)
+weapons.nurs.C_25	O-25 - S-25-OFM	S-25-OFM - 340 mm Penetrator Rocket	O-25 - 1 x UnGd Rkts, 340 mm S-25-OFM Hardened Target Penetrator	2 x S-25	2 x O-25 - 1 x UnGd Rkts, 340 mm S-25-OFM Hardened Target Penetrator
+weapons.nurs.C_5	S-5KO / S-5M - 57 mm rocket	S-5KO - 57 mm HEAT/Frag Rocket	UB-16-57UMP - 16 x UnGd Rkts, 57 mm S-5KO HEAT/Frag	UB-32A - 32 x UnGd Rkts, 57 mm S-5KO HEAT/Frag	UB-32A-24 - 32 x UnGd Rkts, 57 mm S-5KO HEAT/Frag	ORO-57K - S-5M x 8
+weapons.nurs.C_8	B-8M1 / B-8V20A - S-8KOM	S-8KOM - 80 mm HEAT/Frag Rocket	B-8M1 - 20 x UnGd Rkts, 80 mm S-8KOM HEAT/Frag	B-8V20A - 20 x UnGd Rkts, 80 mm S-8KOM HEAT/Frag	ROCKETS_S8-KOM_BDZ-UMK2-B	B-8M1 S-8KOM	B-8V20A S-8KOM	B-M81	2 x B-8M1 - 20 S-8KOM	2 x B-8M1 - 20 x UnGd Rkts, 80 mm S-8KOM HEAT/Frag
+weapons.nurs.C_8CM	B-8M1 / B-8V20A - S-8TsM Orange	S-8TsM - 80 mm Orange Smoke Rocket	B-8M1 - 20 x UnGd Rkts, 80 mm S-8TsM SM Orange	B-8V20A - 20 x UnGd Rkts, 80 mm S-8TsM SM Orange	ROCKETS_S8-TSM_BDZ-UMK2-B	B-8M1 S-8TsM	B-8V20A S-8TsM	B-M81	2 x B-8M1 - 20 S-8TsM	2 x B-8M1 - 20 x UnGd Rkts, 80 mm S-8TsM SM Orange
+weapons.nurs.C_8CM_BU	S-8TsM - 80 mm Blue Smoke Rocket	B-8V20A - 20 x UnGd Rkts, 80 mm S-8TsM SM Blue
+weapons.nurs.C_8CM_GN	S-8TsM - 80 mm Green Smoke Rocket	B-8V20A - 20 x UnGd Rkts, 80 mm S-8TsM SM Green
+weapons.nurs.C_8CM_RD	S-8TsM - 80 mm Red Smoke Rocket	B-8V20A - 20 x UnGd Rkts, 80 mm S-8TsM SM Red
+weapons.nurs.C_8CM_VT	S-8TsM - 80 mm Violet Smoke Rocket	B-8V20A - 20 x UnGd Rkts, 80 mm S-8TsM SM Violet
+weapons.nurs.C_8CM_WH	S-8TsM - 80 mm White Smoke Rocket	B-8V20A - 20 x UnGd Rkts, 80 mm S-8TsM SM White
+weapons.nurs.C_8CM_YE	S-8TsM - 80 mm Yellow Smoke Rocket	B-8V20A - 20 x UnGd Rkts, 80 mm S-8TsM SM Yellow
+weapons.nurs.C_8OFP2	B-8M1 / B-8V20A - S-8OFP2	S-8OFP2 - 80 mm MPP Rocket	B-8M1 - 20 x UnGd Rkts, 80 mm S-8OFP2 MPP	B-8V20A - 20 x UnGd Rkts, 80 mm S-8OFP2 MPP	ROCKETS_S8-OFP2_BDZ-UMK2-B	B-8M1 S-8OFP2	B-8V20A S-8OFP2	B-M81	2 x B-8M1 - 20 S-8OFP2	2 x B-8M1 - 20 x UnGd Rkts, 80 mm S-8OFP2 MPP
+weapons.nurs.C_8OM	B-8M1 / B-8V20A - S-8OM	S-8OM - 80 mm Illumination Rocket	B-8M1 - 20 x UnGd Rkts, 80 mm S-8OM IL	B-8V20A - 20 x UnGd Rkts, 80 mm S-8OM IL	B-8M1 S-8OM	B-8V20A S-8OM	B-M81
+weapons.nurs.FFAR M156 WP	FFAR M156 WP Smoke Rocket	LAU-3 pod - 19 x Mk 4 FFAR M156 SM	LAU-68 pod - 7 x Mk 4 FFAR M156 SM	LAU-3 - 19 x UnGd Rkts, 70 mm Mk 4 FFAR M156 SM	LAU-68 - 7 x UnGd Rkts, 70 mm Mk 4 FFAR M156 SM	2 x LAU-3 pod - 19 x 2.75" FFAR, UnGd Rkts  M156, Wht Phos (TER)	3 x LAU-3 pod - 19 x 2.75" FFAR, UnGd Rkts  M156, Wht Phos (TER)	2 x LAU-68 pod - 7 x 2.75" FFAR, UnGd Rkts  M156, Wht Phos (TER)	3 x LAU-68 pod - 7 x 2.75" FFAR, UnGd Rkts  M156, Wht Phos (TER)	1x LAU-3 pod - 19 x 2.75" FFAR, UnGd Rkts M156, Wht Phos (TER)	3x LAU-3 pod - 19 x 2.75" FFAR, UnGd Rkts M156, Wht Phos (MER)	1x LAU-68 pod - 7 x 2.75" FFAR, UnGd Rkts M156, Wht Phos (TER)
+weapons.nurs.FFAR Mk1 HE	FFAR Mk 1 HE Rocket	LAU-3 pod - 19 x Mk 4 FFAR Mk 1 HE	LAU-68 pod - 7 x Mk 4 FFAR Mk 1 HE	LAU-3 - 19 x UnGd Rkts, 70 mm Mk 4 FFAR Mk 1 HE	LAU-68 - 7 x UnGd Rkts, 70 mm Mk 4 FFAR Mk 1 HE	2 x LAU-3 pod - 19 x 2.75" FFAR, UnGd Rkts  Mk1, HE (TER)	3 x LAU-3 pod - 19 x 2.75" FFAR, UnGd Rkts  Mk1, HE (TER)	2 x LAU-68 pod - 7 x 2.75" FFAR, UnGd Rkts  Mk1, HE (TER)	3 x LAU-68 pod - 7 x 2.75" FFAR, UnGd Rkts  Mk1, HE (TER)	1x LAU-3 pod - 19 x 2.75" FFAR, UnGd Rkts Mk1, HE (TER)	3x LAU-3 pod - 19 x 2.75" FFAR, UnGd Rkts Mk1, HE (MER)	1x LAU-68 pod - 7 x 2.75" FFAR, UnGd Rkts Mk1, HE (TER)
+weapons.nurs.FFAR Mk5 HEAT	FFAR Mk 5 HEAT Rocket	LAU-3 pod - 19 x Mk 4 FFAR Mk 5 HEAT	LAU-68 pod - 7 x Mk 4 FFAR Mk 5 HEAT	LAU-3 - 19 x UnGd Rkts, 70 mm Mk 4 FFAR Mk 5 HEAT	LAU-68 - 7 x UnGd Rkts, 70 mm Mk 4 FFAR Mk 5 HEAT	2 x LAU-3 pod - 19 x 2.75" FFAR, UnGd Rkts  Mk5, HEAT (TER)	3 x LAU-3 pod - 19 x 2.75" FFAR, UnGd Rkts  Mk5, HEAT (TER)	2 x LAU-68 pod - 7 x 2.75" FFAR, UnGd Rkts Mk5, HEAT (TER)	3 x LAU-68 pod - 7 x 2.75" FFAR, UnGd Rkts Mk5, HEAT (TER)	1x LAU-3 pod - 19 x 2.75" FFAR, UnGd Rkts Mk5, HEAT (TER)	3x LAU-3 pod - 19 x 2.75" FFAR, UnGd Rkts Mk5, HEAT (MER)	1x LAU-68 pod - 7 x 2.75" FFAR, UnGd Rkts Mk5, HEAT (TER)
+weapons.nurs.FFAR_Mk61	FFAR Mk 61 Practice Rocket	LAU-3 pod - 19 x Mk 4 FFAR Mk 61 TP	LAU-68 pod - 7 x Mk 4 FFAR Mk 61 TP
+weapons.nurs.HVAR	HVAR - High Velocity Aircraft Rocket	HVAR, UnGd Rkt	5 x HVAR, UnGd Rkt	2 x HVAR, UnGd Rkts
+weapons.nurs.HVAR USN Mk28 Mod4	HVAR USN Mk 28 Mod 4 Rocket (Corsair)	HVAR USN Mk28 Mod4 (Corsair) - 64 kg, unguided rocket
+weapons.nurs.HYDRA_70_M151	Hydra 70 M151 HE Rocket	LAU-3 - 19 x UnGd Rkts, 70 mm Hydra 70 M151 HE	LAU-61 - 19 x UnGd Rkts, 70 mm Hydra 70 M151 HE	LAU-68 - 7 x UnGd Rkts, 70 mm Hydra 70 M151 HE	LAU-131 - 7 x UnGd Rkts, 70 mm Hydra 70 M151 HE	M260 - 7 x UnGd Rkts, 70 mm Hydra 70 M151 HE	M261 - 19 x UnGd Rkts, 70 mm Hydra 70 M151 HE	XM158 - 7 x UnGd Rkts, 70 mm Hydra 70 M151 HE	2 x LAU-3 pod - 19 x 2.75" Hydra, UnGd Rkts M151, HE (TER)	2 x LAU-68 pod - 7 x 2.75" Hydra, UnGd Rkts M151, HE (TER)	3 x LAU-3 pod - 19 x 2.75" Hydra, UnGd Rkts M151, HE (TER)	3 x LAU-68 pod - 7 x 2.75" Hydra, UnGd Rkts M151, HE (TER)	BRU-33: 1 x LAU-68 - 7 x UnGd Rkts, 70 mm Hydra 70 M151 HE	BRU-33: 2 x LAU-68 - 7 x UnGd Rkts, 70 mm Hydra 70 M151 HE	BRU-42: 2 x LAU-68 - 7 x UnGd Rkts, 70 mm Hydra 70 M151 HE	BRU-42: 3 x LAU-68 - 7 x UnGd Rkts, 70 mm Hydra 70 M151 HE	BRU-33: 1 x LAU-61 - 19 x UnGd Rkts, 70 mm Hydra 70 M151 HE	BRU-33: 2 x LAU-61 - 19 x UnGd Rkts, 70 mm Hydra 70 M151 HE	BRU-42: 2 x LAU-131 - 7 x UnGd Rkts, 70 mm Hydra 70 M151 HE	BRU-42: 3 x LAU-131 - 7 x UnGd Rkts, 70 mm Hydra 70 M151 HE	TER-9/A: 2 x LAU-68 - 7 x UnGd Rkts, 70 mm Hydra 70 M151 HE	TER-9/A: 2 x LAU-131 - 7 x UnGd Rkts, 70 mm Hydra 70 M151 HE	M261 - 19 x UnGd Rkts, 70 mm Hydra 70, Pod Zones: C - M257; D/E - M151	M261 - 19 x UnGd Rkts, 70 mm Hydra 70, Pod Zones: C - M274; D/E - M151	M261 - 19 x UnGd Rkts, 70 mm Hydra 70, Pod Zones: A/B - M151; E - M257	M261 - 19 x UnGd Rkts, 70 mm Hydra 70, Pod Zones: A/B - M151; E - M274	M260 - 7 x UnGd Rkts, 70 mm Hydra 70, Pod Zones: A - M151; B - M156	M260 - 7 x UnGd Rkts, 70 mm Hydra 70, Pod Zones: A - M151; B - M257	M260 - 7 x UnGd Rkts, 70 mm Hydra 70, Pod Zones: A - M151; B - M259
+weapons.nurs.HYDRA_70_M151_M433	Hydra 70 M151 HE (M433 RC Fuze) Rocket	M261 - 19 x UnGd Rkts, 70 mm Hydra 70 M151 HE, M433 RC Fuze
+weapons.nurs.HYDRA_70_M156	Hydra 70 M156 Smoke Rocket	LAU-3 - 19 x UnGd Rkts, 70 mm Hydra 70 M156 SM	LAU-61 - 19 x UnGd Rkts, 70 mm Hydra 70 M156 SM	LAU-68 - 7 x UnGd Rkts, 70 mm Hydra 70 M156 SM	LAU-131 - 7 x UnGd Rkts, 70 mm Hydra 70 M156 SM	M260 - 7 x UnGd Rkts, 70 mm Hydra 70 M156 SM	M261 - 19 x UnGd Rkts, 70 mm Hydra 70 M156 SM	XM158 - 7 x UnGd Rkts, 70 mm Hydra 70 M156 SM	BRU-42: 2 x LAU-68 - 7 x UnGd Rkts, 70 mm Hydra 70 M156 SM	BRU-42: 3 x LAU-68 - 7 x UnGd Rkts, 70 mm Hydra 70 M156 SM	BRU-42: 2 x LAU-131 - 7 x UnGd Rkts, 70 mm Hydra 70 M156 SM	BRU-42: 3 x LAU-131 - 7 x UnGd Rkts, 70 mm Hydra 70 M156 SM	TER-9/A: 2 x LAU-68 - 7 x UnGd Rkts, 70 mm Hydra 70 M156 SM	TER-9/A: 2 x LAU-131 - 7 x UnGd Rkts, 70 mm Hydra 70 M156 SM	2 x LAU-68 pod - 7 x 2.75" Hydra, UnGd Rkts M156, Wht Phos (TER)	3 x LAU-68 pod - 7 x 2.75" Hydra, UnGd Rkts M156, Wht Phos (TER)	2 x LAU-3 pod - 19 x 2.75" Hydra, UnGd Rkts M156, Wht Phos (TER)	3 x LAU-3 pod - 19 x 2.75" Hydra, UnGd Rkts M156, Wht Phos (TER)	M260 - 7 x UnGd Rkts, 70 mm Hydra 70, Pod Zones: A - M151; B - M156	M260 - 7 x UnGd Rkts, 70 mm Hydra 70, Pod Zones: A - M229; B - M156
+weapons.nurs.HYDRA_70_M229	Hydra 70 M229 HE Rocket	M260 - 7 x UnGd Rkts, 70 mm Hydra 70 M229 HE	M261 - 19 x UnGd Rkts, 70 mm Hydra 70 M229 HE	M260 - 7 x UnGd Rkts, 70 mm Hydra 70, Pod Zones: A - M229; B - M156	M260 - 7 x UnGd Rkts, 70 mm Hydra 70, Pod Zones: A - M229; B - M257	M260 - 7 x UnGd Rkts, 70 mm Hydra 70, Pod Zones: A - M229; B - M259
+weapons.nurs.HYDRA_70_M257	Hydra 70 M257 Illumination Rocket	LAU-68 - 7 x UnGd Rkts, 70 mm Hydra 70 M257 IL	LAU-131 - 7 x UnGd Rkts, 70 mm Hydra 70 M257 IL	M260 - 7 x UnGd Rkts, 70 mm Hydra 70 M257 IL	M261 - 19 x UnGd Rkts, 70 mm Hydra 70 M257 IL	XM158 - 7 x UnGd Rkts, 70 mm Hydra 70 M257 IL	BRU-42: 2 x LAU-68 - 7 x UnGd Rkts, 70 mm Hydra 70 M257 IL	BRU-42: 3 x LAU-68 - 7 x UnGd Rkts, 70 mm Hydra 70 M257 IL	BRU-42: 2 x LAU-131 - 7 x UnGd Rkts, 70 mm Hydra 70 M257 IL	BRU-42: 3 x LAU-131 - 7 x UnGd Rkts, 70 mm Hydra 70 M257 IL	2 x LAU-68 pod - 7 x 2.75" Hydra, UnGd Rkts M257, Para Illum (TER)	3 x LAU-68 pod - 7 x 2.75" Hydra, UnGd Rkts M257, Para Illum (TER)	M261 - 19 x UnGd Rkts, 70 mm Hydra 70, Pod Zones: C - M257; D/E - M151	M261 - 19 x UnGd Rkts, 70 mm Hydra 70, Pod Zones: A/B - M151; E - M257	M260 - 7 x UnGd Rkts, 70 mm Hydra 70, Pod Zones: A - M151; B - M257	M260 - 7 x UnGd Rkts, 70 mm Hydra 70, Pod Zones: A - M229; B - M257
+weapons.nurs.HYDRA_70_M259	Hydra 70 M259 Smoke Rocket	M260 - 7 x UnGd Rkts, 70 mm Hydra 70 M259 SM	M261 - 19 x UnGd Rkts, 70 mm Hydra 70 M259 SM	M260 - 7 x UnGd Rkts, 70 mm Hydra 70, Pod Zones: A - M151; B - M259	M260 - 7 x UnGd Rkts, 70 mm Hydra 70, Pod Zones: A - M229; B - M259
+weapons.nurs.HYDRA_70_M274	Hydra 70 M274 Practice Smoke Rocket	LAU-68 - 7 x UnGd Rkts, 70 mm Hydra 70 M274 TP-SM	LAU-131 - 7 x UnGd Rkts, 70 mm Hydra 70 M274 TP-SM	M260 - 7 x UnGd Rkts, 70 mm Hydra 70 M274 TP-SM	M261 - 19 x UnGd Rkts, 70 mm Hydra 70 M274 TP-SM	XM158 - 7 x UnGd Rkts, 70 mm Hydra 70 M274 TP-SM	BRU-42: 2 x LAU-68 - 7 x UnGd Rkts, 70 mm Hydra 70 M274 TP-SM	BRU-42: 3 x LAU-68 - 7 x UnGd Rkts, 70 mm Hydra 70 M274 TP-SM	BRU-42: 2 x LAU-131 - 7 x UnGd Rkts, 70 mm Hydra 70 M274 TP-SM	BRU-42: 3 x LAU-131 - 7 x UnGd Rkts, 70 mm Hydra 70 M274 TP-SM	2 x LAU-68 pod - 7 x 2.75" Hydra, UnGd Rkts M274, Practice Smk (TER)	3 x LAU-68 pod - 7 x 2.75" Hydra, UnGd Rkts M274, Practice Smk (TER)	M261 - 19 x UnGd Rkts, 70 mm Hydra 70, Pod Zones: C - M274; D/E - M151	M261 - 19 x UnGd Rkts, 70 mm Hydra 70, Pod Zones: A/B - M151; E - M274
+weapons.nurs.HYDRA_70_M282	Hydra 70 M282 MPP Rocket	M261 - 19 x UnGd Rkts, 70 mm Hydra 70 M282 MPP
+weapons.nurs.HYDRA_70_MK1	Hydra 70 Mk 1 HE Rocket	LAU-68 - 7 x UnGd Rkts, 70 mm Hydra 70 Mk 1 HE	LAU-131 - 7 x UnGd Rkts, 70 mm Hydra 70 Mk 1 HE	XM158 - 7 x UnGd Rkts, 70 mm Hydra 70 Mk 1 HE	BRU-42: 2 x LAU-68 - 7 x UnGd Rkts, 70 mm Hydra 70 Mk 1 HE	BRU-42: 3 x LAU-68 - 7 x UnGd Rkts, 70 mm Hydra 70 Mk 1 HE	BRU-42: 2 x LAU-131 - 7 x UnGd Rkts, 70 mm Hydra 70 Mk 1 HE	BRU-42: 3 x LAU-131 - 7 x UnGd Rkts, 70 mm Hydra 70 Mk 1 HE	2 x LAU-68 pod - 7 x 2.75" Hydra, UnGd Rkts Mk1, Practice (TER)	3 x LAU-68 pod - 7 x 2.75" Hydra, UnGd Rkts Mk1, Practice (TER)
+weapons.nurs.HYDRA_70_MK5	Hydra 70 Mk 5 HEAT Rocket	LAU-3 - 19 x UnGd Rkts, 70 mm Hydra 70 Mk 5 HEAT	LAU-68 - 7 x UnGd Rkts, 70 mm Hydra 70 Mk 5 HEAT	LAU-131 - 7 x UnGd Rkts, 70 mm Hydra 70 Mk 5 HEAT	M260 - 7 x UnGd Rkts, 70 mm Hydra 70 Mk 5 HEAT	XM158 - 7 x UnGd Rkts, 70 mm Hydra 70 Mk 5 HEAT	GDJ-II19 - 2 x LAU68 MK5	Matra Type 155 Rocket Pod	BRU-33: 1 x LAU-68 - 7 x UnGd Rkts, 70 mm Hydra 70 Mk 5 HEAT	BRU-33: 2 x LAU-68 - 7 x UnGd Rkts, 70 mm Hydra 70 Mk 5 HEAT	BRU-42: 2 x LAU-68 - 7 x UnGd Rkts, 70 mm Hydra 70 Mk 5 HEAT	BRU-42: 3 x LAU-68 - 7 x UnGd Rkts, 70 mm Hydra 70 Mk 5 HEAT	BRU-42: 2 x LAU-131 - 7 x UnGd Rkts, 70 mm Hydra 70 Mk 5 HEAT	BRU-42: 3 x LAU-131 - 7 x UnGd Rkts, 70 mm Hydra 70 Mk 5 HEAT	TER-9/A: 2 x LAU-68 - 7 x UnGd Rkts, 70 mm Hydra 70 Mk 5 HEAT	TER-9/A: 2 x LAU-131 - 7 x UnGd Rkts, 70 mm Hydra 70 Mk 5 HEAT	2 x LAU-68 pod - 7 x 2.75" Hydra, UnGd Rkts Mk5, HEAT (TER)	3 x LAU-68 pod - 7 x 2.75" Hydra, UnGd Rkts Mk5, HEAT (TER)	2 x LAU-3 pod - 19 x 2.75" Hydra, UnGd Rkts Mk5, HEAT (TER)	3 x LAU-3 pod - 19 x 2.75" Hydra, UnGd Rkts Mk5, HEAT (TER)
+weapons.nurs.HYDRA_70_MK61	Hydra 70 Mk 61 Practice Rocket	LAU-3 - 19 x UnGd Rkts, 70 mm Hydra 70 Mk 61 TP	LAU-68 - 7 x UnGd Rkts, 70 mm Hydra 70 Mk 61 TP	LAU-131 - 7 x UnGd Rkts, 70 mm Hydra 70 Mk 61 TP	BRU-42: 2 x LAU-68 - 7 x UnGd Rkts, 70 mm Hydra 70 Mk 61 TP	BRU-42: 3 x LAU-68 - 7 x UnGd Rkts, 70 mm Hydra 70 Mk 61 TP	BRU-42: 2 x LAU-131 - 7 x UnGd Rkts, 70 mm Hydra 70 Mk 61 TP	BRU-42: 3 x LAU-131 - 7 x UnGd Rkts, 70 mm Hydra 70 Mk 61 TP	TER-9/A: 2 x LAU-68 - 7 x UnGd Rkts, 70 mm Hydra 70 Mk 61 TP	TER-9/A: 2 x LAU-131 - 7 x UnGd Rkts, 70 mm Hydra 70 Mk 61 TP	2 x LAU-68 pod - 7 x 2.75" Hydra, UnGd Rkts Mk61, Practice (TER)	3 x LAU-68 pod - 7 x 2.75" Hydra, UnGd Rkts Mk61, Practice (TER)	2 x LAU-3 pod - 19 x 2.75" Hydra, UnGd Rkts WTU-1/B, Practice (TER)	3 x LAU-3 pod - 19 x 2.75" Hydra, UnGd Rkts WTU-1/B, Practice (TER)
+weapons.nurs.HYDRA_70_WTU1B	Hydra 70 WTU-1/B Practice Rocket	LAU-3 - 19 x UnGd Rkts, 70 mm Hydra 70 WTU-1/B TP	LAU-68 - 7 x UnGd Rkts, 70 mm Hydra 70 WTU-1/B TP	LAU-131 - 7 x UnGd Rkts, 70 mm Hydra 70 WTU-1/B TP	BRU-42: 2 x LAU-68 - 7 x UnGd Rkts, 70 mm Hydra 70 WTU-1/B TP	BRU-42: 3 x LAU-68 - 7 x UnGd Rkts, 70 mm Hydra 70 WTU-1/B TP	BRU-42: 2 x LAU-131 - 7 x UnGd Rkts, 70 mm Hydra 70 WTU-1/B TP	BRU-42: 3 x LAU-131 - 7 x UnGd Rkts, 70 mm Hydra 70 WTU-1/B TP	TER-9/A: 2 x LAU-68 - 7 x UnGd Rkts, 70 mm Hydra 70 WTU-1/B TP	TER-9/A: 2 x LAU-131 - 7 x UnGd Rkts, 70 mm Hydra 70 WTU-1/B TP	2 x LAU-68 pod - 7 x 2.75" Hydra, UnGd Rkts WTU-1/B, Practice (TER)	3 x LAU-68 pod - 7 x 2.75" Hydra, UnGd Rkts WTU-1/B, Practice (TER)	2 x LAU-3 pod - 19 x 2.75" Hydra, UnGd Rkts Mk61, Practice (TER)	3 x LAU-3 pod - 19 x 2.75" Hydra, UnGd Rkts Mk61, Practice (TER)
+weapons.nurs.M8rocket	M8 Rocket	3 x 4.5 inch M8 UnGd Rocket
+weapons.nurs.Mi28NE_BL13L	Mi-28NE BL13L Rocket	Mi-28NE B-13L
+weapons.nurs.OH6Rocket FFAR	OH-6A FFAR rocket	OH-6 FFAR Rocket	OH-6A
+weapons.nurs.R4M	R4M Rocket	13 R4M 3.2kg UnGd air-to-air rocket
+weapons.nurs.Rkt_90-1_HE	90-1 - 90 mm HE Rocket	HF20 - 16 x 90-1 90mm Rocket (HE)
+weapons.nurs.RS-82	RS-82 Rocket	RS-82
+weapons.nurs.S_5KP	S-5KP - 57 mm HEAT/Frag Rocket	UB-16-57UMP - 16 x UnGd Rkts, 57 mm S-5KP HEAT/Frag	UB-32A - 32 x UnGd Rkts, 57 mm S-5KP HEAT/Frag	UB-32A-24 - 32 x UnGd Rkts, 57 mm S-5KP HEAT/Frag
+weapons.nurs.S_5M	S-5M - 57 mm HE Rocket	UB-16-57UMP - 16 x UnGd Rkts, 57 mm S-5M HE	UB-32A - 32 x UnGd Rkts, 57 mm S-5M HE	UB-32A-24 - 32 x UnGd Rkts, 57 mm S-5M HE
+weapons.nurs.S-24A	S-24A Rocket (MiG-21bis)	S-24A (21) - 180 kg, cumulative unguided rocket
+weapons.nurs.S-24B	S-24B Rocket (MiG-21bis)	S-24B (21) - 180 kg, fragmented unguided rocket
+weapons.nurs.S-25-O	O-25 - S-25-O	S-25-O - 420 mm Fragmentation Rocket	O-25 - 1 x UnGd Rkts, 420 mm S-25-O Fragmentation	2 x O-25 - 1 x UnGd Rkts, 420 mm S-25-O Fragmentation
+weapons.nurs.S-5M	S-5M Rocket (MiG-21bis)	UB-16 S5M	UB-32 S5M	UB-32M - 32 S-5M	UB-16UM - 16 S-5M
+weapons.nurs.S5M1_HEFRAG_FFAR	S-5M1 - HE/Frag FFAR Rocket	ORO-57K - S-5M1 HE-FRAG FFAR x 8
+weapons.nurs.S5MO_HEFRAG_FFAR	S-5MO - HE/Frag FFAR Rocket	ORO-57K - S-5MO HE-FRAG FFAR x 8
+weapons.nurs.SNEB_TYPE250_F1B	SNEB Type 250 F1B - Practice Smoke Rocket	MATRA F1 - 36 x UnGd Rkts, 68 mm SNEB Type 250 F1B TP-SM	MATRA F4 - 18 x UnGd Rkts, 68 mm SNEB Type 250 F1B TP-SM	Telson 8 - 8 x UnGd Rkts, 68 mm SNEB Type 250 F1B TP-SM
+weapons.nurs.SNEB_TYPE251_F1B	SNEB Type 251 F1B - HE Rocket	MATRA F1 - 36 x UnGd Rkts, 68 mm SNEB Type 251 F1B HE	MATRA F4 - 18 x UnGd Rkts, 68 mm SNEB Type 251 F1B HE
+weapons.nurs.SNEB_TYPE251_H1	SNEB Type 251 H1 - HE Rocket	Telson 8 - 8 x UnGd Rkts, 68 mm SNEB Type 251 H1 HE
+weapons.nurs.SNEB_TYPE252_F1B	SNEB Type 252 F1B - Practice Rocket	MATRA F1 - 36 x UnGd Rkts, 68 mm SNEB Type 252 F1B TP	MATRA F4 - 18 x UnGd Rkts, 68 mm SNEB Type 252 F1B TP
+weapons.nurs.SNEB_TYPE252_H1	SNEB Type 252 H1 - Practice Rocket	Telson 8 - 8 x UnGd Rkts, 68 mm SNEB Type 252 H1 TP
+weapons.nurs.SNEB_TYPE253_F1B	SNEB Type 253 F1B - HEAT Rocket	MATRA F1 - 36 x UnGd Rkts, 68 mm SNEB Type 253 F1B HEAT	MATRA F4 - 18 x UnGd Rkts, 68 mm SNEB Type 253 F1B HEAT
+weapons.nurs.SNEB_TYPE253_H1	SNEB Type 253 H1 - HEAT Rocket	Telson 8 - 8 x UnGd Rkts, 68 mm SNEB Type 253 H1 HEAT
+weapons.nurs.SNEB_TYPE254_F1B_GREEN	SNEB Type 254 F1B - Green Smoke Rocket	MATRA F1 - 36 x UnGd Rkts, 68 mm SNEB Type 254 F1B SM Green	MATRA F4 - 18 x UnGd Rkts, 68 mm SNEB Type 254 F1B SM Green
+weapons.nurs.SNEB_TYPE254_F1B_RED	SNEB Type 254 F1B - Red Smoke Rocket	MATRA F1 - 36 x UnGd Rkts, 68 mm SNEB Type 254 F1B SM Red	MATRA F4 - 18 x UnGd Rkts, 68 mm SNEB Type 254 F1B SM Red
+weapons.nurs.SNEB_TYPE254_F1B_YELLOW	SNEB Type 254 F1B - Yellow Smoke Rocket	MATRA F1 - 36 x UnGd Rkts, 68 mm SNEB Type 254 F1B SM Yellow	MATRA F4 - 18 x UnGd Rkts, 68 mm SNEB Type 254 F1B SM Yellow
+weapons.nurs.SNEB_TYPE254_H1_GREEN	SNEB Type 254 H1 - Green Smoke Rocket	Telson 8 - 8 x UnGd Rkts, 68 mm SNEB Type 254 H1 SM Green
+weapons.nurs.SNEB_TYPE254_H1_RED	SNEB Type 254 H1 - Red Smoke Rocket	Telson 8 - 8 x UnGd Rkts, 68 mm SNEB Type 254 H1 SM Red
+weapons.nurs.SNEB_TYPE254_H1_YELLOW	SNEB Type 254 H1 - Yellow Smoke Rocket	Telson 8 - 8 x UnGd Rkts, 68 mm SNEB Type 254 H1 SM Yellow
+weapons.nurs.SNEB_TYPE256_F1B	SNEB Type 256 F1B - HE/Frag Rocket	MATRA F1 - 36 x UnGd Rkts, 68 mm SNEB Type 256 F1B HE/Frag	MATRA F4 - 18 x UnGd Rkts, 68 mm SNEB Type 256 F1B HE/Frag
+weapons.nurs.SNEB_TYPE256_H1	SNEB Type 256 H1 - HE/Frag Rocket	Telson 8 - 8 x UnGd Rkts, 68 mm SNEB Type 256 H1 HE/Frag
+weapons.nurs.SNEB_TYPE257_F1B	SNEB Type 257 F1B - HE/Frag (Large Warhead) Rocket	MATRA F1 - 36 x UnGd Rkts, 68 mm SNEB Type 257 F1B HE/Frag Lg Whd	MATRA F4 - 18 x UnGd Rkts, 68 mm SNEB Type 257 F1B HE/Frag Lg Whd
+weapons.nurs.SNEB_TYPE257_H1	SNEB Type 257 H1 - HE/Frag (Large Warhead) Rocket	Telson 8 - 8 x UnGd Rkts, 68 mm SNEB Type 257 H1 HE/Frag Lg Whd
+weapons.nurs.SNEB_TYPE259E_F1B	SNEB Type 259E F1B - Illumination Rocket	MATRA F1 - 36 x UnGd Rkts, 68 mm SNEB Type 259E F1B IL	MATRA F4 - 18 x UnGd Rkts, 68 mm SNEB Type 259E F1B IL
+weapons.nurs.SNEB_TYPE259E_H1	SNEB Type 259E H1 - Illumination Rocket	Telson 8 - 8 x UnGd Rkts, 68 mm SNEB Type 259E H1 IL
+weapons.nurs.Tiny Tim	Tiny Tim Rocket (Corsair)	Tiny Tim (Corsair) - 569 kg, unguided rocket
+weapons.nurs.WGr21	WGr 21 Rocket	Werfergranate 21	Werfer-Granate 21 - 21 cm UnGd air-to-air rocket
+weapons.nurs.Zuni_127	LAU-10 - Zuni Mk 24 Mod 1	Zuni Mk 24 Mod 1 - 127 mm HE Rocket	LAU-10 - 4 x UnGd Rkts, 127 mm Zuni Mk. 24 Mod. 1 HE	LAU-10 - 4 ZUNI MK 71	2 LAU-10 - 4 ZUNI MK 71	1x LAU-10 pod - 4 x 5" Zuni, UnGd Rkts Mk71, HE/FRAG (MER)	1x LAU-10 pod - 4 x 5" Zuni, UnGd Rkts Mk71, HE/FRAG (TER)	2x LAU-10 pod - 4 x 5" Zuni, UnGd Rkts Mk71, HE/FRAG (MER)	2x LAU-10 pod - 4 x 5" Zuni, UnGd Rkts Mk71, HE/FRAG (TER)	3x LAU-10 pod - 4 x 5" Zuni, UnGd Rkts Mk71, HE/FRAG (MER)	3x LAU-10 pod - 4 x 5" Zuni, UnGd Rkts Mk71, HE/FRAG (TER)	2 x LAU-10 pod - 4 x 127mm ZUNI, UnGd Rkts MK 71, HE/FRAG (TER)	3 x LAU-10 pod - 4 x 127mm ZUNI, UnGd Rkts MK 71, HE/FRAG (TER)	BRU-33: 1 x LAU-10 - 4 x UnGd Rkts, 127 mm Zuni Mk. 24 Mod. 1 HE	BRU-33: 2 x LAU-10 - 4 x UnGd Rkts, 127 mm Zuni Mk. 24 Mod. 1 HE	2x LAU-10 pod - 4 x 5" Zuni, UnGd Rkts Mk71, HE/FRAG (TER) Opposed
 weapons.shells.120_EXPL_F1_120mm_HE
 weapons.shells.20mm_M220_Tracer
 weapons.shells.20MM_M242_HEI-T
@@ -1327,3 +1327,788 @@ weapons.torpedoes.mk46torp_name
 weapons.torpedoes.MK54 REXTORP
 weapons.torpedoes.MK54 Torpedo
 weapons.torpedoes.YU-6
+weapons.adapters.14-3-M2	14-3-M2 adapter
+weapons.adapters.30-6-M2	30-6-M2 adapter
+weapons.adapters.9M114-PILON	9M114-PILON adapter
+weapons.adapters.9M114-PYLON_EMPTY	9M114-PYLON EMPTY adapter	Missile Launcher Rack (Empty)
+weapons.adapters.9M120_pylon	9M120 pylon adapter
+weapons.adapters.9M120_pylon2	9M120 pylon2 adapter
+weapons.adapters.9k121	9k121 adapter
+weapons.adapters.9m114_pylon2	9m114 pylon2 adapter
+weapons.adapters.AKU-58	AKU-58 adapter
+weapons.adapters.APU-12-40	APU-12-40 adapter
+weapons.adapters.APU-60-1	APU-60-1 adapter
+weapons.adapters.APU-68	APU-68 launcher	S-24B launcher
+weapons.adapters.ARAKM70B	ARAK M/70B pod
+weapons.adapters.AUF2_RACK	AUF2 RACK adapter
+weapons.adapters.B-20	B-8M1 pod (B-20)	B-M81
+weapons.adapters.BR21-Gerat	WGr 21 launcher (BR21)
+weapons.adapters.BRD-4-250	BRD-4-250 adapter
+weapons.adapters.BRU-42_LS	BRU-42 LS adapter
+weapons.adapters.BRU_33A	BRU-33A rack
+weapons.adapters.BRU_41A	BRU 41A adapter
+weapons.adapters.BRU_55	BRU 55 adapter
+weapons.adapters.BRU_57	BRU 57 adapter
+weapons.adapters.C-25PU	O-25 launcher (C-25PU)
+weapons.adapters.CBLS-200	CBLS-200 adapter
+weapons.adapters.CLB_4	CLB 4 adapter
+weapons.adapters.Carrier_N-1_EM_EF	Carrier N-1 EM EF adapter
+weapons.adapters.ER4_Rack	ER4 Rack adapter
+weapons.adapters.HB_F-4E_BRU-42	HB F-4E BRU-42 adapter
+weapons.adapters.HB_F14_EXT_BRU34	HB F14 EXT BRU34 adapter
+weapons.adapters.HB_F14_EXT_BRU42	HB F14 EXT BRU42 adapter
+weapons.adapters.HB_F14_EXT_LAU-7	HB F14 EXT LAU-7 adapter	Empty LAU-7 Pylon with Adapter
+weapons.adapters.HB_F14_EXT_SHOULDER_PHX_L	HB F14 EXT SHOULDER PHX L adapter	Empty Phoenix Adapter Pylon
+weapons.adapters.HB_F14_EXT_SHOULDER_PHX_R	HB F14 EXT SHOULDER PHX R adapter	Empty Phoenix Adapter Pylon
+weapons.adapters.HB_F14_EXT_SPARROW_PYLON	HB F14 EXT SPARROW PYLON adapter	Empty LAU-92 Adapter Pylon
+weapons.adapters.HB_F4E_LAU117	HB F4E LAU117 adapter
+weapons.adapters.HB_ORD_LAU-88	HB ORD LAU-88 adapter
+weapons.adapters.HB_ORD_MER	HB ORD MER adapter
+weapons.adapters.HB_ORD_Missile_Well_Adapter	HB ORD Missile Well Adapter adapter
+weapons.adapters.HB_ORD_SUU_7	SUU-7 adapter	HB ORD SUU 7 adapter
+weapons.adapters.J-11A_twinpylon_l	J-11A twinpylon l adapter
+weapons.adapters.J-11A_twinpylon_r	J-11A twinpylon r adapter
+weapons.adapters.JF-17_GDJ-II19L	JF-17 GDJ-II19L adapter
+weapons.adapters.JF-17_GDJ-II19R	JF-17 GDJ-II19R adapter
+weapons.adapters.JF-17_PF12_twin	JF-17 PF12 twin adapter
+weapons.adapters.LAU-115C	LAU-115C adapter
+weapons.adapters.LAU-115C+2_LAU127	LAU-115C+2 LAU127 adapter
+weapons.adapters.LAU-131	LAU-131 pod
+weapons.adapters.LR-25	LR-25 pod
+weapons.adapters.M-2000C_AUF2	M-2000C AUF2 adapter
+weapons.adapters.M-2000C_LRF4	Matra F4 pod (LRF4)
+weapons.adapters.M-2000C_LRF4.edm	Matra Type 155 pod (LRF4)
+weapons.adapters.M-2000c_BAP_Rack	M-2000c BAP Rack adapter
+weapons.adapters.M261	M261 pod
+weapons.adapters.MAK-79_VAR_1	MAK-79 VAR 1 adapter
+weapons.adapters.MAK-79_VAR_2	MAK-79 VAR 2 adapter
+weapons.adapters.MAK-79_VAR_3	MAK-79 VAR 3 adapter
+weapons.adapters.MAK-79_VAR_4	MAK-79 VAR 4 adapter
+weapons.adapters.MBD-2-67	MBD-2-67 adapter
+weapons.adapters.MER-5E	MER-5E adapter
+weapons.adapters.Matra-F1-Rocket	Matra-F1-Rocket adapter
+weapons.adapters.OH58D_HRACK_L	OH58D HRACK L adapter
+weapons.adapters.OH58D_HRACK_R	OH58D HRACK R adapter
+weapons.adapters.OH58D_M260	M260 pod (OH-58D)
+weapons.adapters.OH58D_SRACK_L	OH58D SRACK L adapter
+weapons.adapters.OH58D_SRACK_R	OH58D SRACK R adapter
+weapons.adapters.PU_9S846_STRELEC	PU 9S846 STRELEC adapter
+weapons.adapters.PylonM71	PylonM71 adapter
+weapons.adapters.RB15pylon	RB15pylon adapter
+weapons.adapters.Rocket_Launcher_4_5inch	4.5 inch M8 launcher
+weapons.adapters.SA342_LAU_HOT3_1x	SA342 LAU HOT3 1x adapter
+weapons.adapters.SA342_LAU_HOT3_2x	SA342 LAU HOT3 2x adapter
+weapons.adapters.SA342_Telson8	Telson 8 pod
+weapons.adapters.Spitfire_pilon1	Spitfire pilon1 adapter
+weapons.adapters.Spitfire_pilon2L	Spitfire pilon2L adapter
+weapons.adapters.Spitfire_pilon2R	Spitfire pilon2R adapter
+weapons.adapters.TER-9A	TER-9/A rack
+weapons.adapters.UB-13	B-13L pod (UB-13)
+weapons.adapters.UB-16	UB-16UM pod
+weapons.adapters.UB-16-57UMP	UB-16-57UMP pod
+weapons.adapters.UB-32	UB-32M pod
+weapons.adapters.UB_32A	UB-32A pod
+weapons.adapters.UB_32A_24	UB-32A-24 pod
+weapons.adapters.ao-2_5rt_block1	ao-2 5rt block1 adapter
+weapons.adapters.apu-13mt	apu-13mt adapter
+weapons.adapters.apu-13u-2	apu-13u-2 adapter
+weapons.adapters.apu-68m3	apu-68m3 adapter
+weapons.adapters.apu-68um3	APU-68UM3 launcher
+weapons.adapters.apu-7	apu-7 adapter
+weapons.adapters.hf20_pod	HF20 pod
+weapons.adapters.lau-105	lau-105 adapter
+weapons.adapters.lau-117	lau-117 adapter
+weapons.adapters.m559	m559 adapter
+weapons.adapters.oro-57k.edm	ORO-57K pod
+weapons.adapters.ptab-2_5ko_block1	ptab-2 5ko block1 adapter
+weapons.adapters.rb04pylon	rb04pylon adapter
+weapons.adapters.rb05pylon	rb05pylon adapter
+weapons.adapters.sa342_ATAM_Tube_2x	sa342 ATAM Tube 2x adapter
+weapons.adapters.su-27-twinpylon	su-27-twinpylon adapter
+weapons.containers.HB_F-4E_AIM-7E_Inert	HB F-4E AIM-7E Inert	CATM-7F-3
+weapons.containers.MV22_ALE47	MV22 ALE47	ALE-47 Dispensers (3 magazines)
+weapons.missiles.A7E_SW_AIM_9D	AIM-9D (A-7E)	AIM-9D (naval model; AIM-9J simulation)
+weapons.missiles.A7E_SW_AIM_9G	AIM-9G (A-7E)	AIM-9G (naval model; AIM-9J simulation)
+weapons.adapters.modernf15e_bru61
+weapons.bombs.f111_gbu-28	GBU-28 (F-111C)	GBU-28 4000 lb Penetrator TV Guided Bomb
+weapons.bombs.f111c_gbu_15_v1b	GBU-15 V1/B (F-111C)	GBU-15 2000 lb TV Guided Bomb
+weapons.containers.AH6LMX15D_Chin
+weapons.containers.AN/AXQ-14	AN/AXQ-14
+weapons.containers.F-104_ZELL_ROCKET	F-104G ZELL booster (RS-B 202)	RS-B 202 solid fuel rocket
+weapons.containers.F-111C Ground Service Equipment	F-111C Ground Service Equipment
+weapons.containers.{A7E_EMPTY_LAUNCH_RAIL}
+weapons.containers.{A7E_EMPTY_PYLON}
+weapons.containers.{AH6LGAU-19}
+weapons.containers.{AH6L_FN_HMP400_100}
+weapons.containers.{AH6L_FN_HMP400_200}
+weapons.containers.{AH6L_FN_HMP400}
+weapons.containers.{AH6L_GIAT_M621_APHE}
+weapons.containers.{AH6L_GIAT_M621_AP}
+weapons.containers.{AH6L_GIAT_M621_HEAP}
+weapons.containers.{AH6L_GIAT_M621_HE}
+weapons.containers.{AH6L_GIAT_M621_SAPHEI}
+weapons.containers.{AH6L_M134}
+weapons.containers.{CH47_AFT_MG42_59}
+weapons.containers.{CH47_STBD_MG42_59}
+weapons.droptanks.AH-6Lempty
+weapons.droptanks.TIP_TANK_LEFT_F104	F-104G left tip tank	Tip Fuel Tank (1105 lb usable)	Tip Fuel Tank (1105 lb usable) [Empty]
+weapons.droptanks.WING_TANK_F104	F-104G underwing tank	Underwing Fuel Tank (1267 lb usable)	Underwing Fuel Tank (1267 lb usable) [Empty]
+weapons.missiles.F111C_AGM12B_VIKHR_TEST	AGM-12B Bullpup (F-111C)	AGM-12B Bullpup - LAU-34
+weapons.missiles.Rb_15
+weapons.missiles.f111_agm_65b	AGM-65B Maverick (F-111C)	AGM-65B A/G Missile
+weapons.missiles.f111_agm_65d	AGM-65D Maverick (F-111C)	AGM-65D TV Guided Missile
+weapons.missiles.f111c_agm_130	AGM-130 (F-111C)	AGM-130 TV Guided Missile
+weapons.shells.Mauser7.92x57_S.m.K._L'spur(gelb)
+weapons.shells.Mauser7.92x57_S.m.K._L'spur(weiss)
+# Supplemental
+weapons.adapters.9K114_Shturm
+weapons.adapters.9m114-pilon
+weapons.adapters.9m120
+weapons.adapters.9m120m
+weapons.adapters.ACH_47F_Left
+weapons.adapters.ACH_47F_Left_ATAS
+weapons.adapters.ACH_47F_Left_Outboard
+weapons.adapters.ACH_47F_Right
+weapons.adapters.ACH_47F_Right_ATAS
+weapons.adapters.ACH_47F_Right_Outboard
+weapons.adapters.AMBER
+weapons.adapters.ANDR0ID_JAYHAWK
+weapons.adapters.ANDR0ID_MH60K
+weapons.adapters.ANDR0ID_MH60M_NewLong
+weapons.adapters.ANDR0ID_MH60M_NewShort
+weapons.adapters.ANDR0ID_MH60M_RADAR
+weapons.adapters.ANDR0ID_MH60_SOAR_OldShort
+weapons.adapters.ANDR0ID_MK58_Launcher_ACH47
+weapons.adapters.ANDR0ID_Pavehawk_New
+weapons.adapters.ANDR0ID_Pavehawk_Old
+weapons.adapters.ANDR0ID_SH60R
+weapons.adapters.ANDR0ID_SH60R_Console
+weapons.adapters.ANDR0ID_SH60R_Launcher
+weapons.adapters.ANDR0ID_SH60S_NOPYLON
+weapons.adapters.ANDR0ID_SH60S_PYLON
+weapons.adapters.ANDR0ID_STD_ESSS
+weapons.adapters.APU-170
+weapons.adapters.APU-73
+weapons.adapters.B-1B_10-store_Conventional_Bomb_Module
+weapons.adapters.B-1B_28-store_Conventional_Bomb_Module
+weapons.adapters.B-1B_Conventional_Rotary_Launcher
+weapons.adapters.BRU-42_HS
+weapons.adapters.BRU-42_LS_(LAU-131)
+weapons.adapters.BRU-42_LS_(LAU-68)
+weapons.adapters.BRU-42_LS_(SUU-25)
+weapons.adapters.BRU_33AA
+weapons.adapters.CHAP_Mi28N_ataka
+weapons.adapters.CHAP_Mi28N_igla
+weapons.adapters.CHAP_Tu95MS_rotary_launcher
+weapons.adapters.CLB_30
+weapons.adapters.DAGR_Launcher
+weapons.adapters.EX_Pylon
+weapons.adapters.EX_Pylon_Single
+weapons.adapters.F-15E_LAU-117
+weapons.adapters.F-15E_LAU-88
+weapons.adapters.F22_IRST
+weapons.adapters.F4-PILON
+weapons.adapters.F4E_dual_LAU7
+weapons.adapters.HB_F-4E_ORD_LAU_77
+weapons.adapters.Hercules_Ammo_Pallet
+weapons.adapters.LAU-105
+weapons.adapters.LAU-117
+weapons.adapters.LAU_127
+weapons.adapters.LWL_12
+weapons.adapters.M272
+weapons.adapters.M272_AGM114
+weapons.adapters.MBD-2-67U
+weapons.adapters.MBD-3-LAU-68
+weapons.adapters.Mi28NE_305E_dual_pylon
+weapons.adapters.Mi28NE_305E_pylon
+weapons.adapters.Mi28NE_BL13L
+weapons.adapters.Mi28_9K114_Shturm
+weapons.adapters.Mi28_9K114_Shturm_g
+weapons.adapters.PAMC
+weapons.adapters.STA02_SUU80+SUU79+SUU79_OFFSET_RACK
+weapons.adapters.STA03_SUU80+SUU79+SUU79_OFFSET_RACK
+weapons.adapters.STA09_SUU80+SUU79+SUU79_OFFSET_RACK
+weapons.adapters.STA10_SUU80+SUU79+SUU79_OFFSET_RACK
+weapons.adapters.SYN_BRIM_LAUNCHER	Brimstone triple launcher	Brimstone RF (AGM-114L) x 3 on launcher	Brimstone 2 x 3 on launcher
+weapons.adapters.Schloss_500XIIC
+weapons.adapters.Su30_Brahmos_pylon
+weapons.adapters.Su30_DUAL_77
+weapons.adapters.Su30_SAAW_POD
+weapons.adapters.T45_PMBR
+weapons.adapters.TLAU_127
+weapons.adapters.TWP_35
+weapons.adapters.WingLauncher
+weapons.adapters.adapter_df4a
+weapons.adapters.adapter_df4b
+weapons.adapters.adapter_gdj_kd63
+weapons.adapters.adapter_gdj_yj83k
+weapons.adapters.aku-58
+weapons.adapters.apu-6
+weapons.adapters.apu-60-2_L
+weapons.adapters.apu-60-2_R
+weapons.adapters.b-20
+weapons.adapters.b-52_CRL_mod1
+weapons.adapters.b-52_CSRL_ALCM
+weapons.adapters.b-52_HSAB
+weapons.adapters.b-52_suu67
+weapons.adapters.b52-mbd_agm86
+weapons.adapters.b52-mbd_m117
+weapons.adapters.b52-mbd_mk84
+weapons.adapters.boz-100
+weapons.adapters.c-25pu
+weapons.adapters.cargo_oh6_ammo
+weapons.adapters.cargo_oh6_animals
+weapons.adapters.cargo_oh6_fbi
+weapons.adapters.cargo_oh6_fuel
+weapons.adapters.cargo_oh6_mixed
+weapons.adapters.cargo_oh6_mre
+weapons.adapters.cargo_oh6_pax
+weapons.adapters.f-15ex_pylon1
+weapons.adapters.f4-pilon
+weapons.adapters.gdj-iv1
+weapons.adapters.hb_a-6e_lau7_adu299
+weapons.adapters.hj12-launcher-tube
+weapons.adapters.jas39_PylonM71
+weapons.adapters.jas39_arakm70b
+weapons.adapters.jas39_brimstone_triple_rack
+weapons.adapters.jas39_bru_61
+weapons.adapters.jas39_spear_triple_rack
+weapons.adapters.jf39_bru_61
+weapons.adapters.lau-118a
+weapons.adapters.lau-131
+weapons.adapters.lau-61
+weapons.adapters.lau-68
+weapons.adapters.mbd
+weapons.adapters.mbd-3
+weapons.adapters.mbd-4
+weapons.adapters.mbd3-u6-68
+weapons.adapters.mer2
+weapons.adapters.null
+weapons.adapters.oh6_cargo_ammo
+weapons.adapters.oh6_cargo_animals
+weapons.adapters.oh6_cargo_crates
+weapons.adapters.oh6_cargo_jerrycans
+weapons.adapters.oh6_cargo_operator
+weapons.adapters.oh6_cargo_pax
+weapons.adapters.oh6_cargo_pigs
+weapons.adapters.oh6_cargo_soldiers
+weapons.adapters.placeholder
+weapons.adapters.suu-25
+weapons.adapters.tinytim
+weapons.adapters.tow-pilon
+weapons.adapters.tu-22m3-mbd
+weapons.adapters.uh60l_lwl12
+weapons.adapters.vap_ammo_box_wood_small
+weapons.bombs.AO_2_5RT
+weapons.bombs.BLU-3B_OLD
+weapons.bombs.BLU-4B_OLD
+weapons.bombs.BLU_3B_GROUP
+weapons.bombs.BLU_4B_GROUP
+weapons.bombs.FAB-500M62NV
+weapons.bombs.FLASH_CARTRIDGE
+weapons.bombs.GBU-43/B(MOAB)
+weapons.bombs.GBU-48	GBU-48 Enhanced Paveway II	GBU-48 Enhanced Paveway II - 1000lb Laser Guided Bomb
+weapons.bombs.GBU-48I	GBU-48I Enhanced Paveway II (inert)	GBU-48 Enhanced Paveway II - 1000lb Laser Guided Bomb (Inert)
+weapons.bombs.GBU_11
+weapons.bombs.GBU_17
+weapons.bombs.GBU_29
+weapons.bombs.GBU_30
+weapons.bombs.KAB-1500LG
+weapons.bombs.KAB-500S
+weapons.bombs.LUU_19
+weapons.bombs.LUU_2AB
+weapons.bombs.LUU_2BB
+weapons.bombs.LYSBOMB_CANDLE
+weapons.bombs.M257_FLARE
+weapons.bombs.M485_FLARE
+weapons.bombs.M71HD
+weapons.bombs.M71LD
+weapons.bombs.Mk-82 500 lb GP Bomb
+weapons.bombs.Mk-83 1000 lb GP Bomb
+weapons.bombs.Mk-84 2000 lb GP Bomb
+weapons.bombs.RBK_250S
+weapons.bombs.RBK_500SOAB
+weapons.bombs.RBK_500U_BETAB_M
+weapons.bombs.SAB_100_FLARE
+weapons.bombs.SAB_250_FLARE
+weapons.bombs.SU30-KAB-1500T
+weapons.bombs.SU30_244N
+weapons.bombs.SU30_GBU-38
+weapons.bombs.SYN_BOMB_PROBE	Release probe - 500 lb unguided (development)
+weapons.bombs.SYN_PAVEWAY_IV	Paveway IV (SYN Typhoon)	Paveway IV - 500 lb guided bomb
+weapons.bombs.S_8OM_FLARE
+weapons.bombs.S_8OM_FLARE_BLUE
+weapons.bombs.S_8OM_FLARE_COPY
+weapons.bombs.S_8OM_FLARE_RED
+weapons.bombs.Su30_FAB250M62
+weapons.bombs.Su30_FAB500M54
+weapons.bombs.Su30_FAB500M62
+weapons.bombs.Su30_OFAB100
+weapons.bombs.Su30_OFAB250
+weapons.bombs.f111_gbu_10	GBU-10 (F-111C)	GBU-10 2000 lb TV Guided Bomb
+weapons.bombs.f111_gbu_12	GBU-12 (F-111C)	GBU-12 500 lb TV Guided Bomb
+weapons.bombs.f111_gbu_16	GBU-16 (F-111C)	GBU-16 1000 lb TV Guided Bomb
+weapons.bombs.f111_gbu_24	GBU-24 (F-111C)	GBU-24 2000 lb Penetrator TV Guided Bomb
+weapons.bombs.jas39_gbu-10
+weapons.bombs.jas39_gbu-12
+weapons.bombs.jas39_gbu-16
+weapons.bombs.jas_gbu-31
+weapons.bombs.jas_gbu-31_blu109
+weapons.bombs.jas_gbu-32
+weapons.bombs.jas_gbu-38
+weapons.bombs.jas_gbu-49
+weapons.bombs.jas_sdb
+weapons.bombs.m2000d_gbu-10
+weapons.bombs.m2000d_gbu-12
+weapons.bombs.m2000d_gbu-16
+weapons.bombs.m2000d_gbu-24
+weapons.bombs.p4	Paveway IV (Eurofighter)	Paveway IV - 500lb Laser/GPS Guided Bomb	Paveway4
+weapons.bombs.toilet_bomb
+weapons.containers.22_RBF.edm
+weapons.containers.A29B_SMOKE-POD
+weapons.containers.ALQ-167
+weapons.containers.AN/ASG-34 Legion IRST Pod (Cosmetic)
+weapons.containers.AN/ASW-55	AN/ASW-55
+weapons.containers.ANDR0ID_JAYHAWK
+weapons.containers.ANDR0ID_MH60K
+weapons.containers.ANDR0ID_MH60M_NewLong
+weapons.containers.ANDR0ID_MH60M_NewShort
+weapons.containers.ANDR0ID_MH60M_RADAR
+weapons.containers.ANDR0ID_MH60_SOAR_OldShort
+weapons.containers.ANDR0ID_Pavehawk_New
+weapons.containers.ANDR0ID_Pavehawk_Old
+weapons.containers.ANDR0ID_SH60R
+weapons.containers.ANDR0ID_SH60R_Console
+weapons.containers.ANDR0ID_SH60S_NOPYLON
+weapons.containers.ANDR0ID_SH60S_PYLON
+weapons.containers.ANDR0ID_STD_ESSS
+weapons.containers.BA_58
+weapons.containers.BLACK
+weapons.containers.BLUE
+weapons.containers.Bell47-Floats
+weapons.containers.Damocles Targeting Pod
+weapons.containers.ECLAIR-M Pod
+weapons.containers.Elta EL/L 8222	Elta EL/L 8222
+weapons.containers.F104_ZeLLRocket
+weapons.containers.F22_IRST_PAIR
+weapons.containers.F22_Sensor_Pod
+weapons.containers.FLIR-STAR-SAFIRE
+weapons.containers.GRAY
+weapons.containers.GREEN
+weapons.containers.Hercules_Battle_Station
+weapons.containers.Hercules_JATO
+weapons.containers.HookBell47
+weapons.containers.L-370_Left.edm
+weapons.containers.L-370_Right.edm
+weapons.containers.Legion Pod
+weapons.containers.Litening III Targeting Pod
+weapons.containers.ORANGE
+weapons.containers.RED
+weapons.containers.SPRD_99Twin
+weapons.containers.SU30_SAP518_L1
+weapons.containers.SU30_SAP518_R1
+weapons.containers.SYN_ASRAAM_CAPTIVE	AIM-132 ASRAAM captive training round (does not fire)
+weapons.containers.SYN_LITENING_III	Litening III targeting pod
+weapons.containers.Su30SM_T220
+weapons.containers.Su30SM_T2201
+weapons.containers.Su30_APK_9
+weapons.containers.Su30_DAMOCLES
+weapons.containers.Su30_ELM2060
+weapons.containers.Su30_R73U_BLACK
+weapons.containers.TLAU_127
+weapons.containers.WHITE
+weapons.containers.YELLOW
+weapons.containers.ZELL Booster
+weapons.containers.ab-212_cable
+weapons.containers.agrarspray
+weapons.containers.ais-pod-t50_l	AN/ASQ-T50 TCTS pod (left)	LAU-7 AN/ASQ-T50 TCTS Pod - ACMI Pod	LAU-138 AN/ASQ-T50 TCTS Pod - ACMI Pod
+weapons.containers.ais-pod-t50_r	AN/ASQ-T50 TCTS pod (right)	LAU-7 AN/ASQ-T50 TCTS Pod - ACMI Pod	LAU-138 AN/ASQ-T50 TCTS Pod - ACMI Pod
+weapons.containers.fpr_ef	EF-2000 FPR pod	Flight Profile Recorder Pod (FPR)	FPREF
+weapons.containers.null
+weapons.containers.pl5eii	Smoke generator - red (JF-17)
+weapons.containers.sh2f_mad
+weapons.containers.stretchers_bell47
+weapons.containers.{ANDR0ID_M134}
+weapons.containers.{ANDR0ID_M240_TWIN_AFT}
+weapons.containers.{ANDR0ID_M2HB_AFT}
+weapons.containers.{ANDR0ID_M2HB_DUAL_PORT}
+weapons.containers.{ANDR0ID_M2HB_DUAL_STBD}
+weapons.containers.{ANDR0ID_M2HB_PORT}
+weapons.containers.{ANDR0ID_M2HB_STBD}
+weapons.containers.{ANDR0ID_MH47_DUAL_PORT}
+weapons.containers.{ANDR0ID_MH47_DUAL_STBD}
+weapons.containers.{ANDR0ID_MK19}
+weapons.containers.{ANDR0ID_XM197}
+weapons.containers.{CANON PUCA LEFT}
+weapons.containers.{CANON PUCA RIGHT}
+weapons.containers.{DAP_6_A29B}
+weapons.containers.{F111C_ELINT}	F-111C integrated ELINT
+weapons.containers.{F111C_FLIR}	F-111C FLIR targeting pod	Targeting Pod FLIR
+weapons.containers.{FN_HMP400_100_A29B}
+weapons.containers.{FN_HMP400_200_A29B}
+weapons.containers.{FN_HMP400_A29B}
+weapons.containers.{GIAT_NC621_APHE_A29B}
+weapons.containers.{GIAT_NC621_AP_A29B}
+weapons.containers.{GIAT_NC621_HEAP_A29B}
+weapons.containers.{GIAT_NC621_HE_A29B}
+weapons.containers.{GIAT_NC621_SAPHEI_A29B}
+weapons.containers.{GSh_30_1}
+weapons.containers.{Herc_105mm_Howitzer}
+weapons.containers.{INV-SMOKE-RED}	Smoke generator - red (invisible)
+weapons.containers.{JAS39_EWS39}
+weapons.containers.{Lenoxbk27mauser2}	Mauser BK 27 (135 rounds)	Mauser Bk27 27mm 135rnd
+weapons.containers.{Lenoxbk27mauser}	Mauser BK 27 (150 rounds)	Mauser Bk27 27mm 150rnd
+weapons.containers.{M134 SittingMinigun}
+weapons.containers.{OH-58_M134P_3000}
+weapons.containers.{OH-6_M129}
+weapons.containers.{OH58_GAU-19}
+weapons.containers.{OH6_Browning_M3P_1}
+weapons.containers.{OH6_Browning_M3P_2}
+weapons.containers.{OH6_Browning_M3P_3}
+weapons.containers.{OH6_FN_HMP_1}
+weapons.containers.{OH6_FN_HMP_2}
+weapons.containers.{OH6_FN_HMP_3}
+weapons.containers.{OH6_GIAT_M261_1}
+weapons.containers.{OH6_GIAT_M261_2}
+weapons.containers.{OH6_GIAT_M261_3}
+weapons.containers.{SPRAYER_F}
+weapons.containers.{SPRAYER_H}
+weapons.containers.{SPRAYER_P}
+weapons.containers.{SPRAY_F}
+weapons.containers.{SPRAY_H}
+weapons.containers.{SPRAY_P}
+weapons.containers.{UPK-23-250 MiG-21}	UPK-23-250 gun pod (MiG-21)
+weapons.containers.{nolauncher}	No launcher (Eurofighter)
+weapons.droptanks.A-29B TANK
+weapons.droptanks.AA42R
+weapons.droptanks.CFT
+weapons.droptanks.DUMMY_STORE
+weapons.droptanks.Drop Tank 1000 Litre
+weapons.droptanks.Drop Tank 2000 Litre
+weapons.droptanks.Drop tank 1100 litre
+weapons.droptanks.EF_CENTRAL_TANK
+weapons.droptanks.EF_FuelTank_1000L	Eurofighter 1000 L fuel tank	Fuel Tank 1000L
+weapons.droptanks.F-15EX Mods
+weapons.droptanks.F22_600gal
+weapons.droptanks.F22_LDTP
+weapons.droptanks.FPU_12_FUEL_TANK
+weapons.droptanks.FPU_12_FUEL_TANKHighVis
+weapons.droptanks.Hercules_ExtFuelTank
+weapons.droptanks.JAYHAWK_120_Fuel_Tank
+weapons.droptanks.JAYHAWK_80gal_Fuel_Tank
+weapons.droptanks.MV22_MATS	MV-22B cabin tank (430 gal)	Cabin Tank (empty) 430 gal	Cabin Tank (full) 430 gal, 2795 lb
+weapons.droptanks.PUCARA TANK
+weapons.droptanks.SEAHAWK_120_Fuel_Tank
+weapons.droptanks.Su-25sm3_PTB-800.edm
+weapons.droptanks.TIP_TANK_RIGHT_F104	F-104G right tip tank	Tip Fuel Tank (1105 lb usable)	Tip Fuel Tank (1105 lb usable) [Empty]
+weapons.droptanks.dragonfly_fuel_tanks
+weapons.droptanks.null
+weapons.droptanks.sh2f_tank_l
+weapons.droptanks.sh2f_tank_r
+weapons.gunmounts.AH-6_Door_Gun
+weapons.gunmounts.AH-6_HMP400
+weapons.gunmounts.AH-6_M134L
+weapons.gunmounts.AH-6_M134R
+weapons.gunmounts.Akan M/55 30mm
+weapons.gunmounts.DroneBombMount
+weapons.gunmounts.GAU-13
+weapons.gunmounts.HMP400LC
+weapons.gunmounts.M-39 F-100
+weapons.gunmounts.MG_20
+weapons.gunmounts.SHVAK_GUN
+weapons.gunmounts.bk_27
+weapons.gunmounts.coltMK12
+weapons.gunmounts.sppu_gun
+weapons.gunmounts.{22_SPPU_reversed}
+weapons.gunmounts.{22_SPPU}
+weapons.gunmounts.{CH47_AFT_MG42_59}
+weapons.gunmounts.{CH47_STBD_MG42_59}
+weapons.gunmounts.{CHAP_HMP400LC}
+weapons.gunmounts.{DroneBomb}
+weapons.gunmounts.{GPU_5_POD}	GPU-5 gun pod (gun mount)	{GPU 5 POD}
+weapons.gunmounts.{Mk4 HIPEG}	{Mk4 HIPEG}	Mk4 HIPEG - Gunpod
+weapons.gunmounts.{SUU_23_POD_Centerline}	SUU-23 gun pod (centerline gun mount)	{SUU 23 POD Centerline}
+weapons.gunmounts.{SUU_23_POD_Wing}	SUU-23 gun pod (wing gun mount)	{SUU 23 POD Wing}
+weapons.missiles.9M317
+weapons.missiles.9M723
+weapons.missiles.9M723_HE
+weapons.missiles.A-Darter IR AAM
+weapons.missiles.AGM-114AS (Anti-Ship)
+weapons.missiles.AGM-114L
+weapons.missiles.AGM-114L (Anti-Radiation)
+weapons.missiles.AGM-142 Popeye	AGM-142 Popeye
+weapons.missiles.AGM-154A
+weapons.missiles.AGM-88F HCSM
+weapons.missiles.AGM-88G AARGM-ER
+weapons.missiles.AGM_131C_SRAM
+weapons.missiles.AGM_84S
+weapons.missiles.AGM_88G_ARM
+weapons.missiles.AGM_88G_N_ARM
+weapons.missiles.AGR_20_M282_REDUX
+weapons.missiles.AIM-120B AMRAAM Active Rdr AAM
+weapons.missiles.AIM-120C-5 AMRAAM - Active Rdr AAM
+weapons.missiles.AIM-120C-5 AMRAAM Active Rdr AAM
+weapons.missiles.AIM-120C-6
+weapons.missiles.AIM-120C-7
+weapons.missiles.AIM-120C-7 AMRAAM - Active Rdr AAM
+weapons.missiles.AIM-120C-7 AMRAAM Active Rdr AAM
+weapons.missiles.AIM-120C-8
+weapons.missiles.AIM-120D
+weapons.missiles.AIM-120D AMRAAM - Active Radar AAM
+weapons.missiles.AIM-120D-3
+weapons.missiles.AIM-120E
+weapons.missiles.AIM-132 ASRAAM IR AAM
+weapons.missiles.AIM-174B
+weapons.missiles.AIM-200A Peregrine Active Radar AAM
+weapons.missiles.AIM-200A Peregrine Active Rdr AAM
+weapons.missiles.AIM-260A
+weapons.missiles.AIM-260A JATM - Active Radar AAM
+weapons.missiles.AIM-260B
+weapons.missiles.AIM-92C
+weapons.missiles.AIM-92E
+weapons.missiles.AIM-92J
+weapons.missiles.AIM-9C
+weapons.missiles.AIM-9D
+weapons.missiles.AIM-9L Sidewinder IR AAM
+weapons.missiles.AIM-9M Sidewinder IR AAM
+weapons.missiles.AIM-9X Blk II+ Sidewinder IR AAM
+weapons.missiles.AIM-9X Sidewinder IR AAM
+weapons.missiles.AIM9X_BLKII
+weapons.missiles.AIM_120C7
+weapons.missiles.AIM_120C8
+weapons.missiles.AIM_120D3
+weapons.missiles.AIM_2000
+weapons.missiles.AIM_200A
+weapons.missiles.AIM_260A
+weapons.missiles.AIM_272A
+weapons.missiles.AIM_74A
+weapons.missiles.AIM_74B
+weapons.missiles.AIM_9X2
+weapons.missiles.AIM_9X3
+weapons.missiles.APKWS-II-IR
+weapons.missiles.A_29B_APKWS_M282
+weapons.missiles.Aim_132	AIM-132 ASRAAM (Eurofighter)
+weapons.missiles.Ammo
+weapons.missiles.B61_11_A
+weapons.missiles.B61_11_B
+weapons.missiles.B61_11_C
+weapons.missiles.B61_11_D
+weapons.missiles.BGM_109B
+weapons.missiles.Barrel
+weapons.missiles.Beer
+weapons.missiles.Brimstone Laser Guided Missile
+weapons.missiles.CATM-Python-5
+weapons.missiles.CATM_120C
+weapons.missiles.CATM_9X
+weapons.missiles.CF-ASTRA-MK-1
+weapons.missiles.CF-I-DERBY-ER
+weapons.missiles.CF-R-27EA
+weapons.missiles.CF-R-27EP
+weapons.missiles.CF-R-27ER
+weapons.missiles.CF-R-27ET1
+weapons.missiles.CF-R-27P
+weapons.missiles.CF-R-27R
+weapons.missiles.CF-R-27T1
+weapons.missiles.CF-R-37M
+weapons.missiles.CF-R-73L
+weapons.missiles.CF-R-74M
+weapons.missiles.CF-R-74M2
+weapons.missiles.CF-R-77
+weapons.missiles.CF-R-77-1
+weapons.missiles.CF-R-77M
+weapons.missiles.CF-R-77PD
+weapons.missiles.CF-RVV-AE
+weapons.missiles.CF-RVV-MD2
+weapons.missiles.CF-RVV-SD
+weapons.missiles.EF2000_BOGUS_120	CATM-120C BOGUS	BOGUS-120
+weapons.missiles.EF2000_CATM_2000	CATM-2000
+weapons.missiles.EF2000_CATM_2000_BOGUS	CATM-2000 BOGUS
+weapons.missiles.EF2000_FPR	EF-2000 flight profile recorder	Flight Profile Recorder Pod (FPR)	FPREF
+weapons.missiles.F111_AGM_84D
+weapons.missiles.FIM_92C
+weapons.missiles.Fuel
+weapons.missiles.GBU32_JDAM
+weapons.missiles.GBU_32
+weapons.missiles.HAWK_RAKETA
+weapons.missiles.HHQ-9
+weapons.missiles.HOT2
+weapons.missiles.HQ-16
+weapons.missiles.HQ-7B
+weapons.missiles.HY-2
+weapons.missiles.I-Derby ER BVRAAM Active Rdr AAM
+weapons.missiles.IRIS-T IR AAM
+weapons.missiles.IrisT	IRIS-T (Eurofighter)
+weapons.missiles.JAS39_RBS15_MK4
+weapons.missiles.KH-31P (AS-17 Krypton)
+weapons.missiles.KONKURS
+weapons.missiles.M30
+weapons.missiles.M31
+weapons.missiles.M39A1
+weapons.missiles.M48
+weapons.missiles.MAKO_A2A_C
+weapons.missiles.MAKO_A2A_N
+weapons.missiles.MAKO_A2G_C
+weapons.missiles.MAKO_A2G_N
+weapons.missiles.MALUTKA
+weapons.missiles.MICA IR AAM
+weapons.missiles.MICA NG RF
+weapons.missiles.MICA_IR
+weapons.missiles.MIM_104
+weapons.missiles.MIM_72G
+weapons.missiles.MK83
+weapons.missiles.Meteor	MBDA Meteor (Eurofighter)
+weapons.missiles.Meteor BVRAAM Active Rdr AAM
+weapons.missiles.Meteor-N
+weapons.missiles.Mi28NE_305E
+weapons.missiles.Mi28NE_9M120
+weapons.missiles.Mi28NE_9M120F
+weapons.missiles.Mi28NE_9M120M
+weapons.missiles.Mi28NE_9M220
+weapons.missiles.OKC_RIM8_Talos
+weapons.missiles.POBIT_F16V_AIM120C7
+weapons.missiles.POBIT_F16V_AIM120D
+weapons.missiles.POBIT_F16V_AIM2000
+weapons.missiles.PYTHON 5 AAM
+weapons.missiles.P_500
+weapons.missiles.P_700
+weapons.missiles.P_9M117
+weapons.missiles.P_9M133
+weapons.missiles.Personal
+weapons.missiles.Python-5 IR AAM
+weapons.missiles.Python_AA
+weapons.missiles.R-33
+weapons.missiles.R-33S
+weapons.missiles.R-37
+weapons.missiles.R-37M
+weapons.missiles.R-73L
+weapons.missiles.R-77M
+weapons.missiles.RBS-15 Mk4 AShM
+weapons.missiles.REFLEX
+weapons.missiles.RIM_116A
+weapons.missiles.ROLAND_R
+weapons.missiles.RVV-BD
+weapons.missiles.Rapier
+weapons.missiles.SA2V755
+weapons.missiles.SA3M9M
+weapons.missiles.SA48H6E2
+weapons.missiles.SA57E6
+weapons.missiles.SA5B27
+weapons.missiles.SA5B55
+weapons.missiles.SA5V28
+weapons.missiles.SA9M31
+weapons.missiles.SA9M311
+weapons.missiles.SA9M33
+weapons.missiles.SA9M330
+weapons.missiles.SA9M333
+weapons.missiles.SA9M338K
+weapons.missiles.SA9M38M1
+weapons.missiles.SA_IRIS_T_SL
+weapons.missiles.SCALP-EG
+weapons.missiles.SCUD_RAKETA
+weapons.missiles.SM_1
+weapons.missiles.SM_2
+weapons.missiles.SM_2ER
+weapons.missiles.SM_6
+weapons.missiles.SPEAR-3 Anti-Radiation Missile
+weapons.missiles.SPEAR-EW Decoy
+weapons.missiles.SPIKE_ERA
+weapons.missiles.SP_AIM_120C7
+weapons.missiles.SP_AIM_120C8
+weapons.missiles.SP_AIM_120D3
+weapons.missiles.SP_AIM_260A
+weapons.missiles.SP_MAKO_A2G_C
+weapons.missiles.SU30_KH31A
+weapons.missiles.SVIR
+weapons.missiles.SYN_ASRAAM	AIM-132 ASRAAM (SYN Typhoon)
+weapons.missiles.SYN_BRIMSTONE2	Brimstone 2	Brimstone 2 x 3 on launcher
+weapons.missiles.SYN_BRIMSTONE_L	Brimstone RF (AGM-114L)	Brimstone RF (AGM-114L) x 3 on launcher
+weapons.missiles.SYN_IRIST	IRIS-T (SYN Typhoon)	IRIS-T (partner nations, not RAF)
+weapons.missiles.SYN_METEOR	Meteor (SYN Typhoon)
+weapons.missiles.SYN_STORM_SHADOW	Storm Shadow	Storm Shadow - stand-off cruise missile
+weapons.missiles.SeaSparrow
+weapons.missiles.Sea_Cat
+weapons.missiles.Sea_Dart
+weapons.missiles.Sea_Wolf
+weapons.missiles.Su30_BRAHMOS_S
+weapons.missiles.Su30_BRAHMOS_SEAD
+weapons.missiles.Su30_CMII
+weapons.missiles.Su30_FAB500UMPK
+weapons.missiles.Su30_KH-29TE
+weapons.missiles.Su30_KH-38MTE
+weapons.missiles.Su30_KH-59M
+weapons.missiles.Su30_KH29L
+weapons.missiles.Su30_KH31AD
+weapons.missiles.Su30_KH31P
+weapons.missiles.Su30_KH31PD
+weapons.missiles.Su30_KH35A
+weapons.missiles.Su30_KH35UE
+weapons.missiles.Su30_KH36
+weapons.missiles.Su30_KH38MAE
+weapons.missiles.Su30_KH38MLE
+weapons.missiles.Su30_KH_59MK
+weapons.missiles.Su30_KH_59MK2
+weapons.missiles.Su30_Rudra-M1
+weapons.missiles.Su30_SAAW
+weapons.missiles.TOW2
+weapons.missiles.V1
+weapons.missiles.X_29TE
+weapons.missiles.YJ-62
+weapons.missiles.YJ-82
+weapons.missiles.YJ-83
+weapons.missiles.adarter_AA
+weapons.missiles.asraam_AA
+weapons.missiles.f111_agm_130
+weapons.missiles.jas39_kepd350_arm
+weapons.missiles.jas39_stormshadow_arm
+weapons.missiles.jas_agm_65h
+weapons.missiles.jas_agm_65k
+weapons.missiles.jas_dws39_arm
+weapons.missiles.jas_dws39_tv
+weapons.missiles.m2000d_aasm_250
+weapons.missiles.mar1
+weapons.nurs.AGR_20_M151_unguided
+weapons.nurs.AGR_20_M282_unguided
+weapons.nurs.ANDR0ID_SONO_IL
+weapons.nurs.ANDR0ID_SONO_IL2
+weapons.nurs.BRM1_90MM_UG
+weapons.nurs.GRAD_9M22U
+weapons.nurs.LWL_MPP
+weapons.nurs.LWL_RP
+weapons.nurs.M26
+weapons.nurs.M26HE
+weapons.nurs.M282_MPP_REDO
+weapons.nurs.M49PSRAK145HEAT
+weapons.nurs.M56ARAK135HE
+weapons.nurs.MO_10104M
+weapons.nurs.PG_16V
+weapons.nurs.PG_9V
+weapons.nurs.SMERCH_9M55F
+weapons.nurs.SMERCH_9M55K
+weapons.nurs.URAGAN_9M27F
+weapons.nurs.jas_m70bap
+weapons.nurs.jas_m70bhe
+weapons.shells.20x99R_AP
+weapons.shells.20x99R_HE_T
+weapons.shells.AH-6 7.62x51mm M61
+weapons.shells.AH-6 7.62x51mm M62
+weapons.shells.AH-6 7.62x51mm M80
+weapons.shells.BK_27_AP
+weapons.shells.BK_27_APHE
+weapons.shells.BK_27_HE
+weapons.shells.BK_27_PELE
+weapons.shells.BK_27_PELET
+weapons.shells.CHAP_30_MK258_APFSDS_T
+weapons.shells.CHAP_30_MK266_HEI_T
+weapons.shells.DroneBombShell
+weapons.shells.EB_US_5_56
+weapons.shells.F100_M39_20_API
+weapons.shells.F100_M39_20_API_T
+weapons.shells.F100_M39_20_HEI
+weapons.shells.F100_M39_20_HEI_T
+weapons.shells.F100_M39_20_TP
+weapons.shells.F100_M39_20_TP_T
+weapons.shells.M39_20_TP_T
+weapons.shells.MG_20x64_APT
+weapons.shells.MG_20x64_HEI
+weapons.shells.Mauser7.92x57_S.m.K._L
+weapons.shells.T23_MK8_114_PFHE

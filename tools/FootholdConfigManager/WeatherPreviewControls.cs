@@ -111,7 +111,7 @@ internal sealed class WeatherCheckBox : CheckBox
     internal static void PaintToggle(Control c, Graphics graphics, bool selected, bool radio, ContentAlignment align, bool hot, bool pressed, Color disabledText, bool showFocus)
     {
         graphics.Clear(c.BackColor);
-        graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        if (radio) graphics.SmoothingMode = SmoothingMode.AntiAlias;
         var size = Math.Min(Math.Min(c.Width - c.Padding.Horizontal - 2, c.Height - c.Padding.Vertical - 2), GlyphSize(c));
         if (size < 2) return;
         var right = align is ContentAlignment.TopRight or ContentAlignment.MiddleRight or ContentAlignment.BottomRight;
@@ -131,7 +131,6 @@ internal sealed class WeatherCheckBox : CheckBox
         var accent = dark ? Color.FromArgb(86, 156, 214) : Color.FromArgb(30, 120, 167);
         var outline = dark ? Color.FromArgb(145, 160, 177) : Color.FromArgb(100, 119, 136);
         var showHover = c.Enabled && hot;
-        var fill = selected ? (c.Enabled ? hot ? pressed ? ControlPaint.Dark(accent, .1f) : ControlPaint.Light(accent, .2f) : accent : outline) : hot && c.Enabled ? ControlPaint.Light(c.BackColor, pressed ? .2f : .1f) : c.BackColor;
         if (radio)
         {
             using var brush = new SolidBrush(hot && c.Enabled ? ControlPaint.Light(c.BackColor, .1f) : c.BackColor); using var pen = new Pen(showHover ? MainForm.InteractionHoverColor : selected && c.Enabled ? accent : outline, showHover ? MainForm.InteractionHoverWidth : c.DeviceDpi / 96f);
@@ -140,14 +139,9 @@ internal sealed class WeatherCheckBox : CheckBox
         }
         else
         {
-            MainForm.InputChrome.DrawFrame(graphics, box, fill, selected ? fill : outline, c.DeviceDpi / 96f, showHover);
-            if (selected)
-            {
-                using var tick = new Pen(c.BackColor, Math.Max(1.6f, size / 8f)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
-                if (c is CheckBox { ThreeState: true, CheckState: CheckState.Indeterminate })
-                    graphics.DrawLine(tick, box.Left + size * .25f, box.Top + size * .5f, box.Left + size * .75f, box.Top + size * .5f);
-                else graphics.DrawLines(tick, new[] { new PointF(box.Left + size * .24f, box.Top + size * .51f), new PointF(box.Left + size * .43f, box.Top + size * .72f), new PointF(box.Left + size * .79f, box.Top + size * .27f) });
-            }
+            var mixed = c is CheckBox { ThreeState: true, CheckState: CheckState.Indeterminate };
+            MainForm.PaintEquipmentCheckbox(graphics, box, Math.Max(1, (int)Math.Round(size * 2f / 17f)), selected,
+                !c.Enabled, mixed, showHover, showHover && pressed);
         }
     }
 }

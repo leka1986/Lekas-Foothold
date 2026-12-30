@@ -131,8 +131,6 @@ internal sealed partial class MainForm
         select.Visible = customFrame.Visible = false;
         var list = MakeEquipmentChoiceGrid("IgnoredAircraftChoices:" + key,
             ManagerLocalization.Translate("Available aircraft"), virtualMode: true);
-        var selectedColumn = (DataGridViewCheckBoxColumn)list.Columns[0];
-        selectedColumn.FlatStyle = FlatStyle.Standard;
         list.Dock = DockStyle.Fill;
         picker.Controls.Add(list, 0, 3);
         picker.SetColumnSpan(list, 2);

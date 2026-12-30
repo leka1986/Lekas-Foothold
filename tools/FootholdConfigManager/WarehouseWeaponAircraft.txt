@@ -1,58 +1,62 @@
+weapons.adapters.apu-73	MiG-29 Fulcrum|containers|missiles	MiG-29A Fulcrum|containers|missiles
+weapons.adapters.apu_470	MiG-29 Fulcrum|missiles	MiG-29A Fulcrum|missiles
+weapons.adapters.apu_60	MiG-29 Fulcrum|missiles	MiG-29A Fulcrum|missiles
+weapons.adapters.bdz_umk2b	MiG-29 Fulcrum|bombs|nurs	MiG-29A Fulcrum|bombs|nurs
 weapons.bombs.AGM_62	F-4E-45MC	FA-18C_hornet
-weapons.bombs.AGM_62_I	F-4E-45MC
-weapons.bombs.AN_M30A1	F4U-1D
-weapons.bombs.AN_M57	F4U-1D
-weapons.bombs.AN_M65	F4U-1D	F4U-1D_CW
-weapons.bombs.BAP-100	MB-339A
-weapons.bombs.BAT-120	MB-339A
-weapons.bombs.BDU_45	FA-18C_hornet
-weapons.bombs.BDU_45B	FA-18C_hornet
-weapons.bombs.BDU_45LGB	FA-18C_hornet
+weapons.bombs.AGM_62_I	F-4E-45MC	A-7E-Corsair-II
+weapons.bombs.AN_M30A1	F4U-1D	A-4E-C	F4U-1D_CW	P-47D-30	P-47D-30bl1	P-47D-40
+weapons.bombs.AN_M57	F4U-1D	A-4E-C	F4U-1D_CW	P-47D-30	P-47D-30bl1	P-47D-40
+weapons.bombs.AN_M65	F4U-1D	F4U-1D_CW	A-4E-C	F-100D	P-47D-30	P-47D-40
+weapons.bombs.BAP-100	MB-339A	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE
+weapons.bombs.BAT-120	MB-339A	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE
+weapons.bombs.BDU_45	FA-18C_hornet	F-14A-135-GR	F-14A-135-GR-Early	F-14A-95-GR	F-14B	F-14BU
+weapons.bombs.BDU_45B	FA-18C_hornet	F-14A-135-GR	F-14A-135-GR-Early	F-14A-95-GR	F-14B	F-14BU
+weapons.bombs.BDU_45LGB	FA-18C_hornet	F-4E-45MC
 weapons.bombs.BIN_200	C-101CC
-weapons.bombs.BKF_AO2_5RT	Ka-50	Mi-24P	Su-25T	Su-27
-weapons.bombs.BKF_PTAB2_5KO	Ka-50	Mi-24P	Su-25T	Su-27
-weapons.bombs.BLG66	C-101CC
-weapons.bombs.BR_250	C-101CC
-weapons.bombs.BR_500	C-101CC
+weapons.bombs.BKF_AO2_5RT	Ka-50	Mi-24P	Su-25T	Su-27	Ka-50_3	MiG-29 Fulcrum	MiG-29A	MiG-29G	MiG-29S	Su-25	Su-33
+weapons.bombs.BKF_PTAB2_5KO	Ka-50	Mi-24P	Su-25T	Su-27	Ka-50_3	MiG-29 Fulcrum	MiG-29A	MiG-29G	MiG-29S	Su-25	Su-33
+weapons.bombs.BLG66	C-101CC	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE	Mirage-F1CR
+weapons.bombs.BR_250	C-101CC	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE	Mirage-F1CR
+weapons.bombs.BR_500	C-101CC	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE	Mirage-F1CR
 weapons.bombs.CBU_103	A-10C	A-10C_2	F-16C_50
 weapons.bombs.CBU_105	A-10C	A-10C_2	F-16C_50
-weapons.bombs.CBU_99	AV8BNA	FA-18C_hornet
-weapons.bombs.Durandal	MB-339A	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE
-weapons.bombs.FAB-250-M62	Mi-24P
+weapons.bombs.CBU_99	AV8BNA	FA-18C_hornet	F-14A-135-GR	F-14A-135-GR-Early	F-14A-95-GR	F-14B	F-14BU
+weapons.bombs.Durandal	MB-339A	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE	F-15ESE	F-4E-45MC	F111C	Mirage-F1CR
+weapons.bombs.FAB-250-M62	Mi-24P	Ka-50	Ka-50_3	L-39ZA	Mi-8MT	MiG-29 Fulcrum	MiG-29A	MiG-29G	MiG-29S	Su-25	Su-25T	Su-27	Su-33
 weapons.bombs.FAB_100M	MiG-15bis	MiG-15bis_FC	MiG-19P
 weapons.bombs.FAB_50	MiG-15bis	MiG-15bis_FC	MiG-19P
-weapons.bombs.GBU_24	FA-18C_hornet
+weapons.bombs.GBU_24	FA-18C_hornet	F-14A-135-GR	F-14A-135-GR-Early	F-14B	F-14BU	F-15ESE	F-16C_50	F-4E-45MC	M-2000C
 weapons.bombs.GBU_31	A-10C	A-10C_2	F-15ESE	F-16C_50	FA-18C_hornet
-weapons.bombs.GBU_31_V_2B	FA-18C_hornet
+weapons.bombs.GBU_31_V_2B	FA-18C_hornet	F-14BU
 weapons.bombs.GBU_31_V_3B	A-10C	A-10C_2	F-15ESE	F-16C_50	FA-18C_hornet
-weapons.bombs.GBU_31_V_4B	FA-18C_hornet
+weapons.bombs.GBU_31_V_4B	FA-18C_hornet	F-14BU
 weapons.bombs.GBU_32_V_2B	AV8BNA	FA-18C_hornet
-weapons.bombs.GBU_38	A-10C	A-10C_2	AV8BNA	F-15ESE	F-16C_50	FA-18C_hornet
-weapons.bombs.GBU_54_V_1B	A-10C_2	AV8BNA	F-15ESE
+weapons.bombs.GBU_38	A-10C	A-10C_2	AV8BNA	F-15ESE	F-16C_50	FA-18C_hornet	F-14BU
+weapons.bombs.GBU_54_V_1B	A-10C_2	AV8BNA	F-15ESE	Eurofighter
 weapons.bombs.GBU_8_B	F-4E-45MC
-weapons.bombs.LUU_2B	A-10A	A-10C	A-10C_2	AV8BNA	F-5E-3
+weapons.bombs.LUU_2B	A-10A	A-10C	A-10C_2	AV8BNA	F-5E-3	A-4E-C	F-100D	F-14A-135-GR	F-14A-135-GR-Early	F-14A-95-GR	F-14B	F-14BU	F-4E-45MC	F-5E-3_FC
 weapons.bombs.MK106	MB-339A
 weapons.bombs.MK76	MB-339A
 weapons.bombs.Mk_82Y	FA-18C_hornet
-weapons.bombs.Mk_83AIR	FA-18C_hornet
-weapons.bombs.Mk_84AIR_GP	F-15ESE	F-16C_50
-weapons.bombs.Mk_84AIR_TP	F-15ESE	F-16C_50
+weapons.bombs.Mk_83AIR	FA-18C_hornet	F-14A-135-GR	F-14A-135-GR-Early	F-14A-95-GR	F-14B	F-14BU	F111C
+weapons.bombs.Mk_84AIR_GP	F-15ESE	F-16C_50	F-4E-45MC	F-104G	F111C
+weapons.bombs.Mk_84AIR_TP	F-15ESE	F-16C_50	F-104G	F111C
 weapons.bombs.OH58D_Blue_Smoke_Grenade	OH58D
 weapons.bombs.OH58D_Green_Smoke_Grenade	OH58D
 weapons.bombs.OH58D_Red_Smoke_Grenade	OH58D
 weapons.bombs.OH58D_Violet_Smoke_Grenade	OH58D
 weapons.bombs.OH58D_White_Smoke_Grenade	OH58D
 weapons.bombs.OH58D_Yellow_Smoke_Grenade	OH58D
-weapons.bombs.RBK_250_275_AO_1SCH	J-11A	Mi-24P
-weapons.bombs.RBK_500U_OAB_2_5RT	Mi-24P
+weapons.bombs.RBK_250_275_AO_1SCH	J-11A	Mi-24P	MiG-29 Fulcrum	MiG-29A	MiG-29G	MiG-29S	Su-25	Su-25T	Su-27	Su-33
+weapons.bombs.RBK_500U_OAB_2_5RT	Mi-24P	J-11A	Su-25	Su-25T	Su-27	Su-33
 weapons.bombs.RN-24	MiG-21Bis
 weapons.bombs.RN-28	MiG-21Bis
-weapons.bombs.SAB_100MN	L-39C	L-39ZA	MiG-21Bis	Su-25	Su-25T
-weapons.bombs.SAMP250HD	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE
-weapons.bombs.SAMP400HD	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE
-weapons.bombs.SAMP400LD	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE
+weapons.bombs.SAB_100MN	L-39C	L-39ZA	MiG-21Bis	Su-25	Su-25T	J-11A	Mi-8MT	Su-27	Su-33
+weapons.bombs.SAMP250HD	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE	F-4E-45MC	M-2000C	F-104G	Mirage-F1CR
+weapons.bombs.SAMP400HD	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE	Mirage-F1CR
+weapons.bombs.SAMP400LD	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE	Mirage-F1CR
 weapons.containers.AAQ-28_LITENING	A-10C	A-10C_2	AV8BNA	F-16C_50	FA-18C_hornet
-weapons.containers.ALQ-131	A-10A	A-10C	A-10C_2	F-16C_50
+weapons.containers.ALQ-131	A-10A	A-10C	A-10C_2	F-16C_50	F-4E-45MC
 weapons.containers.ALQ-184	A-10A	A-10C	A-10C_2	F-16C_50
 weapons.containers.AN_AAQ_33	F-16C_50
 weapons.containers.AN_ASQ_228	FA-18C_hornet
@@ -60,7 +64,7 @@ weapons.containers.ASO-2	MiG-21Bis
 weapons.containers.BRU-42_LS	A-10C	A-10C_2
 weapons.containers.F-15E_AAQ-13_LANTIRN	F-15ESE
 weapons.containers.F-15E_AAQ-14_LANTIRN	F-15ESE
-weapons.containers.FAS	SA342L	SA342M	SA342Minigun
+weapons.containers.FAS	SA342L	SA342M	SA342Minigun	SA342Mistral
 weapons.containers.Fantasm	Su-25T
 weapons.containers.GD_F100_STRIKE_CAMERA	F-100D
 weapons.containers.HB_ALE_40_0_0	F-4E-45MC
@@ -92,43 +96,50 @@ weapons.droptanks.PTB_1500_MIG29A	MiG-29 Fulcrum
 weapons.droptanks.PTB_200_F86F35	F-86F Sabre	F-86F_FC
 weapons.gunmounts.AKAN	AJS37
 weapons.gunmounts.AKAN_NO_TRC	AJS37
-weapons.missiles.ADM_141A	FA-18C_hornet
+weapons.missiles.ADM_141A	FA-18C_hornet	F-14A-135-GR	F-14A-135-GR-Early	F-14B	F-14BU
 weapons.missiles.AGM_114	AH-64D_BLK_II
-weapons.missiles.AGM_114K	AH-64D_BLK_II
+weapons.missiles.AGM_114K	AH-64D_BLK_II	OH58D
 weapons.missiles.AGM_12A	F-4E-45MC
-weapons.missiles.AGM_12B	F-4E-45MC
+weapons.missiles.AGM_12B	F-4E-45MC	A-7E-Corsair-II
 weapons.missiles.AGM_154A	F-15ESE	F-16C_50	FA-18C_hornet
-weapons.missiles.AGM_84D	FA-18C_hornet
+weapons.missiles.AGM_84D	FA-18C_hornet	F111C
 weapons.missiles.AGM_84H	FA-18C_hornet
-weapons.missiles.AGR_20A	A-10C_2	AV8BNA	OH58D
+weapons.missiles.AGR_20A	A-10C_2	AV8BNA	OH58D	SYN_TyphoonFGR4
 weapons.missiles.AGR_20_M282	A-10C_2	AV8BNA
-weapons.missiles.AIM-7F	F-15ESE	FA-18C_hornet
-weapons.missiles.AIM-7P	FA-18C_hornet
-weapons.missiles.AIM-9J	F-15ESE	F-4E-45MC	F-5E-3	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE
+weapons.missiles.AIM-7F	F-15ESE	FA-18C_hornet	F-14A-135-GR	F-14A-135-GR-Early	F-14B	F-14BU	F-15C	F-4E-45MC
+weapons.missiles.AIM-7P	FA-18C_hornet	F-14A-135-GR	F-14A-135-GR-Early	F-14B	F-14BU
+weapons.missiles.AIM-9J	F-15ESE	F-4E-45MC	F-5E-3	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE	A-4E-C	F-100D	F-14A-95-GR	MB-339A	F-104G
 weapons.missiles.AIM-9JULI	F-4E-45MC	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE
-weapons.missiles.AIM-9L	A-10A	A-10C	A-10C_2	F-15ESE	F-16C_50	F-4E-45MC	FA-18C_hornet
-weapons.missiles.AIM-9P	A-10A	C-101CC	F-15ESE	F-16C_50	F-4E-45MC	F-5E-3	F-5E-3_FC
-weapons.missiles.AIM-9P3	F-16C_50	F-5E-3
-weapons.missiles.AIM-9P5	A-10A	F-16C_50	F-5E-3	F-5E-3_FC
-weapons.missiles.AIM_120	F-15C	F-15ESE	F-16C_50	FA-18C_hornet
-weapons.missiles.AIM_120C	F-15C	F-15ESE	F-16C_50	FA-18C_hornet
-weapons.missiles.AIM_54A_Mk47	F-14A-135-GR	F-14A-135-GR-Early	F-14A-95-GR	F-14B
-weapons.missiles.AIM_54A_Mk60	F-14A-135-GR	F-14A-135-GR-Early	F-14A-95-GR	F-14B
+weapons.missiles.AIM-9L	A-10A	A-10C	A-10C_2	F-15ESE	F-16C_50	F-4E-45MC	FA-18C_hornet	AV8BNA	F-100D	F-14A-135-GR	F-14A-135-GR-Early	F-14B	F-14BU	F-15C	MB-339A	F111C
+weapons.missiles.AIM-9P	A-10A	C-101CC	F-15ESE	F-16C_50	F-4E-45MC	F-5E-3	F-5E-3_FC	A-4E-C	F-100D	F-14A-95-GR	F-15C	MB-339A	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE
+weapons.missiles.AIM-9P3	F-16C_50	F-5E-3	A-10A	A-4E-C	F-100D	F-15C	F-4E-45MC	F-5E-3_FC	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE
+weapons.missiles.AIM-9P5	A-10A	F-16C_50	F-5E-3	F-5E-3_FC	A-4E-C	F-100D	F-15C	F-4E-45MC
+weapons.missiles.AIM_120	F-15C	F-15ESE	F-16C_50	FA-18C_hornet	Eurofighter
+weapons.missiles.AIM_120C	F-15C	F-15ESE	F-16C_50	FA-18C_hornet	Eurofighter	SYN_TyphoonFGR4
+weapons.missiles.AIM_54A_Mk47	F-14A-135-GR	F-14A-135-GR-Early	F-14A-95-GR	F-14B	F-14BU
+weapons.missiles.AIM_54A_Mk60	F-14A-135-GR	F-14A-135-GR-Early	F-14A-95-GR	F-14B	F-14BU
 weapons.missiles.AIM_54C_Mk47	F-14A-135-GR	F-14A-135-GR-Early	F-14B	F-14BU
-weapons.missiles.AIM_54C_Mk60	F-14B
-weapons.missiles.AIM_9	A-10A	A-10C	A-10C_2	AV8BNA	C-101CC	F-14A-135-GR	F-14A-135-GR-Early	F-14B	F-15C	F-15ESE	F-16C_50	FA-18C_hornet
+weapons.missiles.AIM_54C_Mk60	F-14B	F-14A-135-GR	F-14A-135-GR-Early	F-14BU
+weapons.missiles.AIM_9	A-10A	A-10C	A-10C_2	AV8BNA	C-101CC	F-14A-135-GR	F-14A-135-GR-Early	F-14B	F-15C	F-15ESE	F-16C_50	FA-18C_hornet	F-100D	F-14BU	F-4E-45MC	F111C	Eurofighter	SYN_TyphoonFGR4
 weapons.missiles.AIM_9X	F-16C_50	FA-18C_hornet
 weapons.missiles.ASM_N_2	F4U-1D	F4U-1D_CW
 weapons.missiles.AT_6	Mi-24P
 weapons.missiles.Ataka_9M120	Mi-24P
 weapons.missiles.Ataka_9M120F	Mi-24P
 weapons.missiles.Ataka_9M220	Mi-24P
-weapons.missiles.CATM_9M	A-10C	A-10C_2	AV8BNA	F-15ESE	F-16C_50	F-4E-45MC	F-5E-3	FA-18C_hornet
-weapons.missiles.GAR-8	F-4E-45MC	F-5E-3	F-5E-3_FC	F-86F Sabre	F-86F_FC
+weapons.missiles.CATM_9M	A-10C	A-10C_2	AV8BNA	F-15ESE	F-16C_50	F-4E-45MC	F-5E-3	FA-18C_hornet	F-14A-135-GR	F-14A-135-GR-Early	F-14B	F-14BU
+weapons.missiles.GAR-8	F-4E-45MC	F-5E-3	F-5E-3_FC	F-86F Sabre	F-86F_FC	A-4E-C	A-7E-Corsair-II	F-100D	MB-339A	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE	F-104G
 weapons.missiles.Kh-66_Grom	MiG-21Bis
 weapons.missiles.MMagicII	M-2000C
+weapons.missiles.P_27P	MiG-29 Fulcrum	MiG-29A Fulcrum	J-11A	MiG-29A	MiG-29G	MiG-29S	Su-27	Su-33
+weapons.missiles.P_27PE	MiG-29 Fulcrum	MiG-29A Fulcrum	J-11A	MiG-29A	MiG-29G	MiG-29S	Su-27	Su-33
+weapons.missiles.P_27T	MiG-29 Fulcrum	MiG-29A Fulcrum	J-11A	MiG-29A	MiG-29G	MiG-29S	Su-27	Su-33
+weapons.missiles.P_27TE	MiG-29 Fulcrum	MiG-29A Fulcrum	J-11A	MiG-29A	MiG-29G	MiG-29S	Su-27	Su-33
+weapons.missiles.P_60	MiG-29 Fulcrum	MiG-29A Fulcrum	L-39ZA	Mi-24P	MiG-21Bis	MiG-29A	MiG-29G	MiG-29S	Su-25	Su-25T
+weapons.missiles.P_73	MiG-29 Fulcrum	MiG-29A Fulcrum	J-11A	MiG-29A	MiG-29G	MiG-29S	Su-25T	Su-27	Su-33
 weapons.missiles.R-3R	MiG-21Bis
-weapons.missiles.R-3S	L-39C	L-39ZA	MiG-21Bis
+weapons.missiles.R-3S	L-39C	L-39ZA	MiG-21Bis	MiG-19P
+weapons.missiles.R-60	MiG-29 Fulcrum	MiG-29A Fulcrum	MiG-21Bis	MiG-29A	MiG-29G	MiG-29S	Su-25	Su-25T
 weapons.missiles.RB75	AJS37
 weapons.missiles.RB75B	AJS37
 weapons.missiles.RB75T	AJS37
@@ -139,34 +150,899 @@ weapons.nurs.ARAKM70BHE	AJS37
 weapons.nurs.ARF8M3API	MB-339A
 weapons.nurs.ARF8M3HEI	MB-339A
 weapons.nurs.ARF8M3TPSM	MB-339A
-weapons.nurs.C_13	Ka-50	Ka-50_3	Mi-24P	Su-25	Su-25T	Su-27	Su-33
-weapons.nurs.C_24	Mi-24P	MiG-29A	MiG-29S
-weapons.nurs.C_25	Su-25	Su-25T	Su-27	Su-33
-weapons.nurs.C_5	L-39C	L-39ZA	Mi-24P	Su-25T
-weapons.nurs.C_8	Ka-50	Ka-50_3	Mi-24P	Mi-8MT	MiG-29A	MiG-29S	Su-25	Su-25T	Su-27	Su-33
-weapons.nurs.C_8CM	Ka-50	Ka-50_3	Mi-24P	Su-25
-weapons.nurs.C_8OFP2	Ka-50_3	Mi-24P	Su-27	Su-33
-weapons.nurs.C_8OM	Ka-50_3	Mi-24P
-weapons.nurs.FFAR M156 WP	F-4E-45MC	F-5E-3
-weapons.nurs.FFAR Mk1 HE	F-5E-3
-weapons.nurs.FFAR Mk5 HEAT	F-4E-45MC	F-5E-3
-weapons.nurs.HYDRA_70_M151	A-10A	A-10C	A-10C_2	AH-64D_BLK_II	AV8BNA	C-101CC	F-16C_50	F-5E-3	F-5E-3_FC	FA-18C_hornet	MB-339A	OH58D
+weapons.nurs.C_13	Ka-50	Ka-50_3	Mi-24P	Su-25	Su-25T	Su-27	Su-33	J-11A
+weapons.nurs.C_24	Mi-24P	MiG-29A	MiG-29S	MiG-29 Fulcrum	MiG-29A Fulcrum	MiG-29G	Su-25	Su-25T
+weapons.nurs.C_25	Su-25	Su-25T	Su-27	Su-33	J-11A
+weapons.nurs.C_5	L-39C	L-39ZA	Mi-24P	Su-25T	MiG-19P	Su-25
+weapons.nurs.C_8	Ka-50	Ka-50_3	Mi-24P	Mi-8MT	MiG-29A	MiG-29S	Su-25	Su-25T	Su-27	Su-33	MiG-29 Fulcrum	MiG-29A Fulcrum	J-11A	MiG-29G
+weapons.nurs.C_8CM	Ka-50	Ka-50_3	Mi-24P	Su-25	MiG-29 Fulcrum	MiG-29A Fulcrum	J-11A	Mi-8MT	MiG-29A	MiG-29G	MiG-29S	Su-25T	Su-27	Su-33
+weapons.nurs.C_8OFP2	Ka-50_3	Mi-24P	Su-27	Su-33	MiG-29 Fulcrum	MiG-29A Fulcrum	J-11A	Ka-50	Mi-8MT	MiG-29A	MiG-29G	MiG-29S	Su-25	Su-25T
+weapons.nurs.C_8OM	Ka-50_3	Mi-24P	Ka-50	Mi-8MT	Su-25	Su-25T
+weapons.nurs.FFAR M156 WP	F-4E-45MC	F-5E-3	A-4E-C	AV8BNA	F-100D	F-5E-3_FC	F-104G
+weapons.nurs.FFAR Mk1 HE	F-5E-3	A-4E-C	AV8BNA	F-100D	F-4E-45MC	F-5E-3_FC	F-104G
+weapons.nurs.FFAR Mk5 HEAT	F-4E-45MC	F-5E-3	A-4E-C	A-7E-Corsair-II	AV8BNA	F-100D	F-5E-3_FC
+weapons.nurs.HVAR USN Mk28 Mod4	F4U-1D	F4U-1D_CW
+weapons.nurs.HYDRA_70_M151	A-10A	A-10C	A-10C_2	AH-64D_BLK_II	AV8BNA	C-101CC	F-16C_50	F-5E-3	F-5E-3_FC	FA-18C_hornet	MB-339A	OH58D	A-4E-C	UH-1H
 weapons.nurs.HYDRA_70_M151_M433	AH-64D_BLK_II
-weapons.nurs.HYDRA_70_M156	A-10A	A-10C	A-10C_2	AV8BNA	C-101CC	F-16C_50	F-5E-3	MB-339A	OH58D
+weapons.nurs.HYDRA_70_M156	A-10A	A-10C	A-10C_2	AV8BNA	C-101CC	F-16C_50	F-5E-3	MB-339A	OH58D	A-4E-C	F-4E-45MC	F-5E-3_FC	UH-1H
 weapons.nurs.HYDRA_70_M229	AH-64D_BLK_II	OH58D
-weapons.nurs.HYDRA_70_M257	A-10A	A-10C	A-10C_2	AH-64D_BLK_II	AV8BNA	C-101CC	F-5E-3	OH58D
+weapons.nurs.HYDRA_70_M257	A-10A	A-10C	A-10C_2	AH-64D_BLK_II	AV8BNA	C-101CC	F-5E-3	OH58D	A-4E-C	F-5E-3_FC	UH-1H
 weapons.nurs.HYDRA_70_M259	OH58D
-weapons.nurs.HYDRA_70_M274	A-10A	A-10C	A-10C_2	AH-64D_BLK_II	AV8BNA	C-101CC	F-5E-3	OH58D
-weapons.nurs.HYDRA_70_MK1	A-10A	A-10C	A-10C_2	F-5E-3
-weapons.nurs.HYDRA_70_MK5	A-10A	A-10C	A-10C_2	AV8BNA	F-16C_50	F-5E-3	F-5E-3_FC	FA-18C_hornet	UH-1H
-weapons.nurs.HYDRA_70_MK61	A-10A	A-10C	A-10C_2	F-16C_50	F-5E-3
-weapons.nurs.HYDRA_70_WTU1B	A-10A	A-10C	A-10C_2	AV8BNA	F-16C_50	F-5E-3	MB-339A
+weapons.nurs.HYDRA_70_M274	A-10A	A-10C	A-10C_2	AH-64D_BLK_II	AV8BNA	C-101CC	F-5E-3	OH58D	A-4E-C	F-5E-3_FC	UH-1H
+weapons.nurs.HYDRA_70_MK1	A-10A	A-10C	A-10C_2	F-5E-3	A-4E-C	F-4E-45MC	UH-1H
+weapons.nurs.HYDRA_70_MK5	A-10A	A-10C	A-10C_2	AV8BNA	F-16C_50	F-5E-3	F-5E-3_FC	FA-18C_hornet	UH-1H	A-4E-C	F-4E-45MC	JF-17	M-2000C	MB-339A
+weapons.nurs.HYDRA_70_MK61	A-10A	A-10C	A-10C_2	F-16C_50	F-5E-3	A-4E-C	AV8BNA
+weapons.nurs.HYDRA_70_WTU1B	A-10A	A-10C	A-10C_2	AV8BNA	F-16C_50	F-5E-3	MB-339A	A-4E-C
+weapons.nurs.RS-82	I-16
 weapons.nurs.S-24A	MiG-21Bis
 weapons.nurs.S-24B	MiG-21Bis
-weapons.nurs.SNEB_TYPE251_F1B	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE
+weapons.nurs.S-5M	MiG-21Bis
+weapons.nurs.SNEB_TYPE250_F1B	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE	SA342L	Mirage-F1CR
+weapons.nurs.SNEB_TYPE251_F1B	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE	Mirage-F1CR
 weapons.nurs.SNEB_TYPE251_H1	SA342L
-weapons.nurs.SNEB_TYPE253_F1B	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE
-weapons.nurs.SNEB_TYPE256_F1B	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE
-weapons.nurs.S_5KP	Mi-24P
-weapons.nurs.S_5M	Mi-24P
-weapons.nurs.Zuni_127	AV8BNA	FA-18C_hornet	MB-339A
+weapons.nurs.SNEB_TYPE252_F1B	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE	Mirage-F1CR
+weapons.nurs.SNEB_TYPE252_H1	SA342L
+weapons.nurs.SNEB_TYPE253_F1B	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE	Mirage-F1CR
+weapons.nurs.SNEB_TYPE253_H1	SA342L
+weapons.nurs.SNEB_TYPE254_F1B_GREEN	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE	Mirage-F1CR
+weapons.nurs.SNEB_TYPE254_F1B_RED	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE	Mirage-F1CR
+weapons.nurs.SNEB_TYPE254_F1B_YELLOW	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE	Mirage-F1CR
+weapons.nurs.SNEB_TYPE254_H1_GREEN	SA342L
+weapons.nurs.SNEB_TYPE254_H1_RED	SA342L
+weapons.nurs.SNEB_TYPE254_H1_YELLOW	SA342L
+weapons.nurs.SNEB_TYPE256_F1B	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE	Mirage-F1CR
+weapons.nurs.S_5KP	Mi-24P	L-39C	L-39ZA	Su-25	Su-25T
+weapons.nurs.S_5M	Mi-24P	L-39C	L-39ZA	Su-25	Su-25T
+weapons.nurs.SNEB_TYPE256_H1	SA342L
+weapons.nurs.SNEB_TYPE257_F1B	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE	Mirage-F1CR
+weapons.nurs.SNEB_TYPE257_H1	SA342L
+weapons.nurs.SNEB_TYPE259E_F1B	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE	Mirage-F1CR
+weapons.nurs.SNEB_TYPE259E_H1	SA342L
+weapons.nurs.Tiny Tim	F4U-1D	F4U-1D_CW
+weapons.nurs.Zuni_127	AV8BNA	FA-18C_hornet	MB-339A	A-4E-C	A-7E-Corsair-II	F-100D	F-14A-135-GR	F-14A-135-GR-Early	F-14A-95-GR	F-14B	F-14BU	F-4E-45MC	F-104G
+weapons.adapters.14-3-M2	MB-339A|bombs	Mirage-F1BE|bombs	Mirage-F1CE|bombs	Mirage-F1EE|bombs
+weapons.adapters.30-6-M2	Mirage-F1BE|bombs	Mirage-F1CE|bombs	Mirage-F1EE|bombs
+weapons.adapters.9M114-PILON	Mi-24P|missiles
+weapons.adapters.9M114-PYLON_EMPTY	Mi-24P
+weapons.adapters.9M120_pylon	Mi-24P|missiles
+weapons.adapters.9M120_pylon2	Mi-24P|missiles
+weapons.adapters.9k121	Ka-50|missiles	Ka-50_3|missiles
+weapons.adapters.9m114_pylon2	Mi-24P|missiles
+weapons.adapters.AKU-58	Su-25|missiles	Su-25T|missiles
+weapons.adapters.APU-12-40	MiG-21Bis|nurs
+weapons.adapters.APU-60-1	L-39ZA|missiles	Mi-24P|missiles	MiG-21Bis|missiles
+weapons.adapters.APU-68	Ka-50|missiles	Ka-50_3|missiles	MiG-29 Fulcrum|nurs	MiG-29A|nurs	MiG-29G|nurs	MiG-29S|nurs	Su-25|missiles|nurs	Su-25T|missiles|nurs
+weapons.adapters.ARAKM70B	AJS37|nurs
+weapons.adapters.AUF2_RACK	Mirage-F1BE|bombs	Mirage-F1CE|bombs	Mirage-F1EE|bombs	Mirage-F1CR|bombs
+weapons.adapters.B-20	J-11A|nurs	MiG-29 Fulcrum|nurs	MiG-29A|nurs	MiG-29G|nurs	MiG-29S|nurs	Su-25|nurs	Su-25T|nurs	Su-27|nurs	Su-33|nurs
+weapons.adapters.B-8V20A	Ka-50|nurs	Ka-50_3|nurs	Mi-24P|nurs	Mi-8MT|nurs
+weapons.adapters.BR21-Gerat	FW-190A8|nurs	FW-190D9|nurs
+weapons.adapters.BRD-4-250	MB-339A|bombs|containers
+weapons.adapters.BRU-42_LS	A-10C|bombs	A-10C_2|bombs
+weapons.adapters.BRU_33A	FA-18C_hornet|bombs|nurs
+weapons.adapters.BRU_41A	FA-18C_hornet|bombs	F111C|bombs
+weapons.adapters.BRU_42A	A-10C|bombs|nurs	A-10C_2|bombs|missiles|nurs	A-4E-C|bombs|containers|nurs	A-7E-Corsair-II|bombs	F-100D|bombs	FA-18C_hornet|missiles
+weapons.adapters.BRU_55	FA-18C_hornet|bombs|missiles
+weapons.adapters.BRU_57	F-16C_50|bombs|missiles
+weapons.adapters.C-25PU	J-11A|nurs	Su-25|missiles|nurs	Su-25T|missiles|nurs	Su-27|nurs	Su-33|nurs
+weapons.adapters.CBLS-200	A-7E-Corsair-II|bombs	C-101CC|bombs
+weapons.adapters.CLB_4	Mirage-F1BE|bombs	Mirage-F1CE|bombs	Mirage-F1EE|bombs	Mirage-F1CR|bombs
+weapons.adapters.Carrier_N-1_EM_EF	MosquitoFBMkVI|bombs
+weapons.adapters.ER4_Rack	FW-190A8|bombs	FW-190D9|bombs
+weapons.adapters.GD_F100_SUU-13	F-100D|bombs|containers	F-4E-45MC|bombs|containers
+weapons.adapters.HB_F-4E_BRU-42	F-4E-45MC|bombs|containers|nurs
+weapons.adapters.HB_F-4E_LAU-34	A-4E-C|missiles	A-7E-Corsair-II|missiles	F-4E-45MC|missiles	F111C|missiles
+weapons.adapters.HB_F14_EXT_BRU34	F-14A-135-GR|bombs|containers|missiles|nurs	F-14A-135-GR-Early|bombs|containers|missiles|nurs	F-14A-95-GR|bombs|nurs	F-14B|bombs|containers|missiles|nurs	F-14BU|bombs|containers|missiles|nurs
+weapons.adapters.HB_F14_EXT_BRU42	F-14A-135-GR|bombs|missiles|nurs	F-14A-135-GR-Early|bombs|missiles|nurs	F-14A-95-GR|bombs|nurs	F-14B|bombs|missiles|nurs	F-14BU|bombs|missiles|nurs
+weapons.adapters.HB_F14_EXT_LAU-7	F-14A-135-GR|containers|missiles	F-14A-135-GR-Early|containers|missiles	F-14A-95-GR|missiles	F-14B|containers|missiles	F-14BU|containers|missiles
+weapons.adapters.HB_F14_EXT_SHOULDER_PHX_L	F-14A-135-GR|bombs|missiles|nurs	F-14A-135-GR-Early|bombs|missiles|nurs	F-14A-95-GR|bombs|missiles|nurs	F-14B|bombs|missiles|nurs	F-14BU|bombs|missiles|nurs
+weapons.adapters.HB_F14_EXT_SHOULDER_PHX_R	F-14A-135-GR|missiles	F-14A-135-GR-Early|missiles	F-14A-95-GR|missiles	F-14B|missiles	F-14BU|missiles
+weapons.adapters.HB_F14_EXT_SPARROW_PYLON	F-14A-135-GR|missiles	F-14A-135-GR-Early|missiles	F-14A-95-GR|missiles	F-14B|missiles	F-14BU|missiles
+weapons.adapters.HB_F4E_LAU117	F-4E-45MC|missiles
+weapons.adapters.HB_ORD_LAU-88	F-4E-45MC|missiles
+weapons.adapters.HB_ORD_MER	A-7E-Corsair-II|bombs	F-4E-45MC|bombs|containers|nurs	F111C|bombs
+weapons.adapters.HB_ORD_Missile_Well_Adapter	F-4E-45MC|containers
+weapons.adapters.HB_ORD_SUU_7	A-4E-C|bombs|containers	F-100D|bombs	F-4E-45MC|bombs
+weapons.adapters.J-11A_twinpylon_l	J-11A|bombs|nurs
+weapons.adapters.J-11A_twinpylon_r	J-11A|bombs|nurs
+weapons.adapters.JF-17_GDJ-II19L	JF-17|bombs|missiles|nurs
+weapons.adapters.JF-17_GDJ-II19R	JF-17|bombs|missiles|nurs
+weapons.adapters.JF-17_PF12_twin	JF-17|missiles
+weapons.adapters.LAU-10	A-4E-C|nurs	A-7E-Corsair-II|nurs	AV8BNA|nurs	F-100D|nurs	F-14A-135-GR|nurs	F-14A-135-GR-Early|nurs	F-14A-95-GR|nurs	F-14B|nurs	F-14BU|nurs	F-4E-45MC|nurs	FA-18C_hornet|nurs	MB-339A|nurs	F-104G|nurs
+weapons.adapters.LAU-115C	FA-18C_hornet|missiles
+weapons.adapters.LAU-115C+2_LAU127	FA-18C_hornet|missiles
+weapons.adapters.LAU-131	A-10A|nurs	A-10C|nurs	A-10C_2|missiles|nurs	AV8BNA|missiles	C-101CC|nurs	F-16C_50|nurs	SYN_TyphoonFGR4|missiles
+weapons.adapters.LAU-3	A-4E-C|nurs	A-7E-Corsair-II|nurs	AV8BNA|nurs	F-100D|nurs	F-16C_50|nurs	F-4E-45MC|nurs	F-5E-3|nurs	F-5E-3_FC|nurs	MB-339A|nurs	F-104G|nurs
+weapons.adapters.LAU-61	A-4E-C|nurs	C-101CC|nurs	FA-18C_hornet|nurs
+weapons.adapters.LAU-68	A-10A|nurs	A-10C|nurs	A-10C_2|nurs	A-4E-C|nurs	A-7E-Corsair-II|nurs	AV8BNA|nurs	C-101CC|nurs	F-100D|nurs	F-16C_50|nurs	F-4E-45MC|nurs	F-5E-3|nurs	F-5E-3_FC|nurs	FA-18C_hornet|nurs	JF-17|nurs	F-104G|nurs
+weapons.adapters.LR-25	MB-339A|nurs
+weapons.adapters.M-2000C_AUF2	M-2000C|bombs
+weapons.adapters.M-2000C_LRF4	Mirage-F1BE|nurs	Mirage-F1CE|nurs	Mirage-F1EE|nurs	Mirage-F1CR|nurs
+weapons.adapters.M-2000C_LRF4.edm	M-2000C|nurs	MB-339A|nurs
+weapons.adapters.M-2000c_BAP_Rack	M-2000C|bombs
+weapons.adapters.M261	AH-64D_BLK_II|nurs	UH-1H|nurs
+weapons.adapters.M299	AH-64D_BLK_II|missiles
+weapons.adapters.MAK-79_VAR_1	F-14A-135-GR|bombs	F-14A-135-GR-Early|bombs	F-14A-95-GR|bombs	F-14B|bombs	F-14BU|bombs
+weapons.adapters.MAK-79_VAR_2	F-14A-135-GR|bombs	F-14A-135-GR-Early|bombs	F-14A-95-GR|bombs	F-14B|bombs	F-14BU|bombs
+weapons.adapters.MAK-79_VAR_3	F-14A-135-GR|bombs	F-14A-135-GR-Early|bombs	F-14A-95-GR|bombs	F-14B|bombs	F-14BU|bombs
+weapons.adapters.MAK-79_VAR_4	F-14A-135-GR|bombs	F-14A-135-GR-Early|bombs	F-14A-95-GR|bombs	F-14B|bombs	F-14BU|bombs
+weapons.adapters.MBD-2-67	MiG-21Bis|bombs
+weapons.adapters.MER-5E	F-5E-3|bombs	F-5E-3_FC|bombs
+weapons.adapters.Matra-F1-Rocket	Mirage-F1BE|nurs	Mirage-F1CE|nurs	Mirage-F1EE|nurs	Mirage-F1CR|nurs
+weapons.adapters.OH58D_HRACK_L	OH58D|missiles
+weapons.adapters.OH58D_HRACK_R	OH58D|missiles
+weapons.adapters.OH58D_M260	OH58D|missiles|nurs
+weapons.adapters.OH58D_SRACK_L	OH58D|missiles
+weapons.adapters.OH58D_SRACK_R	OH58D|missiles
+weapons.adapters.PU_9S846_STRELEC	Ka-50_3|missiles
+weapons.adapters.PylonM71	AJS37|bombs
+weapons.adapters.RB15pylon	AJS37|missiles
+weapons.adapters.Rocket_Launcher_4_5inch	P-47D-40|nurs
+weapons.adapters.SA342_LAU_HOT3_1x	SA342L|missiles	SA342M|missiles
+weapons.adapters.SA342_LAU_HOT3_2x	SA342L|missiles	SA342M|missiles
+weapons.adapters.SA342_Telson8	SA342L|nurs
+weapons.adapters.SidewinderPylon	F-100D|missiles
+weapons.adapters.Spitfire_pilon1	SpitfireLFMkIX|bombs	SpitfireLFMkIXCW|bombs
+weapons.adapters.Spitfire_pilon2L	SpitfireLFMkIX|bombs	SpitfireLFMkIXCW|bombs
+weapons.adapters.Spitfire_pilon2R	SpitfireLFMkIX|bombs	SpitfireLFMkIXCW|bombs
+weapons.adapters.TER-9A	F-16C_50|bombs|nurs
+weapons.adapters.UB-13	J-11A|nurs	Ka-50|nurs	Ka-50_3|nurs	Mi-24P|nurs	Su-25|nurs	Su-25T|nurs	Su-27|nurs	Su-33|nurs
+weapons.adapters.UB-16	MiG-21Bis|nurs
+weapons.adapters.UB-16-57UMP	L-39C|nurs	L-39ZA|nurs
+weapons.adapters.UB-32	MiG-21Bis|nurs
+weapons.adapters.UB_32A	Su-25|nurs	Su-25T|nurs
+weapons.adapters.UB_32A_24	Mi-24P|nurs
+weapons.adapters.XM158	UH-1H|nurs
+weapons.adapters.aero-3b	A-4E-C|containers|missiles	AJS37|missiles	AV8BNA|missiles	F-86F Sabre|missiles	F-86F_FC|missiles	MB-339A|missiles	F111C|missiles
+weapons.adapters.ao-2_5rt_block1	Ka-50|bombs	Ka-50_3|bombs	Mi-24P|bombs	MiG-29 Fulcrum|bombs	MiG-29A|bombs	MiG-29G|bombs	MiG-29S|bombs	Su-25|bombs	Su-25T|bombs	Su-27|bombs	Su-33|bombs
+weapons.adapters.apu-13mt	MiG-21Bis|missiles
+weapons.adapters.apu-13u-2	L-39C|missiles	L-39ZA|missiles	MiG-21Bis|missiles
+weapons.adapters.apu-68m3	MiG-21Bis|missiles
+weapons.adapters.apu-68um3	Mi-24P|nurs
+weapons.adapters.apu-7	MiG-21Bis|missiles
+weapons.adapters.hf20_pod	JF-17|missiles|nurs
+weapons.adapters.kmgu-2	Ka-50|bombs	Ka-50_3|bombs	Mi-24P|bombs	MiG-29 Fulcrum|bombs	MiG-29A|bombs	MiG-29G|bombs	MiG-29S|bombs	Su-25|bombs	Su-25T|bombs	Su-27|bombs	Su-33|bombs
+weapons.adapters.lau-105	A-10A|containers|missiles	A-10C|containers|missiles	A-10C_2|containers|missiles
+weapons.adapters.lau-117	AJS37|missiles	F111C|missiles
+weapons.adapters.m559	L-39ZA|bombs
+weapons.adapters.mbdz_u2t	MiG-29 Fulcrum|bombs
+weapons.adapters.mer_a4e	A-4E-C|bombs
+weapons.adapters.oro-57k.edm	MiG-19P|nurs
+weapons.adapters.ptab-2_5ko_block1	Ka-50|bombs	Ka-50_3|bombs	Mi-24P|bombs	MiG-29 Fulcrum|bombs	MiG-29A|bombs	MiG-29G|bombs	MiG-29S|bombs	Su-25|bombs	Su-25T|bombs	Su-27|bombs	Su-33|bombs
+weapons.adapters.rb04pylon	AJS37|missiles
+weapons.adapters.rb05pylon	AJS37|missiles
+weapons.adapters.sa342_ATAM_Tube_2x	SA342L|missiles
+weapons.adapters.su-27-twinpylon	Su-27|nurs	Su-33|nurs
+weapons.bombs.AB_250_2_SD_10A	FW-190A8
+weapons.bombs.AB_250_2_SD_2	FW-190A8
+weapons.bombs.AB_500_1_SD_10A	FW-190A8
+weapons.bombs.AN-M66A2	A-4E-C
+weapons.bombs.AN-M81	A-4E-C
+weapons.bombs.AN-M88	A-4E-C
+weapons.bombs.AN_M64	A-4E-C	F-86F Sabre	F-86F_FC	F4U-1D	F4U-1D_CW	P-47D-30	P-47D-30bl1	P-47D-40	P-51D	P-51D-30-NA
+weapons.bombs.AO_25SL	La-7
+weapons.bombs.BAP_100	M-2000C
+weapons.bombs.BDU_33	A-10A	A-10C	A-10C_2	A-4E-C	A-7E-Corsair-II	AV8BNA	C-101CC	F-100D	F-14A-135-GR	F-14A-135-GR-Early	F-14A-95-GR	F-14B	F-14BU	F-16C_50	F-4E-45MC	F-5E-3	FA-18C_hornet	F111C
+weapons.bombs.BDU_50HD	A-10A	A-10C	A-10C_2	F-100D	F-15ESE	F-16C_50	F-4E-45MC	F-5E-3	F111C
+weapons.bombs.BDU_50LD	A-10A	A-10C	A-10C_2	F-100D	F-15ESE	F-16C_50	F-4E-45MC	F-5E-3	F111C
+weapons.bombs.BDU_50LGB	A-10C	A-10C_2	F-15ESE	F-16C_50	F-5E-3	F111C
+weapons.bombs.BEER_BOMB	SpitfireLFMkIX	SpitfireLFMkIXCW
+weapons.bombs.BLG66_BELOUGA	M-2000C	MB-339A
+weapons.bombs.BLU-18/B_GROUP	F-100D	F-4E-45MC
+weapons.bombs.BLU-3B_GROUP	A-4E-C	F-100D	F-4E-45MC
+weapons.bombs.BLU-3_GROUP	A-4E-C	F-100D	F-4E-45MC
+weapons.bombs.BLU-49/B	F-100D	F-4E-45MC
+weapons.bombs.BLU-4B_GROUP	A-4E-C	F-100D	F-4E-45MC
+weapons.bombs.BL_755	C-101CC	F-4E-45MC	MB-339A	MiG-21Bis	F-104G
+weapons.bombs.BOLT-117	F-100D
+weapons.bombs.BetAB_500	J-11A	MiG-21Bis	MiG-29 Fulcrum	MiG-29A	MiG-29G	MiG-29S	Su-25	Su-25T	Su-27	Su-33
+weapons.bombs.BetAB_500ShP	J-11A	MiG-21Bis	MiG-29 Fulcrum	MiG-29A	MiG-29G	MiG-29S	Su-25	Su-25T	Su-27
+weapons.bombs.British_GP_250LB_Bomb_Mk1	SpitfireLFMkIX	SpitfireLFMkIXCW
+weapons.bombs.British_GP_250LB_Bomb_Mk4	MosquitoFBMkVI
+weapons.bombs.British_GP_250LB_Bomb_Mk5	MosquitoFBMkVI
+weapons.bombs.British_GP_500LB_Bomb_Mk1	SpitfireLFMkIX	SpitfireLFMkIXCW
+weapons.bombs.British_GP_500LB_Bomb_Mk4	MosquitoFBMkVI
+weapons.bombs.British_GP_500LB_Bomb_Mk4_Short	MosquitoFBMkVI
+weapons.bombs.British_GP_500LB_Bomb_Mk5	MosquitoFBMkVI
+weapons.bombs.British_MC_250LB_Bomb_Mk1	MosquitoFBMkVI
+weapons.bombs.British_MC_250LB_Bomb_Mk2	MosquitoFBMkVI
+weapons.bombs.British_MC_500LB_Bomb_Mk1_Short	MosquitoFBMkVI
+weapons.bombs.British_MC_500LB_Bomb_Mk2	MosquitoFBMkVI
+weapons.bombs.British_SAP_250LB_Bomb_Mk5	MosquitoFBMkVI
+weapons.bombs.British_SAP_500LB_Bomb_Mk5	MosquitoFBMkVI
+weapons.bombs.CBU_52B	F-100D	F-4E-45MC	F-5E-3	F-5E-3_FC
+weapons.bombs.CBU_87	A-10A	A-10C	A-10C_2	F-15ESE	F-16C_50	F-4E-45MC	F111C
+weapons.bombs.CBU_97	A-10A	A-10C	A-10C_2	F-15ESE	F-16C_50	F111C
+weapons.bombs.FAB-250M54TU	MiG-21Bis
+weapons.bombs.FAB_100	C-101CC	J-11A	L-39C	L-39ZA	Mi-24P	Mi-8MT	MiG-21Bis	Su-25	Su-25T	Su-27	Su-33
+weapons.bombs.FAB_100SV	I-16	La-7
+weapons.bombs.FAB_250	C-101CC	J-11A	Ka-50	Ka-50_3	L-39ZA	Mi-24P	Mi-8MT	MiG-19P	MiG-21Bis	MiG-29 Fulcrum	MiG-29A	MiG-29G	MiG-29S	Su-25	Su-25T	Su-27	Su-33
+weapons.bombs.FAB_500	J-11A	Ka-50	Ka-50_3	Mi-24P	Mi-8MT	MiG-21Bis	MiG-29 Fulcrum	MiG-29A	MiG-29G	MiG-29S	Su-25	Su-25T	Su-27	Su-33
+weapons.bombs.GBU_10	A-10C	A-10C_2	F-14A-135-GR	F-14A-135-GR-Early	F-14B	F-14BU	F-15ESE	F-16C_50	F-4E-45MC	F-5E-3	FA-18C_hornet	JF-17	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE	Mirage-F1CR
+weapons.bombs.GBU_12	A-10C	A-10C_2	AV8BNA	F-14A-135-GR	F-14A-135-GR-Early	F-14B	F-14BU	F-15ESE	F-16C_50	F-4E-45MC	F-5E-3	FA-18C_hornet	JF-17	M-2000C	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE	Mirage-F1CR	SYN_TyphoonFGR4
+weapons.bombs.GBU_16	AV8BNA	F-14A-135-GR	F-14A-135-GR-Early	F-14B	F-14BU	F-5E-3	FA-18C_hornet	JF-17	M-2000C	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE
+weapons.bombs.GBU_24E	F-14BU
+weapons.bombs.HEBOMB	AJS37
+weapons.bombs.HEBOMBD	AJS37
+weapons.bombs.KAB_500Kr	Su-25T
+weapons.bombs.LS_6_100	JF-17
+weapons.bombs.LYSBOMB 11086	AJS37
+weapons.bombs.LYSBOMB 11087	AJS37
+weapons.bombs.LYSBOMB 11088	AJS37
+weapons.bombs.LYSBOMB 11089	AJS37
+weapons.bombs.MK-81SE	A-4E-C
+weapons.bombs.MK77mod0-WPN	A-4E-C
+weapons.bombs.MK77mod1-WPN	A-4E-C
+weapons.bombs.MK_82AIR	A-10A	A-10C	A-10C_2	AV8BNA	F-14A-135-GR	F-14A-135-GR-Early	F-14A-95-GR	F-14B	F-14BU	F-15ESE	F-16C_50	F-4E-45MC	M-2000C	F111C
+weapons.bombs.MK_82SNAKEYE	A-4E-C	A-7E-Corsair-II	AV8BNA	F-100D	F-14A-135-GR	F-14A-135-GR-Early	F-14A-95-GR	F-14B	F-14BU	F-15ESE	F-16C_50	F-4E-45MC	F-5E-3	F-5E-3_FC	FA-18C_hornet	JF-17	M-2000C	MB-339A	F-104G	F111C
+weapons.bombs.M_117	A-4E-C	A-7E-Corsair-II	F-100D	F-4E-45MC	F-5E-3	F-5E-3_FC	F-86F Sabre	F-86F_FC	F111C
+weapons.bombs.Mk_81	A-4E-C	A-7E-Corsair-II	AV8BNA	F-100D	F-14A-135-GR	F-14A-135-GR-Early	F-14A-95-GR	F-14B	F-14BU	F-4E-45MC	MB-339A
+weapons.bombs.Mk_82	A-10A	A-10C	A-10C_2	A-4E-C	A-7E-Corsair-II	AV8BNA	C-101CC	F-100D	F-14A-135-GR	F-14A-135-GR-Early	F-14A-95-GR	F-14B	F-14BU	F-15ESE	F-16C_50	F-4E-45MC	F-5E-3	F-5E-3_FC	FA-18C_hornet	JF-17	M-2000C	MB-339A	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE	F-104G	F111C
+weapons.bombs.Mk_83	A-4E-C	A-7E-Corsair-II	AV8BNA	F-100D	F-14A-135-GR	F-14A-135-GR-Early	F-14A-95-GR	F-14B	F-14BU	F-4E-45MC	F-5E-3	F-5E-3_FC	FA-18C_hornet	JF-17	MB-339A	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE	F-104G	F111C
+weapons.bombs.Mk_84	A-10A	A-10C	A-10C_2	A-4E-C	A-7E-Corsair-II	F-14A-135-GR	F-14A-135-GR-Early	F-14A-95-GR	F-14B	F-14BU	F-15ESE	F-16C_50	F-4E-45MC	F-5E-3	F-5E-3_FC	FA-18C_hornet	JF-17	F111C
+weapons.bombs.OFAB-100 Jupiter	L-39ZA
+weapons.bombs.OFAB-100-120TU	MiG-21Bis
+weapons.bombs.P-50T	L-39C	L-39ZA
+weapons.bombs.RBK_250	J-11A	Mi-24P	MiG-21Bis	MiG-29 Fulcrum	MiG-29A	MiG-29G	MiG-29S	Su-25	Su-25T	Su-27	Su-33
+weapons.bombs.RBK_500AO	J-11A	Mi-24P	MiG-21Bis	MiG-29 Fulcrum	MiG-29A	MiG-29G	MiG-29S	Su-25	Su-25T	Su-27	Su-33
+weapons.bombs.RBK_500U	J-11A	Mi-24P	MiG-29 Fulcrum	MiG-29A	MiG-29G	MiG-29S	Su-25	Su-25T	Su-27	Su-33
+weapons.bombs.ROCKEYE	A-10A	A-4E-C	A-7E-Corsair-II	AV8BNA	F-100D	F-14A-135-GR	F-14A-135-GR-Early	F-14A-95-GR	F-14B	F-14BU	F-15ESE	F-4E-45MC	FA-18C_hornet	JF-17	F-104G	F111C
+weapons.bombs.SAB_250_200	Su-25	Su-25T
+weapons.bombs.SAMP125LD	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE	Mirage-F1CR
+weapons.bombs.SAMP250LD	F-4E-45MC	M-2000C	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE	F-104G	Mirage-F1CR
+weapons.bombs.SC_250_T1_L2	FW-190A8
+weapons.bombs.SC_250_T3_J	Bf-109K-4	FW-190A8
+weapons.bombs.SC_50	FW-190A8	FW-190D9
+weapons.bombs.SC_500_J	Bf-109K-4	FW-190A8	FW-190D9
+weapons.bombs.SC_500_L2	FW-190A8
+weapons.bombs.SD_250_Stg	FW-190A8
+weapons.bombs.SD_500_A	FW-190A8
+weapons.bombs.Type_200A	JF-17
+weapons.containers.16c_hts_pod	F-16C_50
+weapons.containers.AIM-9S	A-10A	A-10C	A-10C_2	A-4E-C	AV8BNA	F-14A-135-GR	F-14A-135-GR-Early	F-14A-95-GR	F-14B	F-14BU	F-15C	F-4E-45MC	F-5E-3	F-5E-3_FC	M-2000C	Eurofighter	SYN_TyphoonFGR4
+weapons.containers.ANAWW_13	FA-18C_hornet
+weapons.containers.AV8BNA_ALQ164	AV8BNA
+weapons.containers.BARAX	Mirage-F1EE	Mirage-F1CR
+weapons.containers.BRD-4-250	MB-339A
+weapons.containers.BRU_42A	A-4E-C	A-10C	A-10C_2	A-7E-Corsair-II	F-100D
+weapons.containers.F-15E_AXQ-14_DATALINK	F-15ESE
+weapons.containers.GD_F100_SUU-13	F-100D	F-4E-45MC
+weapons.containers.GUV_VOG	Mi-24P	Mi-8MT
+weapons.containers.GUV_YakB_GSHP	Mi-24P	Mi-8MT
+weapons.containers.HB_ALE_40_0_120	F-4E-45MC
+weapons.containers.HB_ALE_40_15_90	F-4E-45MC
+weapons.containers.HB_ALE_40_30_0	F-4E-45MC
+weapons.containers.HB_F-4E_AIM-7E_Inert	F-14A-135-GR	F-14A-135-GR-Early	F-14B	F-14BU
+weapons.containers.HB_F-4E_BRU-42	F-4E-45MC
+weapons.containers.HB_F14_EXT_AN_APQ-167	F-14A-135-GR	F-14A-135-GR-Early	F-14B	F-14BU
+weapons.containers.HB_F14_EXT_BRU34	F-14A-135-GR	F-14A-135-GR-Early	F-14B	F-14BU	F-14A-95-GR
+weapons.containers.HB_F14_EXT_ECA	F-14A-135-GR	F-14A-135-GR-Early	F-14B	F-14BU
+weapons.containers.HB_F14_EXT_LAU-7	F-14A-135-GR	F-14A-135-GR-Early	F-14B	F-14BU	F-14A-95-GR
+weapons.containers.HB_F14_EXT_TARPS	F-14A-135-GR	F-14A-135-GR-Early	F-14B	F-14BU
+weapons.containers.HB_ORD_MER	F-4E-45MC	A-7E-Corsair-II	F111C
+weapons.containers.HB_ORD_Missile_Well_Adapter	F-4E-45MC
+weapons.containers.HB_ORD_Pave_Spike	F-4E-45MC
+weapons.containers.HB_ORD_Pave_Spike_Fast	F-4E-45MC
+weapons.containers.HB_ORD_SUU_7	A-4E-C	F-100D	F-4E-45MC
+weapons.containers.HVAR_rocket	F-86F Sabre	F-86F_FC
+weapons.containers.IRDeflector	SA342L	SA342M	SA342Minigun	SA342Mistral
+weapons.containers.KBpod	AJS37
+weapons.containers.KORD_12_7	Mi-8MT
+weapons.containers.KORD_12_7_MI24_L	Mi-24P
+weapons.containers.KORD_12_7_MI24_R	Mi-24P
+weapons.containers.M134_L	UH-1H
+weapons.containers.M134_R	UH-1H
+weapons.containers.M134_SIDE_L	UH-1H
+weapons.containers.M134_SIDE_R	UH-1H
+weapons.containers.M60_SIDE_L	UH-1H
+weapons.containers.M60_SIDE_R	UH-1H
+weapons.containers.MB339_SMOKE-POD	MB-339APAN
+weapons.containers.MB339_TravelPod	MB-339A
+weapons.containers.MB339_Vinten	MB-339A
+weapons.containers.MV22_ALE47	MV-22B
+weapons.containers.MXU-648	A-10C	A-10C_2	F-15ESE	F-16C_50	F-5E-3	F111C
+weapons.containers.OH58D_M3P_L100	OH58D
+weapons.containers.OH58D_M3P_L200	OH58D
+weapons.containers.OH58D_M3P_L300	OH58D
+weapons.containers.OH58D_M3P_L400	OH58D
+weapons.containers.OH58D_M3P_L500	OH58D
+weapons.containers.PKT_7_62	Mi-8MT
+weapons.containers.R-73U	J-11A	L-39C	L-39ZA	MiG-19P	MiG-29 Fulcrum	MiG-29A	MiG-29G	MiG-29S	Su-25	Su-25T	Su-27	Su-33
+weapons.containers.SPRD-99	MiG-21Bis
+weapons.containers.SPS-141	Su-25
+weapons.containers.ZellRocket	F-100D
+weapons.containers.aaq-28LEFT litening	FA-18C_hornet	Eurofighter
+weapons.containers.aero-3b	A-4E-C	AJS37	AV8BNA	F-86F Sabre	F-86F_FC	F111C	MB-339A
+weapons.containers.ais-pod-t50	AV8BNA	F-15C	F-16C_50	F-4E-45MC	F-5E-3	FA-18C_hornet	F111C	Eurofighter	SYN_TyphoonFGR4
+weapons.containers.apu-73	MiG-29 Fulcrum
+weapons.containers.dlpod_akg	JF-17
+weapons.containers.hvar_SmokeGenerator	P-51D	P-51D-30-NA
+weapons.containers.kg600	JF-17
+weapons.containers.lau-105	A-10A	A-10C	A-10C_2
+weapons.containers.sa342_dipole_antenna	SA342L	SA342M	SA342Minigun	SA342Mistral
+weapons.containers.smoke_pod	C-101EB	MB-339APAN
+weapons.containers.wmd7	JF-17
+weapons.containers.{05544F1A-C39C-466b-BC37-5BD1D52E57BB}	Ka-50	Ka-50_3	Mi-8MT
+weapons.containers.{AKAN_NO_TRC}	AJS37
+weapons.containers.{AKAN}	AJS37
+weapons.containers.{AN-M3}	C-101CC
+weapons.containers.{C-101-DEFA553}	C-101CC
+weapons.containers.{C130-Cargo-Bay-M4}	C-130J-30
+weapons.containers.{CC420_GUN_POD}	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE	Mirage-F1CR
+weapons.containers.{CH47_AFT_M240H}	CH-47Fbl1
+weapons.containers.{CH47_AFT_M60D}	CH-47Fbl1
+weapons.containers.{CH47_PORT_M240H}	CH-47Fbl1
+weapons.containers.{CH47_PORT_M60D}	CH-47Fbl1
+weapons.containers.{CH47_STBD_M240H}	CH-47Fbl1
+weapons.containers.{CH47_STBD_M60D}	CH-47Fbl1
+weapons.containers.{C_A4E_CBU-1A}	A-4E-C
+weapons.containers.{C_A4E_CBU-2A}	A-4E-C
+weapons.containers.{C_A4E_CBU-2BA}	A-4E-C
+weapons.containers.{E92CBFE5-C153-11d8-9897-000476191836}	Su-25	Su-25T
+weapons.containers.{EclairM_06}	M-2000C
+weapons.containers.{EclairM_15}	M-2000C
+weapons.containers.{EclairM_24}	M-2000C
+weapons.containers.{EclairM_33}	M-2000C
+weapons.containers.{EclairM_42}	M-2000C
+weapons.containers.{EclairM_51}	M-2000C
+weapons.containers.{EclairM_60}	M-2000C
+weapons.containers.{Eclair}	M-2000C
+weapons.containers.{F14-LANTIRN-TP}	F-14A-135-GR	F-14A-135-GR-Early	F-14B	F-14BU
+weapons.containers.{FN_HMP400_100}	SA342L
+weapons.containers.{FN_HMP400_200}	SA342L
+weapons.containers.{FN_HMP400}	SA342L
+weapons.containers.{GAU_12_Equalizer_AP}	AV8BNA
+weapons.containers.{GAU_12_Equalizer_HE}	AV8BNA
+weapons.containers.{GAU_12_Equalizer}	AV8BNA
+weapons.containers.{GIAT_M621_APHE}	SA342L
+weapons.containers.{GIAT_M621_AP}	SA342L
+weapons.containers.{GIAT_M621_HEAP}	SA342L
+weapons.containers.{GIAT_M621_HE}	SA342L
+weapons.containers.{GIAT_M621_SAPHEI}	SA342L
+weapons.containers.{GPU_5_POD}	F-4E-45MC
+weapons.containers.{INV-SMOKE-BLUE}	F-100D	F-16C_50	F4U-1D	F4U-1D_CW	FA-18C_hornet	J-11A	L-39C	L-39ZA	MiG-19P	MiG-29 Fulcrum	MiG-29A	MiG-29G	MiG-29S	SA342L	SA342M	SA342Minigun	Su-25	Su-25T	Su-27	Su-33	Yak-52
+weapons.containers.{INV-SMOKE-GREEN}	F-100D	F-16C_50	F4U-1D	F4U-1D_CW	FA-18C_hornet	J-11A	L-39C	L-39ZA	MiG-19P	MiG-29 Fulcrum	MiG-29A	MiG-29G	MiG-29S	SA342L	SA342M	SA342Minigun	Su-25	Su-25T	Su-27	Su-33	Yak-52
+weapons.containers.{INV-SMOKE-ORANGE}	F-100D	F-16C_50	F4U-1D	F4U-1D_CW	FA-18C_hornet	J-11A	L-39C	L-39ZA	MiG-19P	MiG-29 Fulcrum	MiG-29A	MiG-29G	MiG-29S	SA342L	SA342M	SA342Minigun	Su-25	Su-25T	Su-27	Su-33	Yak-52
+weapons.containers.{INV-SMOKE-WHITE}	F-100D	F-16C_50	F4U-1D	F4U-1D_CW	FA-18C_hornet	J-11A	L-39C	L-39ZA	MiG-19P	MiG-29 Fulcrum	MiG-29A	MiG-29G	MiG-29S	SA342L	SA342M	SA342Minigun	Su-25	Su-25T	Su-27	Su-33	Yak-52
+weapons.containers.{INV-SMOKE-YELLOW}	F-100D	F-16C_50	F4U-1D	F4U-1D_CW	FA-18C_hornet	J-11A	L-39C	L-39ZA	MiG-19P	MiG-29 Fulcrum	MiG-29A	MiG-29G	MiG-29S	SA342L	SA342M	SA342Minigun	Su-25	Su-25T	Su-27	Su-33	Yak-52
+weapons.containers.{M2KC_AGF}	M-2000C
+weapons.containers.{MB339_ANM3_L}	MB-339A
+weapons.containers.{MB339_ANM3_R}	MB-339A
+weapons.containers.{MB339_DEFA553_L}	MB-339A
+weapons.containers.{MB339_DEFA553_R}	MB-339A
+weapons.containers.{MIG21_SMOKE_WHITE}	MiG-21Bis
+weapons.containers.{Mk4 HIPEG}	A-4E-C
+weapons.containers.{PK-3}	L-39ZA
+weapons.containers.{RKL609_L}	J-11A
+weapons.containers.{RKL609_R}	J-11A
+weapons.containers.{SUU_23_POD_Centerline}	F-4E-45MC
+weapons.containers.{SUU_23_POD_Wing}	F-4E-45MC
+weapons.containers.{US_M10_SMOKE_TANK_BLUE}	P-47D-30	P-47D-40
+weapons.containers.{US_M10_SMOKE_TANK_GREEN}	P-47D-30	P-47D-40
+weapons.containers.{US_M10_SMOKE_TANK_ORANGE}	P-47D-30	P-47D-40
+weapons.containers.{US_M10_SMOKE_TANK_RED}	P-47D-30	P-47D-40
+weapons.containers.{US_M10_SMOKE_TANK_WHITE}	P-47D-30	P-47D-40
+weapons.containers.{US_M10_SMOKE_TANK_YELLOW}	P-47D-30	P-47D-40
+weapons.droptanks.1100L Tank	JF-17
+weapons.droptanks.1100L Tank Empty	JF-17
+weapons.droptanks.800L Tank	JF-17
+weapons.droptanks.800L Tank Empty	JF-17
+weapons.droptanks.DFT_150_GAL_A4E	A-4E-C
+weapons.droptanks.DFT_300_GAL_A4E	A-4E-C
+weapons.droptanks.DFT_300_GAL_A4E_LR	A-4E-C
+weapons.droptanks.DFT_400_GAL_A4E	A-4E-C
+weapons.droptanks.Drop tank 75gal	P-51D	P-51D-30-NA
+weapons.droptanks.Drop_Tank_300_Liter	Bf-109K-4	FW-190A8
+weapons.droptanks.F-15E_Drop_Tank	F-15ESE
+weapons.droptanks.F-15E_Drop_Tank_Empty	F-15ESE
+weapons.droptanks.F15-PTB	F-15C
+weapons.droptanks.F4U-1D_Drop_Tank_Aux	F4U-1D	F4U-1D_CW
+weapons.droptanks.F4U-1D_Drop_Tank_Mk5	F4U-1D	F4U-1D_CW
+weapons.droptanks.F4U-1D_Drop_Tank_Mk6	F4U-1D	F4U-1D_CW
+weapons.droptanks.FPU_8A	FA-18C_hornet
+weapons.droptanks.FT600	A-10A	A-10C	A-10C_2	F111C
+weapons.droptanks.FW-190_Fuel-Tank	FW-190D9
+weapons.droptanks.FuelTank_150L	L-39C	L-39ZA
+weapons.droptanks.FuelTank_350L	L-39ZA
+weapons.droptanks.GD_F100_TANK_200	F-100D
+weapons.droptanks.GD_F100_TANK_275_L	F-100D
+weapons.droptanks.GD_F100_TANK_275_R	F-100D
+weapons.droptanks.GD_F100_TANK_335_L	F-100D
+weapons.droptanks.GD_F100_TANK_335_R	F-100D
+weapons.droptanks.GD_F100_TANK_450	F-100D
+weapons.droptanks.HB_A6E_AERO1D	A-7E-Corsair-II
+weapons.droptanks.HB_F-4E_EXT_Center_Fuel_Tank	F-4E-45MC
+weapons.droptanks.HB_F-4E_EXT_Center_Fuel_Tank_EMPTY	F-4E-45MC
+weapons.droptanks.HB_F-4E_EXT_WingTank	F-4E-45MC
+weapons.droptanks.HB_F-4E_EXT_WingTank_EMPTY	F-4E-45MC
+weapons.droptanks.HB_F-4E_EXT_WingTank_R	F-4E-45MC
+weapons.droptanks.HB_F-4E_EXT_WingTank_R_EMPTY	F-4E-45MC
+weapons.droptanks.HB_F14_EXT_DROPTANK	F-14A-135-GR	F-14A-135-GR-Early	F-14B	F-14BU
+weapons.droptanks.HB_F14_EXT_DROPTANK_EMPTY	F-14A-135-GR	F-14A-135-GR-Early	F-14B	F-14BU
+weapons.droptanks.LNS_VIG_XTANK	AJS37
+weapons.droptanks.M2KC_RPL_522_EMPTY	M-2000C
+weapons.droptanks.MB339_FT330	MB-339A	MB-339APAN
+weapons.droptanks.MB339_TT320_L	MB-339A	MB-339APAN
+weapons.droptanks.MB339_TT320_R	MB-339A	MB-339APAN
+weapons.droptanks.MB339_TT500_L	MB-339A	MB-339APAN
+weapons.droptanks.MB339_TT500_R	MB-339A	MB-339APAN
+weapons.droptanks.Mosquito_Drop_Tank_100gal	MosquitoFBMkVI
+weapons.droptanks.Mosquito_Drop_Tank_50gal	MosquitoFBMkVI
+weapons.droptanks.PTB-1150-29	MiG-29A	MiG-29G	MiG-29S
+weapons.droptanks.PTB-150	F-5E-3	F-5E-3_FC
+weapons.droptanks.PTB-1500	MiG-29A	MiG-29G	MiG-29S
+weapons.droptanks.PTB-275	F-5E-3	F-5E-3_FC
+weapons.droptanks.PTB-450	Ka-50	Ka-50_3	Mi-24P
+weapons.droptanks.PTB-490-MIG21	MiG-21Bis
+weapons.droptanks.PTB-490C-MIG21	MiG-21Bis
+weapons.droptanks.PTB-800	Su-25	Su-25T
+weapons.droptanks.PTB-800-MIG21	MiG-21Bis
+weapons.droptanks.PTB_1200_F1	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE	Mirage-F1CR
+weapons.droptanks.PTB_580G_F1	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE	Mirage-F1CR
+weapons.droptanks.Spitfire_slipper_tank	SpitfireLFMkIX	SpitfireLFMkIXCW
+weapons.droptanks.Spitfire_tank_1	SpitfireLFMkIX	SpitfireLFMkIXCW
+weapons.droptanks.droptank_108_gal	P-47D-30	P-47D-30bl1	P-47D-40
+weapons.droptanks.droptank_110_gal	P-47D-30	P-47D-30bl1	P-47D-40
+weapons.droptanks.droptank_150_gal	P-47D-30	P-47D-30bl1	P-47D-40
+weapons.droptanks.fuel_tank_230	AH-64D_BLK_II
+weapons.droptanks.fuel_tank_300gal	F-16C_50
+weapons.droptanks.fuel_tank_370gal	F-16C_50
+weapons.droptanks.i16_eft	I-16
+weapons.droptanks.oiltank	MB-339APAN
+weapons.droptanks.{IAFS_ComboPak_100}	AH-64D_BLK_II
+weapons.missiles.A7E_SW_AIM_9D	A-7E-Corsair-II
+weapons.missiles.A7E_SW_AIM_9G	A-7E-Corsair-II
+weapons.missiles.AGM_122	AV8BNA
+weapons.missiles.AGM_12C_ED	F-4E-45MC
+weapons.missiles.AGM_154	FA-18C_hornet
+weapons.missiles.AGM_45A	A-4E-C	A-7E-Corsair-II	F-100D	F-4E-45MC	F111C
+weapons.missiles.AGM_45B	A-4E-C	F-100D	F-4E-45MC	F111C
+weapons.missiles.AGM_65A	A-7E-Corsair-II	F-4E-45MC
+weapons.missiles.AGM_65B	A-7E-Corsair-II	F-4E-45MC
+weapons.missiles.AGM_65D	A-10A	A-10C	A-10C_2	F-16C_50	F-4E-45MC
+weapons.missiles.AGM_65E	AV8BNA	FA-18C_hornet
+weapons.missiles.AGM_65F	A-7E-Corsair-II	AV8BNA	FA-18C_hornet
+weapons.missiles.AGM_65G	A-10A	A-10C	A-10C_2	F-16C_50	F-4E-45MC
+weapons.missiles.AGM_65H	A-10A	A-10C	A-10C_2	F-16C_50
+weapons.missiles.AGM_65K	A-10A	A-10C	A-10C_2	F-16C_50
+weapons.missiles.AGM_65L	A-10C_2	AV8BNA
+weapons.missiles.AGM_84E	FA-18C_hornet
+weapons.missiles.AGM_88	F-16C_50	FA-18C_hornet	F111C
+weapons.missiles.AIM-7E	F-14A-135-GR	F-14A-135-GR-Early	F-14A-95-GR	F-14B	F-14BU	F-15C
+weapons.missiles.AIM-7MH	F-14A-135-GR	F-14A-135-GR-Early	F-14B	F-14BU	F-15C	F-15ESE	FA-18C_hornet
+weapons.missiles.AIM-9E	F-100D	F-4E-45MC
+weapons.missiles.AIM_7	F-14A-135-GR	F-14A-135-GR-Early	F-14B	F-14BU	F-15C	F-15ESE	F-4E-45MC	FA-18C_hornet
+weapons.missiles.BK90_MJ1	AJS37
+weapons.missiles.BK90_MJ1_MJ2	AJS37
+weapons.missiles.BK90_MJ2	AJS37
+weapons.missiles.BRM-1_90MM	JF-17
+weapons.missiles.CATM_65K	A-10C	A-10C_2
+weapons.missiles.CM-802AKG	JF-17
+weapons.missiles.C_701IR	JF-17
+weapons.missiles.C_701T	JF-17
+weapons.missiles.C_802AK	JF-17
+weapons.missiles.GB-6	JF-17
+weapons.missiles.GB-6-HE	JF-17
+weapons.missiles.GB-6-SFW	JF-17
+weapons.missiles.HB-AIM-7E	F-4E-45MC
+weapons.missiles.HB-AIM-7E-2	F-4E-45MC
+weapons.missiles.HOT3_MBDA	SA342L	SA342M
+weapons.missiles.Igla_1E	Ka-50_3
+weapons.missiles.Kh25MP_PRGS1VP	Su-25T
+weapons.missiles.LD-10	JF-17
+weapons.missiles.LS_6	JF-17
+weapons.missiles.LS_6_500	JF-17
+weapons.missiles.Matra Super 530D	M-2000C
+weapons.missiles.Mistral	SA342L	SA342Mistral
+weapons.missiles.OH58D_FIM_92	OH58D
+weapons.missiles.PL-5EII	JF-17
+weapons.missiles.P_77	J-11A	MiG-29S
+weapons.missiles.R-13M	MiG-21Bis
+weapons.missiles.R-13M1	MiG-21Bis
+weapons.missiles.R-55	MiG-21Bis
+weapons.missiles.RS2US	MiG-21Bis
+weapons.missiles.R_530F_EM	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE
+weapons.missiles.R_530F_IR	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE
+weapons.missiles.R_550	C-101CC	MB-339A	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE	Mirage-F1CR
+weapons.missiles.R_550_M1	MB-339A	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE	Mirage-F1CR
+weapons.missiles.Rb 04E	AJS37
+weapons.missiles.Rb 04E (for A.I.)	AJS37
+weapons.missiles.Rb 05A	AJS37
+weapons.missiles.Rb 15F	AJS37
+weapons.missiles.Rb 15F (for A.I.)	AJS37
+weapons.missiles.Rb 24	AJS37
+weapons.missiles.Rb 24J	AJS37
+weapons.missiles.Rb 74	AJS37
+weapons.missiles.SD-10	JF-17
+weapons.missiles.S_25L	Su-25	Su-25T
+weapons.missiles.Sea_Eagle	C-101CC
+weapons.missiles.Super_530F	Mirage-F1BE	Mirage-F1CE	Mirage-F1EE
+weapons.missiles.TGM_65D	A-10C	A-10C_2
+weapons.missiles.TGM_65G	A-10C	A-10C_2
+weapons.missiles.TGM_65H	A-10C	A-10C_2
+weapons.missiles.X_25ML	Ka-50	Ka-50_3	Su-25	Su-25T
+weapons.missiles.X_25MP	Su-25T
+weapons.missiles.X_29L	Su-25	Su-25T
+weapons.missiles.X_29T	Su-25T
+weapons.missiles.X_58	Su-25T
+weapons.nurs.British_AP_25LBNo1_3INCHNo1	MosquitoFBMkVI
+weapons.nurs.British_HE_60LBFNo1_3INCHNo1	MosquitoFBMkVI
+weapons.nurs.British_HE_60LBSAPNo2_3INCHNo1	MosquitoFBMkVI
+weapons.nurs.C_8CM_BU	Mi-8MT
+weapons.nurs.C_8CM_GN	Mi-8MT
+weapons.nurs.C_8CM_RD	Mi-8MT
+weapons.nurs.C_8CM_VT	Mi-8MT
+weapons.nurs.C_8CM_WH	Mi-8MT
+weapons.nurs.C_8CM_YE	Mi-8MT
+weapons.nurs.HVAR	F-86F Sabre	F-86F_FC	P-47D-40	P-51D	P-51D-30-NA
+weapons.nurs.M8rocket	P-47D-40
+weapons.nurs.R4M	FW-190D9
+weapons.nurs.Rkt_90-1_HE	JF-17
+weapons.nurs.S-25-O	Su-25	Su-25T	Su-27	Su-33
+weapons.nurs.WGr21	FW-190A8	FW-190D9
+weapons.containers.{CE2_SMOKE_WHITE}	Christen Eagle II
+weapons.containers.{INV-SMOKE-RED}	F-100D	F-16C_50	F4U-1D	F4U-1D_CW	FA-18C_hornet	L-39C	L-39ZA	SA342L	SA342M	SA342Minigun	Yak-52
+weapons.droptanks.TIP_TANK_LEFT_F104	F-104G
+weapons.droptanks.WING_TANK_F104	F-104G
+weapons.droptanks.TIP_TANK_RIGHT_F104	F-104G
+weapons.containers.F-104_ZELL_ROCKET	F-104G
+weapons.containers.ais-pod-t50_l	F-14A-135-GR	F-14A-135-GR-Early	F-14B	F-14BU
+weapons.containers.ais-pod-t50_r	F-14A-135-GR	F-14A-135-GR-Early	F-14B	F-14BU
+weapons.missiles.F111C_AGM12B_VIKHR_TEST	F111C
+weapons.missiles.f111c_agm_130	F111C
+weapons.missiles.AGM-142 Popeye	F111C
+weapons.missiles.f111_agm_65b	F111C
+weapons.missiles.f111_agm_65d	F111C
+weapons.containers.AN/ASW-55	F111C
+weapons.containers.AN/AXQ-14	F111C
+weapons.containers.{F111C_ELINT}	F111C
+weapons.containers.Elta EL/L 8222	F111C
+weapons.containers.{F111C_FLIR}	F111C
+weapons.bombs.f111_gbu_10	F111C
+weapons.bombs.f111_gbu_12	F111C
+weapons.bombs.f111c_gbu_15_v1b	F111C
+weapons.bombs.f111_gbu_16	F111C
+weapons.bombs.f111_gbu_24	F111C
+weapons.bombs.f111_gbu-28	F111C
+weapons.containers.F-111C Ground Service Equipment	F111C
+weapons.containers.pl5eii	JF-17
+weapons.droptanks.MV22_MATS	MV-22B
+weapons.containers.{UPK-23-250 MiG-21}	MiG-21Bis
+weapons.containers.MATRA-PHIMAT	Mirage-F1CR
+weapons.missiles.EF2000_BOGUS_120	Eurofighter
+weapons.missiles.EF2000_CATM_2000	Eurofighter
+weapons.missiles.EF2000_CATM_2000_BOGUS	Eurofighter
+weapons.missiles.EF2000_FPR	Eurofighter
+weapons.containers.fpr_ef	Eurofighter
+weapons.containers.{Lenoxbk27mauser2}	Eurofighter
+weapons.containers.{Lenoxbk27mauser}	Eurofighter
+weapons.containers.{nolauncher}	Eurofighter
+weapons.droptanks.EF_FuelTank_1000L	Eurofighter
+weapons.missiles.Meteor	Eurofighter
+weapons.missiles.Aim_132	Eurofighter
+weapons.missiles.IrisT	Eurofighter
+weapons.bombs.GBU-48	Eurofighter
+weapons.bombs.GBU-48I	Eurofighter
+weapons.bombs.p4	Eurofighter
+weapons.missiles.SYN_METEOR	SYN_TyphoonFGR4
+weapons.missiles.SYN_IRIST	SYN_TyphoonFGR4
+weapons.missiles.SYN_ASRAAM	SYN_TyphoonFGR4
+weapons.containers.SYN_ASRAAM_CAPTIVE	SYN_TyphoonFGR4
+weapons.missiles.SYN_BRIMSTONE2	SYN_TyphoonFGR4
+weapons.missiles.SYN_BRIMSTONE_L	SYN_TyphoonFGR4
+weapons.adapters.SYN_BRIM_LAUNCHER	SYN_TyphoonFGR4|missiles
+weapons.containers.SYN_LITENING_III	SYN_TyphoonFGR4
+weapons.bombs.SYN_BOMB_PROBE	SYN_TyphoonFGR4
+weapons.bombs.SYN_PAVEWAY_IV	SYN_TyphoonFGR4
+weapons.missiles.SYN_STORM_SHADOW	SYN_TyphoonFGR4
+weapons.gunmounts.M-39 F-100	F-100D
+weapons.gunmounts.bk_27	Eurofighter
+weapons.shells.BK_27_AP	Eurofighter
+weapons.shells.BK_27_APHE	Eurofighter
+weapons.shells.BK_27_HE	Eurofighter
+weapons.shells.BK_27_PELE	Eurofighter
+weapons.shells.BK_27_PELET	Eurofighter
+weapons.shells.F100_M39_20_API	F-100D
+weapons.shells.F100_M39_20_API_T	F-100D
+weapons.shells.F100_M39_20_HEI	F-100D
+weapons.shells.F100_M39_20_HEI_T	F-100D
+weapons.shells.F100_M39_20_TP	F-100D
+weapons.shells.F100_M39_20_TP_T	F-100D
+weapons.gunmounts.{Mk4 HIPEG}	A-4E-C
+weapons.gunmounts.{AKAN_NO_TRC}	AJS37
+weapons.gunmounts.{AKAN}	AJS37
+weapons.gunmounts.{GAU_12_Equalizer_AP}	AV8BNA
+weapons.gunmounts.{GAU_12_Equalizer_HE}	AV8BNA
+weapons.gunmounts.{GAU_12_Equalizer}	AV8BNA
+weapons.gunmounts.{AN-M3}	C-101CC
+weapons.gunmounts.{C-101-DEFA553}	C-101CC
+weapons.gunmounts.{C130-Cargo-Bay-M4}	C-130J-30
+weapons.gunmounts.{CH47_AFT_M240H}	CH-47Fbl1
+weapons.gunmounts.{CH47_AFT_M60D}	CH-47Fbl1
+weapons.gunmounts.{CH47_PORT_M240H}	CH-47Fbl1
+weapons.gunmounts.{CH47_PORT_M60D}	CH-47Fbl1
+weapons.gunmounts.{CH47_STBD_M240H}	CH-47Fbl1
+weapons.gunmounts.{CH47_STBD_M60D}	CH-47Fbl1
+weapons.gunmounts.{GPU_5_POD}	F-4E-45MC
+weapons.gunmounts.{SUU_23_POD_Centerline}	F-4E-45MC
+weapons.gunmounts.{SUU_23_POD_Wing}	F-4E-45MC
+weapons.gunmounts.{PK-3}	L-39ZA
+weapons.gunmounts.{MB339_ANM3_L}	MB-339A
+weapons.gunmounts.{MB339_ANM3_R}	MB-339A
+weapons.gunmounts.{MB339_DEFA553_L}	MB-339A
+weapons.gunmounts.{MB339_DEFA553_R}	MB-339A
+weapons.gunmounts.{CC420_GUN_POD}	Mirage-F1BE	Mirage-F1CE	Mirage-F1CR	Mirage-F1EE
+weapons.gunmounts.{FN_HMP400_100}	SA342L
+weapons.gunmounts.{FN_HMP400_200}	SA342L
+weapons.gunmounts.{FN_HMP400}	SA342L
+weapons.gunmounts.{GIAT_M621_APHE}	SA342L
+weapons.gunmounts.{GIAT_M621_AP}	SA342L
+weapons.gunmounts.{GIAT_M621_HEAP}	SA342L
+weapons.gunmounts.{GIAT_M621_HE}	SA342L
+weapons.gunmounts.{GIAT_M621_SAPHEI}	SA342L
+weapons.gunmounts.GAU-13	F-4E-45MC
+weapons.gunmounts.MINIGUN	SA342Minigun
+weapons.adapters.ACH_47F_GL	ACH-47
+weapons.adapters.F16V_gbu_sdb_BRU61	F-16V|bombs
+weapons.adapters.OH-6_XM158	OH-6A|nurs
+weapons.bombs.F16V_GBU39	F-16V
+weapons.bombs.F16V_GBU53	F-16V
+weapons.bombs.POBIT_F16V_AGM154C	F-16V
+weapons.bombs.POBIT_F16V_GBU54	F-16V
+weapons.bombs.POBIT_F16V_LJDAM_ER	F-16V
+weapons.containers.ACH_47F_GL	ACH-47
+weapons.containers.ACH_47F_Left	ACH-47
+weapons.containers.ACH_47F_Right	ACH-47
+weapons.containers.AH6LMX15D_Chin	AH-6L
+weapons.containers.F16V_aaq13_pod_5L	F-16V
+weapons.containers.F16V_aux_pod	F-16V
+weapons.containers.F16V_cft_aux_aux_02	F-16V
+weapons.containers.F16V_pids_plus_POBIT_F16V_PIDS_FIT_0001	F-16V
+weapons.containers.Hercules_Battle_Station_TGP	Hercules
+weapons.containers.OV-10A_Paratrooper	Bronco-OV-10A
+weapons.containers.POBIT_F16V_AUX_Type2	F-16V
+weapons.containers.POBIT_F16V_AUX_Type3	F-16V
+weapons.containers.POBIT_F16V_AWW13	F-16V
+weapons.containers.{ACH_47_M230_Combat_Mix}	ACH-47
+weapons.containers.{ACH_47_M230_NoTracers}	ACH-47
+weapons.containers.{AH6LGAU-19}	AH-6L
+weapons.containers.{AH6L_FN_HMP400_100}	AH-6L
+weapons.containers.{AH6L_FN_HMP400_200}	AH-6L
+weapons.containers.{AH6L_FN_HMP400}	AH-6L
+weapons.containers.{AH6L_GIAT_M621_APHE}	AH-6L
+weapons.containers.{AH6L_GIAT_M621_AP}	AH-6L
+weapons.containers.{AH6L_GIAT_M621_HEAP}	AH-6L
+weapons.containers.{AH6L_GIAT_M621_HE}	AH-6L
+weapons.containers.{AH6L_GIAT_M621_SAPHEI}	AH-6L
+weapons.containers.{AH6L_M134}	AH-6L
+weapons.containers.{Herc_GAU_23A_Chain_Gun}	Hercules
+weapons.containers.{Herc_M61_Vulcan_Rotary_Cannon}	Hercules
+weapons.containers.{MK4_Mod0_OV10}	Bronco-OV-10A
+weapons.containers.{OH-6_M134_Door}	OH-6A
+weapons.containers.{OH-6_M134_Minigun10}	OH-6A
+weapons.containers.{OH-6_M134_Minigun11}	OH-6A
+weapons.containers.{OH-6_M134_Minigun12}	OH-6A
+weapons.containers.{OH-6_M134_Minigun13}	OH-6A
+weapons.containers.{OH-6_M134_Minigun14}	OH-6A
+weapons.containers.{OH-6_M134_Minigun1}	OH-6A
+weapons.containers.{OH-6_M134_Minigun2}	OH-6A
+weapons.containers.{OH-6_M134_Minigun3}	OH-6A
+weapons.containers.{OH-6_M134_Minigun4}	OH-6A
+weapons.containers.{OH-6_M134_Minigun5}	OH-6A
+weapons.containers.{OH-6_M134_Minigun6}	OH-6A
+weapons.containers.{OH-6_M134_Minigun7}	OH-6A
+weapons.containers.{OH-6_M134_Minigun8}	OH-6A
+weapons.containers.{OH-6_M134_Minigun9}	OH-6A
+weapons.containers.{OH-6_M60_Door}	OH-6A
+weapons.containers.{UH60L_M134_GUNNER}	UH-60L
+weapons.containers.{UH60L_M2_GUNNER}	UH-60L
+weapons.containers.{UH60L_M60_GUNNER}	UH-60L
+weapons.containers.{UH60_GAU19_LEFT}	UH-60
+weapons.containers.{UH60_GAU19_RIGHT}	UH-60
+weapons.containers.{UH60_M134_LEFT}	UH-60
+weapons.containers.{UH60_M134_RIGHT}	UH-60
+weapons.containers.{UH60_M230_LEFT}	UH-60
+weapons.containers.{UH60_M230_RIGHT}	UH-60
+weapons.droptanks.AH-6Lempty	AH-6L
+weapons.droptanks.F16V_cft_aux_cft_03	F-16V
+weapons.droptanks.F16V_cft_tank	F-16V
+weapons.droptanks.uh60l_iafts	UH-60L
+weapons.gunmounts.ACH_47_M230	ACH-47
+weapons.gunmounts.ACH_47_M230_NT	ACH-47
+weapons.gunmounts.OH-6_M134	OH-6A
+weapons.gunmounts.OH-6_M134_Door	OH-6A
+weapons.gunmounts.OH-6_M60_Door	OH-6A
+weapons.gunmounts.UH60L_M134	UH-60L
+weapons.gunmounts.UH60_M134	UH-60
+weapons.gunmounts.{ACH_47_M230_Combat_Mix}	ACH-47
+weapons.gunmounts.{ACH_47_M230_NoTracers}	ACH-47
+weapons.gunmounts.{MK4_Mod0_OV10}	Bronco-OV-10A
+weapons.gunmounts.{OH-6_M134_Door}	OH-6A
+weapons.gunmounts.{OH-6_M134_Minigun10}	OH-6A
+weapons.gunmounts.{OH-6_M134_Minigun11}	OH-6A
+weapons.gunmounts.{OH-6_M134_Minigun12}	OH-6A
+weapons.gunmounts.{OH-6_M134_Minigun13}	OH-6A
+weapons.gunmounts.{OH-6_M134_Minigun14}	OH-6A
+weapons.gunmounts.{OH-6_M134_Minigun1}	OH-6A
+weapons.gunmounts.{OH-6_M134_Minigun2}	OH-6A
+weapons.gunmounts.{OH-6_M134_Minigun3}	OH-6A
+weapons.gunmounts.{OH-6_M134_Minigun4}	OH-6A
+weapons.gunmounts.{OH-6_M134_Minigun5}	OH-6A
+weapons.gunmounts.{OH-6_M134_Minigun6}	OH-6A
+weapons.gunmounts.{OH-6_M134_Minigun7}	OH-6A
+weapons.gunmounts.{OH-6_M134_Minigun8}	OH-6A
+weapons.gunmounts.{OH-6_M134_Minigun9}	OH-6A
+weapons.gunmounts.{OH-6_M60_Door}	OH-6A
+weapons.gunmounts.{UH60L_M134_GUNNER}	UH-60L
+weapons.gunmounts.{UH60L_M2_GUNNER}	UH-60L
+weapons.gunmounts.{UH60L_M60_GUNNER}	UH-60L
+weapons.gunmounts.{UH60_GAU19_LEFT}	UH-60
+weapons.gunmounts.{UH60_GAU19_RIGHT}	UH-60
+weapons.gunmounts.{UH60_M134_LEFT}	UH-60
+weapons.gunmounts.{UH60_M134_RIGHT}	UH-60
+weapons.gunmounts.{UH60_M230_LEFT}	UH-60
+weapons.gunmounts.{UH60_M230_RIGHT}	UH-60
+weapons.missiles.F16V_GBU39	F-16V
+weapons.missiles.F16V_GBU53	F-16V
+weapons.missiles.POBIT_F16V_AGM154C	F-16V
+weapons.missiles.POBIT_F16V_AGM158	F-16V
+weapons.missiles.POBIT_F16V_AGM84H	F-16V
+weapons.missiles.POBIT_F16V_AGM84K	F-16V
+weapons.missiles.POBIT_F16V_AGM88E	F-16V
+weapons.missiles.POBIT_F16V_AGM88F	F-16V
+weapons.missiles.POBIT_F16V_APKWS_M151_ROUND	F-16V
+weapons.missiles.POBIT_F16V_APKWS_M282_ROUND	F-16V
+weapons.missiles.POBIT_F16V_SIAW	F-16V
+weapons.shells.OH-6 7.62x51mm HE-I	OH-6A
+weapons.shells.OH-6 7.62x51mm M61	OH-6A
+weapons.shells.OH-6 7.62x51mm M62	OH-6A
+weapons.shells.OH-6 7.62x51mm M80	OH-6A
+weapons.adapters.ACH_47F_Left	ACH-47
+weapons.adapters.ACH_47F_Left_ATAS	ACH-47
+weapons.adapters.ACH_47F_Left_Outboard	ACH-47
+weapons.adapters.ACH_47F_Right	ACH-47
+weapons.adapters.ACH_47F_Right_ATAS	ACH-47
+weapons.adapters.ACH_47F_Right_Outboard	ACH-47
+weapons.adapters.F22_IRST	F-22A
+weapons.adapters.Hercules_Ammo_Pallet	Hercules
+weapons.adapters.Su30_Brahmos_pylon	Su-30|missiles
+weapons.adapters.Su30_DUAL_77	Su-30|missiles
+weapons.adapters.Su30_SAAW_POD	Su-30
+weapons.adapters.f-15ex_pylon1	F-15EX
+weapons.adapters.jas39_PylonM71	JAS39Gripen|bombs
+weapons.adapters.jas39_arakm70b	JAS39Gripen|nurs
+weapons.adapters.jas39_brimstone_triple_rack	JAS39Gripen|missiles
+weapons.adapters.jas39_bru_61	JAS39Gripen|bombs
+weapons.adapters.jas39_spear_triple_rack	JAS39Gripen|missiles
+weapons.adapters.uh60l_lwl12	UH-60L
+weapons.bombs.SU30-KAB-1500T	Su-30
+weapons.bombs.SU30_244N	Su-30
+weapons.bombs.SU30_GBU-38	Su-30
+weapons.bombs.Su30_FAB250M62	Su-30
+weapons.bombs.Su30_FAB500M54	Su-30
+weapons.bombs.Su30_FAB500M62	Su-30
+weapons.bombs.Su30_OFAB100	Su-30
+weapons.bombs.Su30_OFAB250	Su-30
+weapons.bombs.jas39_gbu-10	JAS39Gripen
+weapons.bombs.jas39_gbu-12	JAS39Gripen
+weapons.bombs.jas39_gbu-16	JAS39Gripen
+weapons.containers.A29B_SMOKE-POD	A-29B
+weapons.containers.F22_IRST_PAIR	F-22A
+weapons.containers.F22_Sensor_Pod	F-22A
+weapons.containers.Hercules_Battle_Station	Hercules
+weapons.containers.Hercules_JATO	Hercules
+weapons.containers.SU30_SAP518_L1	Su-30
+weapons.containers.SU30_SAP518_R1	Su-30
+weapons.containers.Su30SM_T220	Su-30SM
+weapons.containers.Su30SM_T2201	Su-30SM
+weapons.containers.Su30_APK_9	Su-30
+weapons.containers.Su30_DAMOCLES	Su-30
+weapons.containers.Su30_ELM2060	Su-30
+weapons.containers.Su30_R73U_BLACK	Su-30
+weapons.containers.{DAP_6_A29B}	A-29B
+weapons.containers.{FN_HMP400_100_A29B}	A-29B
+weapons.containers.{FN_HMP400_200_A29B}	A-29B
+weapons.containers.{FN_HMP400_A29B}	A-29B
+weapons.containers.{GIAT_NC621_APHE_A29B}	A-29B
+weapons.containers.{GIAT_NC621_AP_A29B}	A-29B
+weapons.containers.{GIAT_NC621_HEAP_A29B}	A-29B
+weapons.containers.{GIAT_NC621_HE_A29B}	A-29B
+weapons.containers.{GIAT_NC621_SAPHEI_A29B}	A-29B
+weapons.containers.{Herc_105mm_Howitzer}	Hercules
+weapons.containers.{JAS39_EWS39}	JAS39Gripen
+weapons.containers.{OH-6_M129}	OH-6A
+weapons.droptanks.A-29B TANK	A-29B
+weapons.droptanks.F-15EX Mods	F-15EX
+weapons.droptanks.F22_600gal	F-22A
+weapons.droptanks.F22_LDTP	F-22A
+weapons.droptanks.Hercules_ExtFuelTank	Hercules
+weapons.droptanks.PUCARA TANK	PUCARA
+weapons.missiles.JAS39_RBS15_MK4	JAS39Gripen
+weapons.missiles.POBIT_F16V_AIM120C7	F-16V
+weapons.missiles.POBIT_F16V_AIM120D	F-16V
+weapons.missiles.POBIT_F16V_AIM2000	F-16V
+weapons.missiles.SU30_KH31A	Su-30
+weapons.missiles.Su30_BRAHMOS_S	Su-30
+weapons.missiles.Su30_BRAHMOS_SEAD	Su-30
+weapons.missiles.Su30_CMII	Su-30
+weapons.missiles.Su30_FAB500UMPK	Su-30
+weapons.missiles.Su30_KH-29TE	Su-30
+weapons.missiles.Su30_KH-38MTE	Su-30
+weapons.missiles.Su30_KH-59M	Su-30
+weapons.missiles.Su30_KH29L	Su-30
+weapons.missiles.Su30_KH31AD	Su-30
+weapons.missiles.Su30_KH31P	Su-30
+weapons.missiles.Su30_KH31PD	Su-30
+weapons.missiles.Su30_KH35A	Su-30
+weapons.missiles.Su30_KH35UE	Su-30
+weapons.missiles.Su30_KH36	Su-30
+weapons.missiles.Su30_KH38MAE	Su-30
+weapons.missiles.Su30_KH38MLE	Su-30
+weapons.missiles.Su30_KH_59MK	Su-30
+weapons.missiles.Su30_KH_59MK2	Su-30
+weapons.missiles.Su30_Rudra-M1	Su-30
+weapons.missiles.Su30_SAAW	Su-30
+weapons.missiles.jas39_kepd350_arm	JAS39Gripen
+weapons.missiles.jas39_stormshadow_arm	JAS39Gripen
+weapons.bombs.AH6_SMOKE_BLUE	AH-6
+weapons.bombs.AH6_SMOKE_GREEN	AH-6
+weapons.bombs.AH6_SMOKE_RED	AH-6
+weapons.bombs.AH6_SMOKE_YELLOW	AH-6
+weapons.bombs.OH6_FRAG	OH-6A
+weapons.bombs.OH6_SMOKE_BLUE	OH-6A
+weapons.bombs.OH6_SMOKE_GREEN	OH-6A
+weapons.bombs.OH6_SMOKE_RED	OH-6A
+weapons.bombs.OH6_SMOKE_YELLOW	OH-6A
+weapons.containers.{AH-6_DOORS}	AH-6
+weapons.containers.{AH-6_Door}	AH-6
+weapons.containers.{AH-6_FN_HMP400}	AH-6
+weapons.containers.{AH-6_Gunners}	AH-6
+weapons.containers.{AH6_M134L}	AH-6
+weapons.containers.{AH6_M134R}	AH-6
+weapons.droptanks.ah6_auxtank	AH-6
+weapons.nurs.Mi28NE_BL13L	Mi-28NE
+weapons.nurs.OH6Rocket FFAR	OH-6A
+weapons.adapters.Mi28NE_305E_dual_pylon	Mi-28NE|missiles
+weapons.adapters.Mi28NE_305E_pylon	Mi-28NE|missiles
+weapons.adapters.Mi28NE_BL13L	Mi-28NE|nurs
+weapons.adapters.cargo_oh6_ammo	OH-6A
+weapons.adapters.cargo_oh6_animals	OH-6A
+weapons.adapters.cargo_oh6_fbi	OH-6A
+weapons.adapters.cargo_oh6_fuel	OH-6A
+weapons.adapters.cargo_oh6_mixed	OH-6A
+weapons.adapters.cargo_oh6_mre	OH-6A
+weapons.adapters.cargo_oh6_pax	OH-6A
+weapons.adapters.oh6_cargo_ammo	OH-6A
+weapons.adapters.oh6_cargo_animals	OH-6A
+weapons.adapters.oh6_cargo_crates	OH-6A
+weapons.adapters.oh6_cargo_jerrycans	OH-6A
+weapons.adapters.oh6_cargo_operator	OH-6A
+weapons.adapters.oh6_cargo_pax	OH-6A
+weapons.adapters.oh6_cargo_pigs	OH-6A
+weapons.adapters.oh6_cargo_soldiers	OH-6A
+weapons.bombs.m2000d_gbu-10	M2000D
+weapons.bombs.m2000d_gbu-12	M2000D
+weapons.bombs.m2000d_gbu-16	M2000D
+weapons.bombs.m2000d_gbu-24	M2000D
+weapons.containers.{OH6_Browning_M3P_1}	OH-6A
+weapons.containers.{OH6_Browning_M3P_2}	OH-6A
+weapons.containers.{OH6_Browning_M3P_3}	OH-6A
+weapons.containers.{OH6_FN_HMP_1}	OH-6A
+weapons.containers.{OH6_FN_HMP_2}	OH-6A
+weapons.containers.{OH6_FN_HMP_3}	OH-6A
+weapons.containers.{OH6_GIAT_M261_1}	OH-6A
+weapons.containers.{OH6_GIAT_M261_2}	OH-6A
+weapons.containers.{OH6_GIAT_M261_3}	OH-6A
+weapons.gunmounts.AH-6_Door_Gun	AH-6
+weapons.gunmounts.AH-6_HMP400	AH-6
+weapons.gunmounts.AH-6_M134L	AH-6
+weapons.gunmounts.AH-6_M134R	AH-6
+weapons.missiles.Mi28NE_305E	Mi-28NE
+weapons.missiles.Mi28NE_9M120	Mi-28NE
+weapons.missiles.Mi28NE_9M120F	Mi-28NE
+weapons.missiles.Mi28NE_9M120M	Mi-28NE
+weapons.missiles.Mi28NE_9M220	Mi-28NE
+weapons.missiles.m2000d_aasm_250	M2000D
+weapons.shells.AH-6 7.62x51mm M61	AH-6
+weapons.shells.AH-6 7.62x51mm M62	AH-6
+weapons.shells.AH-6 7.62x51mm M80	AH-6

@@ -3,10 +3,18 @@ using System.Text.Json.Serialization;
 
 namespace FootholdConfigManager;
 
+internal sealed record WeaponDetails(
+    [property: JsonPropertyName("label")] string? Label,
+    [property: JsonPropertyName("aliases")] string[]? Aliases,
+    [property: JsonPropertyName("aircraft")] string[]? Aircraft);
+
 internal sealed record ReleaseWeaponCatalog(
     [property: JsonPropertyName("schema")] int Schema,
     [property: JsonPropertyName("releaseTag")] string ReleaseTag,
-    [property: JsonPropertyName("weaponIds")] string[] WeaponIds)
+    [property: JsonPropertyName("weaponIds")] string[] WeaponIds,
+    [property: JsonPropertyName("metadata")] Dictionary<string, WeaponDetails>? Metadata = null,
+    [property: JsonPropertyName("mounts")] Dictionary<string, Dictionary<string, string[]>>? Mounts = null,
+    [property: JsonPropertyName("supplemental")] Dictionary<string, WeaponDetails>? Supplemental = null)
 {
     internal const string AssetName = "foothold-weapon-catalog.json";
     internal const string CacheName = "weapon-catalog-cache.json";
@@ -24,7 +32,73 @@ internal sealed record ReleaseWeaponCatalog(
             || !catalog.WeaponIds.All(IsWeaponId)
             || catalog.WeaponIds.Distinct(StringComparer.Ordinal).Count() != catalog.WeaponIds.Length)
             throw new InvalidDataException("The weapon catalog is invalid or belongs to a different release.");
+        var ids = catalog.WeaponIds.ToHashSet(StringComparer.Ordinal);
+        if (catalog.Metadata is { } rows)
+            foreach (var (id, info) in rows)
+                if (!ids.Contains(id) && !(IsWeaponId(id) && id.StartsWith("weapons.adapters.", StringComparison.Ordinal))
+                    || !ValidDetails(info))
+                    throw new InvalidDataException("Invalid weapon catalog metadata.");
+        if (catalog.Supplemental is { } supplemental)
+            foreach (var (id, info) in supplemental)
+                if (!IsWeaponId(id) || ids.Contains(id) || catalog.Metadata?.ContainsKey(id) == true || !ValidDetails(info))
+                    throw new InvalidDataException("Invalid supplemental store.");
+        if (catalog.Mounts is not null)
+            foreach (var (id, types) in catalog.Mounts)
+                if (!id.StartsWith("weapons.adapters.", StringComparison.Ordinal) || types is null
+                    || catalog.Metadata?.GetValueOrDefault(id)?.Aircraft is not { } aircraft
+                    || types.Any(t => !IsWeaponId($"weapons.{t.Key}.item") || t.Key.Contains('.')
+                        || !ValidList(t.Value) || t.Value.Except(aircraft, StringComparer.Ordinal).Any()))
+                    throw new InvalidDataException("Invalid weapon catalog adapter links.");
         return catalog;
+
+        static bool ValidDetails(WeaponDetails? info) => info is not null &&
+            (info.Label is null || ValidText(info.Label)) && (info.Aliases is null || ValidList(info.Aliases)) &&
+            (info.Aircraft is null || ValidList(info.Aircraft));
+        static bool ValidText(string s) => !string.IsNullOrWhiteSpace(s) && s.Length <= 320 && !s.Any(char.IsControl);
+        static bool ValidList(string[] list) => list is { Length: <= 256 } && list.All(ValidText);
+    }
+
+    // Both the Publisher and the offline picker build from the same two tab-separated resources.
+    internal static ReleaseWeaponCatalog WithSearchData(ReleaseWeaponCatalog? release)
+    {
+        static IEnumerable<string[]> Rows(string resource)
+        {
+            using var stream = typeof(ReleaseWeaponCatalog).Assembly.GetManifestResourceStream("FootholdConfigManager." + resource)
+                ?? throw new InvalidOperationException($"Missing catalog resource {resource}.");
+            using var reader = new StreamReader(stream);
+            while (reader.ReadLine() is { } line)
+                if (!string.IsNullOrWhiteSpace(line)) yield return line.Split('\t', StringSplitOptions.TrimEntries);
+        }
+
+        var aircraft = Rows("WarehouseWeaponAircraft").ToDictionary(r => r[0], StringComparer.Ordinal);
+        var allowed = release?.WeaponIds.ToHashSet(StringComparer.Ordinal);
+        var metadata = new Dictionary<string, WeaponDetails>(StringComparer.Ordinal);
+        var mounts = new Dictionary<string, Dictionary<string, string[]>>(StringComparer.Ordinal);
+        // Keep optional stock searchable without changing the release's base inventory.
+        var supplemental = new Dictionary<string, WeaponDetails>(StringComparer.Ordinal);
+        bool optional = false;
+        foreach (var row in Rows("WarehouseWeaponIds"))
+        {
+            var id = row[0];
+            if (id == "# Supplemental") { optional = true; continue; }
+            if (id is "weapons.adapters." or "weapons.containers." || metadata.ContainsKey(id)) continue;
+            var outside = allowed is not null && !allowed.Contains(id);
+            bool supplement = outside && !id.StartsWith("weapons.adapters.", StringComparison.Ordinal);
+            if (supplement && !optional) continue;
+            string[]? names = null;
+            if (aircraft.TryGetValue(id, out var links))
+            {
+                // Adapter cells append only the store families actually carried by this aircraft.
+                var cells = links.Skip(1).Select(value => value.Split('|')).ToArray();
+                names = cells.Select(cell => cell[0]).ToArray();
+                var families = cells.SelectMany(cell => cell.Skip(1), (cell, family) => (family, name: cell[0]))
+                    .GroupBy(pair => pair.family).ToDictionary(g => g.Key, g => g.Select(pair => pair.name).ToArray());
+                if (families.Count > 0) mounts.Add(id, families);
+            }
+            if (release is null || optional || row.Length > 1 || names is not null)
+                (supplement ? supplemental : metadata).Add(id, new WeaponDetails(row.ElementAtOrDefault(1), row.Length > 2 ? row[2..] : null, names));
+        }
+        return new(1, release?.ReleaseTag ?? "", release?.WeaponIds ?? metadata.Keys.ToArray(), metadata, mounts, supplemental);
     }
 
     internal static bool IsWeaponId(string? id)

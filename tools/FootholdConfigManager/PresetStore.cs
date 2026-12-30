@@ -102,18 +102,7 @@ internal static class PresetStore
         Action<string> writeConfig)
     {
         ValidateConfigFileName(configFileName);
-        var cleanName = ValidatePresetName(name);
-        var existing = List(instanceId, configFileName);
-        if (existing.Count >= MaximumPresetsPerConfig)
-        {
-            throw new InvalidOperationException(
-                ManagerLocalization.Translate("This config already has {0} presets.", MaximumPresetsPerConfig.ToString(System.Globalization.CultureInfo.InvariantCulture)));
-        }
-
-        if (existing.Any(preset => preset.Name.Equals(cleanName, StringComparison.OrdinalIgnoreCase)))
-        {
-            throw new InvalidOperationException(ManagerLocalization.Translate("A preset named {0} already exists.", cleanName));
-        }
+        var cleanName = ValidateNewPresetName(name, List(instanceId, configFileName));
 
         var presetId = Guid.NewGuid().ToString("N");
         var presetDirectory = Path.Combine(GetPresetsDirectory(instanceId), presetId);
@@ -261,6 +250,23 @@ internal static class PresetStore
     {
         ValidateStoredId(instanceId, () => ManagerLocalization.Translate("The instance ID is invalid."));
         return Path.Combine(InstancesDirectoryPath, instanceId, "Presets");
+    }
+
+    internal static string ValidateNewPresetName(string name, IReadOnlyList<StoredConfigPreset> existing)
+    {
+        var cleanName = ValidatePresetName(name);
+        if (existing.Count >= MaximumPresetsPerConfig)
+        {
+            throw new InvalidOperationException(
+                ManagerLocalization.Translate("This config already has {0} presets.", MaximumPresetsPerConfig.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        }
+
+        if (existing.Any(preset => preset.Name.Equals(cleanName, StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new InvalidOperationException(ManagerLocalization.Translate("A preset named {0} already exists.", cleanName));
+        }
+
+        return cleanName;
     }
 
     private static string ValidatePresetName(string name)

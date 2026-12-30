@@ -389,27 +389,39 @@ internal sealed partial class MainForm : Form
     internal sealed partial class SmoothDataGridView : DataGridView
     {
         internal int CheckboxSize { get; init; }
-        private Dictionary<CheckBoxState, Bitmap>? _checkboxImages;
+        internal int CheckboxStroke { get; init; }
+        private Dictionary<(CheckBoxState State, Color Palette), Bitmap>? _checkboxImages;
 
         internal Rectangle CheckboxBounds(Rectangle cell) =>
             new(cell.X + (cell.Width - CheckboxSize) / 2, cell.Y + (cell.Height - CheckboxSize) / 2, CheckboxSize, CheckboxSize);
 
         internal void PaintGridCheckbox(DataGridViewCellPaintingEventArgs args, bool selected, bool locked)
         {
-            var hovered = IsCellHovered(args.ColumnIndex, args.RowIndex);
+            var contrast = SystemInformation.HighContrast;
+            var hovered = contrast && IsCellHovered(args.ColumnIndex, args.RowIndex);
             var state = selected
                 ? locked ? CheckBoxState.CheckedDisabled : hovered ? CheckBoxState.CheckedHot : CheckBoxState.CheckedNormal
                 : locked ? CheckBoxState.UncheckedDisabled : hovered ? CheckBoxState.UncheckedHot : CheckBoxState.UncheckedNormal;
-            // Windows always paints at its own glyph size. Scale once per state for this grid.
+            var key = (state, contrast ? Color.Empty : InputBackground);
             _checkboxImages ??= new();
-            if (!_checkboxImages.TryGetValue(state, out var image))
+            if (!_checkboxImages.TryGetValue(key, out var image))
             {
-                var native = CheckBoxRenderer.GetGlyphSize(args.Graphics!, state);
-                using var glyph = new Bitmap(native.Width, native.Height);
-                using (var graphics = Graphics.FromImage(glyph))
-                    CheckBoxRenderer.DrawCheckBox(graphics, Point.Empty, state);
-                image = new Bitmap(glyph, CheckboxSize, CheckboxSize);
-                _checkboxImages.Add(state, image);
+                if (contrast)
+                {
+                    var native = CheckBoxRenderer.GetGlyphSize(args.Graphics!, state);
+                    using var glyph = new Bitmap(native.Width, native.Height);
+                    using (var graphics = Graphics.FromImage(glyph))
+                        CheckBoxRenderer.DrawCheckBox(graphics, Point.Empty, state);
+                    image = new Bitmap(glyph, CheckboxSize, CheckboxSize);
+                }
+                else
+                {
+                    // DrawRectangle includes the right and bottom edges.
+                    image = new Bitmap(CheckboxSize + 1, CheckboxSize + 1);
+                    using var graphics = Graphics.FromImage(image);
+                    PaintEquipmentCheckbox(graphics, new Rectangle(0, 0, CheckboxSize, CheckboxSize), CheckboxStroke, selected, locked);
+                }
+                _checkboxImages.Add(key, image);
             }
             args.Graphics!.DrawImageUnscaled(image, CheckboxBounds(args.CellBounds).Location);
         }
@@ -1544,7 +1556,7 @@ internal sealed partial class MainForm : Form
     private ToolbarIconButton? _fileMenuButton;
     private ToolbarIconButton? _instanceMenuButton;
     private Label? _contextPresetLabel;
-    private Label? _contextPresetName;
+    private readonly ComboBox _contextPresetName = new InstanceToolbarComboBox();
     private ToolbarIconButton? _undoButton;
     private ToolbarIconButton? _saveButton;
     private readonly List<Control> _topToolbarButtons = new();
@@ -2411,7 +2423,7 @@ internal sealed partial class MainForm : Form
         if (_toolbarLayout.GetRow(statusActions) != statusRow)
             _toolbarLayout.SetRow(statusActions, statusRow);
         var actionsHeight = wrapStatus ? actionsSize.Height + statusSize.Height : Math.Max(actionsSize.Height, statusSize.Height);
-        var presetLabelWidth = string.IsNullOrWhiteSpace(_contextPresetName?.Text)
+        var presetLabelWidth = _contextPresetName.Items.Count == 0
             ? 0 : HeaderLabelWidth(_contextPresetLabel!, 55);
         var fixedWidth = _instanceLayout.ColumnStyles[0].Width + _instanceLayout.ColumnStyles[2].Width
             + _instanceLayout.ColumnStyles[3].Width + _instanceLayout.ColumnStyles[4].Width
@@ -2501,7 +2513,7 @@ internal sealed partial class MainForm : Form
         _instanceMenuButton!.Font = font;
         _instanceMenuButton.Height = height;
 
-        foreach (var choice in new[] { _instanceBox, _configVariantBox })
+        foreach (var choice in new[] { _instanceBox, _configVariantBox, _contextPresetName })
         {
             choice.Font = font;
             choice.Margin = new Padding(3, 0, 3, 0);
@@ -2586,19 +2598,6 @@ internal sealed partial class MainForm : Form
         return button;
     }
 
-    private sealed class PresetNameLabel : Label
-    {
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            var bounds = ClientRectangle;
-            if (bounds.Width > 1 && bounds.Height > 1)
-            {
-                InputChrome.DrawFrame(e.Graphics, bounds, InputBackground, ControlBorderColor, DeviceDpi / 96f);
-            }
-            base.OnPaint(e);
-        }
-    }
-
     private Control BuildInstanceBar()
     {
         var panel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 9, BackColor = MainBackground };
@@ -2647,16 +2646,12 @@ internal sealed partial class MainForm : Form
         panel.Controls.Add(_presetsButton, 7, 0);
         _contextPresetLabel = MakeLabel("Preset");
         _shellLanguage.Bind(text => _contextPresetLabel.Text = text, "Preset");
-        _contextPresetName = new PresetNameLabel
-        {
-            TextAlign = ContentAlignment.MiddleLeft,
-            Dock = DockStyle.Top,
-            ForeColor = PrimaryTextColor,
-            BackColor = MainBackground,
-            AutoEllipsis = true,
-            Padding = new Padding(8, 0, 8, 0),
-            Margin = new Padding(3, 0, 3, 0)
-        };
+        _contextPresetName.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        _contextPresetName.DropDownStyle = ComboBoxStyle.DropDownList;
+        StyleInput(_contextPresetName);
+        _contextPresetName.DropDown += (_, _) =>
+            _contextPresetName.DropDownWidth = GetComboBoxDropDownWidth(_contextPresetName);
+        _contextPresetName.SelectionChangeCommitted += (_, _) => SwitchToolbarPreset();
         _shellLanguage.Bind(text => _contextPresetName.AccessibleName = text, "Applied preset");
         panel.Controls.Add(_contextPresetLabel, 5, 0);
         panel.Controls.Add(_contextPresetName, 6, 0);
@@ -8194,10 +8189,8 @@ internal sealed partial class MainForm : Form
             }
         }
 
-        var fallback = presets[0];
-        profile.ActivePresetIds[configFileName] = fallback.Id;
-        _settings.Save();
-        return fallback;
+        // An instance-only save deliberately leaves the live Config independent of every preset.
+        return null;
     }
 
     private void SetActivePreset(
@@ -8252,34 +8245,58 @@ internal sealed partial class MainForm : Form
             SetPresetToolbarHelp(() => needsConfig
                 ? ManagerLocalization.Translate("Open a config first.")
                 : ManagerLocalization.Translate("Add or select an instance before storing presets."));
-            ShowContextPreset(null);
+            ShowContextPreset(Array.Empty<StoredConfigPreset>(), null);
             return;
         }
 
         var configFileName = GetCurrentConfigFileName(_document);
         var presets = PresetStore.List(EnsureInstanceId(profile), configFileName);
         var active = GetActivePreset(profile, configFileName, presets);
-        RefreshPresetButtonState(configFileName, active);
+        RefreshPresetButtonState(configFileName, presets, active);
     }
 
-    private void RefreshPresetButtonState(string configFileName, StoredConfigPreset? active)
+    private void RefreshPresetButtonState(string configFileName, IReadOnlyList<StoredConfigPreset> presets, StoredConfigPreset? active)
     {
-        ShowContextPreset(active?.Name);
+        ShowContextPreset(presets, active);
         SetPresetToolbarHelp(() => active is null
             ? ManagerLocalization.Translate("Store the current {0} config as a preset.", GetLocalizedConfigVariantLabel(configFileName))
             : ManagerLocalization.Translate("Active {0} preset: {1}", GetLocalizedConfigVariantLabel(configFileName), active.Name));
     }
 
-    private void ShowContextPreset(string? name)
+    private void ShowContextPreset(IReadOnlyList<StoredConfigPreset> presets, StoredConfigPreset? active)
     {
-        if (_contextPresetLabel is null || _contextPresetName is null)
-            return;
+        if (_contextPresetLabel is null) return;
 
-        var visible = !string.IsNullOrWhiteSpace(name);
-        _contextPresetName.Text = name ?? "";
-        _contextPresetName.Visible = _contextPresetLabel.Visible = visible;
+        _contextPresetName.BeginUpdate();
+        try
+        {
+            _contextPresetName.Items.Clear();
+            if (active is null && presets.Count > 0)
+                _contextPresetName.Items.Add(ManagerLocalization.Translate("Instance only"));
+            foreach (var preset in presets)
+            {
+                var item = new PresetListItem(preset, preset.Id == active?.Id);
+                var index = _contextPresetName.Items.Add(item);
+                if (item.IsActive) _contextPresetName.SelectedIndex = index;
+            }
+            if (active is null && presets.Count > 0) _contextPresetName.SelectedIndex = 0;
+        }
+        finally
+        {
+            _contextPresetName.EndUpdate();
+        }
+        _contextPresetName.Visible = _contextPresetLabel.Visible = presets.Count > 0;
         SetToolbarHelp(_contextPresetName, _contextPresetName.Text);
         LayoutPreviewHeader();
+    }
+
+    private void SwitchToolbarPreset()
+    {
+        if (_contextPresetName.SelectedItem is not PresetListItem { IsActive: false } item) return;
+        var profile = FindCurrentInstanceProfile();
+        if (_configLoadingOperation || _remoteConfigSaving || profile is null ||
+            !SwitchToPreset(profile, item.Preset))
+            RefreshPresetButtonState();
     }
 
     private bool SwitchToPreset(ServerProfileSettings profile, StoredConfigPreset preset)
@@ -8404,6 +8421,12 @@ internal sealed partial class MainForm : Form
             return true;
         }
 
+        return TrySyncPresetFromLive(configPath, active, out presetName, out error);
+    }
+
+    private bool TrySyncPresetFromLive(string configPath, StoredConfigPreset active, out string? presetName, out string? error)
+    {
+        error = null;
         try
         {
             PresetStore.ReplaceConfig(active, targetPath =>
@@ -8606,6 +8629,7 @@ internal sealed partial class MainForm : Form
 
         var instanceId = EnsureInstanceId(profile);
         var configFileName = GetCurrentConfigFileName(_document);
+        var presetFont = GetConfigValueFont(2.4f);
         using var dialog = new ManagerDialog(_uiZoomPercent)
         {
             Text = ManagerLocalization.Translate("Presets — {0}", profile.Name),
@@ -8613,9 +8637,7 @@ internal sealed partial class MainForm : Form
             FormBorderStyle = FormBorderStyle.Sizable,
             MinimizeBox = false,
             MaximizeBox = false,
-            ClientSize = FittedDialogClientSize(720, 410, 620, 350),
-            MinimumSize = FittedDialogMinimumSize(620, 350),
-            Font = Font,
+            Font = presetFont,
             BackColor = MainBackground,
             ForeColor = PrimaryTextColor
         };
@@ -8628,13 +8650,15 @@ internal sealed partial class MainForm : Form
             Padding = new Padding(Zoomed(12)),
             BackColor = MainBackground
         };
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, Zoomed(56)));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, Math.Max(Zoomed(76), presetFont.Height * 2 + Zoomed(14))));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, Zoomed(56)));
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         dialog.Controls.Add(root);
 
         var summaryLabel = new Label
         {
+            AutoEllipsis = true,
+            UseMnemonic = false,
             Dock = DockStyle.Fill,
             TextAlign = ContentAlignment.MiddleLeft,
             BackColor = MainBackground,
@@ -8658,10 +8682,24 @@ internal sealed partial class MainForm : Form
         var presetList = new ListBox
         {
             Dock = DockStyle.Fill,
+            Font = presetFont,
+            DrawMode = DrawMode.OwnerDrawFixed,
+            ItemHeight = Math.Max(Zoomed(46), presetFont.Height + Zoomed(12)),
             IntegralHeight = false,
             HorizontalScrollbar = true,
             BackColor = EditorBackground,
             ForeColor = PrimaryTextColor
+        };
+        presetList.DrawItem += (_, e) =>
+        {
+            if (e.Index < 0 || e.Index >= presetList.Items.Count) return;
+            var selected = e.State.HasFlag(DrawItemState.Selected);
+            using var brush = new SolidBrush(selected ? SelectionBackground : EditorBackground);
+            e.Graphics.FillRectangle(brush, e.Bounds);
+            var bounds = Rectangle.Inflate(e.Bounds, -Zoomed(6), 0);
+            TextRenderer.DrawText(e.Graphics, presetList.GetItemText(presetList.Items[e.Index]), presetFont,
+                bounds, selected ? SelectionText : PrimaryTextColor,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
         };
         content.Controls.Add(FrameManagerList(presetList), 0, 0);
 
@@ -8678,13 +8716,10 @@ internal sealed partial class MainForm : Form
 
         Button AddActionButton(string text, EventHandler handler)
         {
-            var button = new PreviewButton
-            {
-                Text = text,
-                Anchor = AnchorStyles.Left | AnchorStyles.Right,
-                Margin = new Padding(0, 0, 0, Zoomed(7))
-            };
-            SizeDialogButton(button, 205);
+            var button = MakeManagerDialogButton(text, 380, presetFont, _uiZoomPercent);
+            button.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            button.Margin = new Padding(0, 0, 0, Zoomed(7));
+            button.Height = Math.Max(button.Height, Zoomed(52));
             actionColumn.Width = Math.Max(actionColumn.Width,
                 button.Width + button.Margin.Horizontal + actions.Padding.Horizontal + actions.Margin.Horizontal +
                 SystemInformation.VerticalScrollBarWidth);
@@ -8699,6 +8734,7 @@ internal sealed partial class MainForm : Form
         Button renameButton = null!;
         Button deleteButton = null!;
         Button importLegacyButton = null!;
+        var hasLegacyPresets = PresetStore.HasLegacyPresetFiles();
 
         switchButton = AddActionButton(ManagerLocalization.Translate("Switch to preset"), (_, _) =>
         {
@@ -8762,6 +8798,8 @@ internal sealed partial class MainForm : Form
                 }
 
                 PresetStore.ReplaceConfig(item.Preset, WriteCurrentConfigSnapshot);
+                if (!presetList.Items.Cast<PresetListItem>().Any(preset => preset.IsActive))
+                    SetActivePreset(profile, configFileName, item.Preset);
                 RefreshList(item.Preset.Id);
                 SetStatus(ManagerLocalization.Translate("Updated preset: {0}.", item.Preset.Name));
             }
@@ -8857,12 +8895,10 @@ internal sealed partial class MainForm : Form
             Padding = new Padding(0, Zoomed(10), 0, 0),
             BackColor = MainBackground
         };
-        var closeButton = new PreviewButton
-        {
-            Text = ManagerLocalization.Translate("Close"),
-            DialogResult = DialogResult.Cancel
-        };
-        SizeDialogButton(closeButton);
+        footer.AutoSize = true;
+        var closeButton = MakeManagerDialogButton(ManagerLocalization.Translate("Close"), 137, presetFont, _uiZoomPercent);
+        closeButton.Height = Math.Max(closeButton.Height, Zoomed(48));
+        closeButton.DialogResult = DialogResult.Cancel;
         footer.Controls.Add(closeButton);
         root.Controls.Add(footer, 0, 2);
         dialog.CancelButton = closeButton;
@@ -8873,6 +8909,7 @@ internal sealed partial class MainForm : Form
             var active = GetActivePreset(profile, configFileName, presets);
             selectedPresetId ??= (presetList.SelectedItem as PresetListItem)?.Preset.Id ?? active?.Id;
             presetList.Items.Clear();
+            presetList.HorizontalExtent = 0;
             var selectedIndex = -1;
             foreach (var preset in presets)
             {
@@ -8880,6 +8917,8 @@ internal sealed partial class MainForm : Form
                     preset,
                     active is not null && preset.Id.Equals(active.Id, StringComparison.OrdinalIgnoreCase));
                 var index = presetList.Items.Add(item);
+                presetList.HorizontalExtent = Math.Max(presetList.HorizontalExtent,
+                    TextRenderer.MeasureText(item.ToString(), presetFont).Width + Zoomed(16));
                 if (!string.IsNullOrWhiteSpace(selectedPresetId) &&
                     preset.Id.Equals(selectedPresetId, StringComparison.OrdinalIgnoreCase))
                 {
@@ -8897,11 +8936,11 @@ internal sealed partial class MainForm : Form
                 ? ManagerLocalization.Translate("{0} presets for {1}{2}{3} of {4} stored.", variantLabel, profile.Name, Environment.NewLine, count, limit)
                 : ManagerLocalization.Translate("{0} presets for {1}{2}{3} of {4} stored. Active: {5}.", variantLabel, profile.Name, Environment.NewLine, count, limit, active.Name);
             storeButton.Enabled = presets.Count < PresetStore.MaximumPresetsPerConfig;
-            importLegacyButton.Visible = PresetStore.HasLegacyPresetFiles();
+            importLegacyButton.Visible = hasLegacyPresets;
             importLegacyButton.Enabled =
-                importLegacyButton.Visible && presets.Count < PresetStore.MaximumPresetsPerConfig;
+                hasLegacyPresets && presets.Count < PresetStore.MaximumPresetsPerConfig;
             RefreshActionStates();
-            RefreshPresetButtonState(configFileName, active);
+            RefreshPresetButtonState(configFileName, presets, active);
         }
 
         void RefreshActionStates()
@@ -8922,8 +8961,12 @@ internal sealed partial class MainForm : Form
             }
         };
 
-        ApplyDialogChrome(dialog);
         RefreshList();
+        var actionWidth = (int)Math.Ceiling(actionColumn.Width * UiZoomBaselinePercent / _uiZoomPercent);
+        dialog.MinimumSize = FittedDialogMinimumSize(actionWidth + 270, 395);
+        dialog.ClientSize = FittedDialogClientSize(actionWidth + 492, hasLegacyPresets ? 556 : 496);
+        ApplyDialogChrome(dialog);
+        dialog.ApplyCaption();
         dialog.ShowDialog(this);
     }
 
@@ -11009,8 +11052,10 @@ internal sealed partial class MainForm : Form
             _showAdvanced.Checked = false;
         }
 
+        // A preset reload with the same toolbar must not replay the intermediate zoom sizes.
+        var needsLayout = !Visible || _showAdvanced.Visible != visible;
         _showAdvanced.Visible = visible;
-        ApplyZoomLayoutSizes();
+        if (needsLayout) ApplyZoomLayoutSizes();
     }
 
     private List<string> OrderCategoryNames(IEnumerable<string> names)
@@ -14948,7 +14993,7 @@ internal sealed partial class MainForm : Form
     }
 
     private void DeactivateStringListItemRow(ConfigStringListTable table, DataGridView? activeGrid, DataGridView? inactiveGrid,
-        StringListBucketItem? bucket = null)
+        StringListBucketItem? bucket = null, bool selectMovedItem = true)
     {
         if (_document is null || activeGrid is null || inactiveGrid is null) return;
         bucket ??= GetBucketItem(activeGrid, activeGrid.CurrentCellAddress.Y);
@@ -14989,7 +15034,7 @@ internal sealed partial class MainForm : Form
             }
 
             RefreshStringListGrids(activeGrid, inactiveGrid, table);
-            SelectBucketRowByValue(inactiveGrid, itemValue);
+            if (selectMovedItem) SelectBucketRowByValue(inactiveGrid, itemValue);
             SetUndoAction(UndoDescription("Ui.Undo.CommentItem", itemValue), () =>
             {
                 _document.ActivateStringListValue(table, itemValue, _stringListCatalog.GetValues(_document, table.Key));
@@ -15009,7 +15054,7 @@ internal sealed partial class MainForm : Form
     }
 
     private void ActivateStringListItemRow(ConfigStringListTable table, DataGridView? activeGrid, DataGridView? inactiveGrid,
-        StringListBucketItem? bucket = null)
+        StringListBucketItem? bucket = null, bool selectMovedItem = true)
     {
         if (_document is null || activeGrid is null || inactiveGrid is null) return;
         bucket ??= GetBucketItem(inactiveGrid, inactiveGrid.CurrentCellAddress.Y);
@@ -15033,7 +15078,7 @@ internal sealed partial class MainForm : Form
             }
 
             RefreshStringListGrids(activeGrid, inactiveGrid, table);
-            SelectBucketRowByValue(activeGrid, itemValue);
+            if (selectMovedItem) SelectBucketRowByValue(activeGrid, itemValue);
             RequiredValueResolution? preparedRemoval = null;
             SetUndoAction(UndoDescription("Ui.Undo.ActivateItem", itemValue), () =>
             {
@@ -15245,6 +15290,7 @@ internal sealed partial class MainForm : Form
         {
             Tag = key,
             CheckboxSize = GridCheckboxSize,
+            CheckboxStroke = Zoomed(2),
             Dock = DockStyle.Fill,
             AllowUserToAddRows = false,
             AllowUserToDeleteRows = false,
@@ -15964,8 +16010,15 @@ internal sealed partial class MainForm : Form
         dialog.Controls.Add(okButton);
         dialog.Controls.Add(cancelButton);
 
+        // FitManagerDialog needs both buttons before the caption is added.
         dialog.AcceptButton = okButton;
         dialog.CancelButton = cancelButton;
+        dialog.Load += (_, _) =>
+        {
+            // The Manager caption reparents these buttons during Load, clearing the form's key bindings.
+            dialog.AcceptButton = okButton;
+            dialog.CancelButton = cancelButton;
+        };
         dialog.Shown += (_, _) =>
         {
             textBox.Focus();
@@ -25751,6 +25804,97 @@ internal sealed partial class MainForm : Form
         }
     }
 
+    private enum PresetSaveAction { Cancel, InstanceOnly, Update, Create }
+
+    private PresetSaveAction PromptPresetSave(string instanceName, string presetName, bool canCreate)
+    {
+        var font = GetConfigValueFont(2f);
+        using var dialog = new ManagerDialog(_uiZoomPercent)
+        {
+            Text = ManagerLocalization.Translate("Save configuration"),
+            StartPosition = FormStartPosition.CenterParent,
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            MinimizeBox = false,
+            MaximizeBox = false,
+            Font = font
+        };
+        var layout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Padding = new Padding(Zoomed(16))
+        };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        dialog.Controls.Add(layout);
+        var heading = new Label
+        {
+            Text = ManagerLocalization.Translate("Save changes to {0}", instanceName),
+            Font = GetConfigValueFont(2.4f, FontStyle.Bold), UseMnemonic = false,
+            Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true,
+            Margin = new Padding(0, 0, 0, Zoomed(8))
+        };
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, heading.Font.Height + Zoomed(18)));
+        layout.Controls.Add(heading, 0, 0);
+
+        using var help = new EditorHelpToolTip
+        {
+            AutoPopDelay = _toolTip.AutoPopDelay, InitialDelay = _toolTip.InitialDelay,
+            ReshowDelay = _toolTip.ReshowDelay, ShowAlways = _toolTip.ShowAlways
+        };
+        void SetHelp(Button button, string text)
+        {
+            button.AccessibleDescription = text;
+            help.SetToolTip(button.Enabled ? button : button.Parent!, text);
+        }
+
+        var action = PresetSaveAction.Cancel;
+        Button AddChoice(string text, PresetSaveAction choice, int row, bool enabled = true)
+        {
+            var button = MakeManagerDialogButton(text, 96, font, _uiZoomPercent);
+            button.UseMnemonic = false;
+            button.Dock = DockStyle.Fill;
+            button.MinimumSize = Size.Empty;
+            button.Margin = new Padding(0, Zoomed(4), 0, Zoomed(4));
+            button.DialogResult = DialogResult.OK;
+            button.Click += (_, _) => action = choice;
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, button.Height + Zoomed(14)));
+            if (enabled)
+                layout.Controls.Add(button, 0, row);
+            else
+            {
+                // Disabled buttons don't receive hover events. Keep the same bounds for the help target.
+                var target = new Panel { Dock = DockStyle.Fill, Margin = button.Margin };
+                button.Enabled = false;
+                target.Controls.Add(button);
+                target.MouseEnter += (_, _) => help.ShowFor(target, button.AccessibleDescription!);
+                target.MouseLeave += (_, _) => help.HideFor(target);
+                layout.Controls.Add(target, 0, row);
+            }
+            return button;
+        }
+        var instanceOnly = AddChoice(ManagerLocalization.Translate("Save instance only"), PresetSaveAction.InstanceOnly, 1);
+        var update = AddChoice(ManagerLocalization.Translate("Update preset “{0}”", presetName), PresetSaveAction.Update, 2);
+        var create = AddChoice(ManagerLocalization.Translate("Save as new preset..."), PresetSaveAction.Create, 3, canCreate);
+        SetHelp(instanceOnly, ManagerLocalization.Translate("Save your changes to {0}’s Config. All stored presets remain unchanged, and the active preset is deselected.", instanceName));
+        SetHelp(update, ManagerLocalization.Translate("Save your changes to {0}’s Config and overwrite the existing “{1}” preset with these settings.", instanceName, presetName));
+        SetHelp(create, canCreate
+            ? ManagerLocalization.Translate("Save your changes to {0}’s Config and create a new active preset. Your existing presets remain unchanged.", instanceName)
+            : ManagerLocalization.Translate("You have reached the limit of {0} presets. Delete an existing preset before creating another.", PresetStore.MaximumPresetsPerConfig));
+
+        var cancel = MakeManagerDialogButton(ManagerLocalization.Translate("Cancel"), 106, font, _uiZoomPercent);
+        cancel.Anchor = AnchorStyles.Right | AnchorStyles.Bottom;
+        cancel.Margin = Padding.Empty;
+        cancel.DialogResult = DialogResult.Cancel;
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, cancel.Height + Zoomed(14)));
+        layout.Controls.Add(cancel, 0, 4);
+        SetHelp(cancel, ManagerLocalization.Translate("Return to editing without saving. Your unsaved changes are kept."));
+        dialog.AcceptButton = instanceOnly;
+        dialog.CancelButton = cancel;
+        var width = Math.Max(Zoomed(552), TextRenderer.MeasureText(update.Text, font).Width + Zoomed(80));
+        dialog.ClientSize = new Size(Math.Min(width, Screen.FromControl(this).WorkingArea.Width - Zoomed(52)),
+            layout.Padding.Vertical + (int)layout.RowStyles.Cast<RowStyle>().Sum(row => row.Height));
+        ApplyDialogChrome(dialog);
+        return dialog.ShowDialog(this) == DialogResult.OK ? action : PresetSaveAction.Cancel;
+    }
+
     private void SaveConfig()
     {
         _lastConfigSaveSucceeded = false;
@@ -25799,6 +25943,28 @@ internal sealed partial class MainForm : Form
         try
         {
             var savedPath = _document.Path;
+            var profile = FindInstanceProfileForConfig(savedPath);
+            var configFileName = Path.GetFileName(savedPath);
+            var action = PresetSaveAction.InstanceOnly;
+            string? newName = null;
+            StoredConfigPreset? active = null;
+            if (profile is not null)
+            {
+                var presets = PresetStore.List(EnsureInstanceId(profile), configFileName);
+                active = GetActivePreset(profile, configFileName, presets);
+                if (active is not null)
+                {
+                    action = PromptPresetSave(profile.Name, active.Name, presets.Count < PresetStore.MaximumPresetsPerConfig);
+                    if (action == PresetSaveAction.Cancel) return;
+                    if (action == PresetSaveAction.Create)
+                    {
+                        var name = PromptForText("Store Preset", "Preset name", "", "Store");
+                        if (string.IsNullOrWhiteSpace(name)) return;
+                        newName = PresetStore.ValidateNewPresetName(name, presets);
+                    }
+                }
+            }
+
             DuplicateTableRepairResult? duplicateRepair = null;
             if (duplicateTables.Count > 0)
             {
@@ -25823,10 +25989,36 @@ internal sealed partial class MainForm : Form
                     ManagerLocalization.Lookup("Ui.NewReview.SaveAfterConfigFailed", ex.Message);
             }
 
-            var presetSynced = TrySyncActivePresetFromLive(
-                savedPath,
-                out var activePresetName,
-                out var presetSyncError);
+            string? activePresetName = null;
+            string? presetSyncError = null;
+            var presetSynced = true;
+            if (profile is not null && active is not null)
+            {
+                if (action == PresetSaveAction.Update)
+                {
+                    presetSynced = TrySyncPresetFromLive(savedPath, active, out activePresetName, out presetSyncError);
+                }
+                else
+                {
+                    try
+                    {
+                        StoredConfigPreset? created = null;
+                        if (newName is not null)
+                        {
+                            created = PresetStore.Create(profile.Id, configFileName, newName,
+                                path => File.Copy(savedPath, path, overwrite: false));
+                            activePresetName = created.Name;
+                        }
+                        SetActivePreset(profile, configFileName, created);
+                    }
+                    catch (Exception ex)
+                    {
+                        activePresetName = newName ?? active.Name;
+                        presetSynced = false;
+                        presetSyncError = ex.Message;
+                    }
+                }
+            }
             _undoCollapseGeneration++;
             if (duplicateRepair is null)
             {

@@ -118,7 +118,7 @@ internal sealed partial class MainForm
         CachedAiFlightRoles()?.Editors.GetValueOrDefault(entry.ParentKey)?.RefreshEntry(entry, verifyVisibility);
 
     private static void PaintAiFlightCell(SmoothDataGridView grid, DataGridViewCellPaintingEventArgs args,
-        Font font, bool enabled, bool canToggle, bool hovered, bool selected, int checkboxSize, int checkboxStroke,
+        Font font, bool enabled, bool canToggle, bool hovered, bool selected,
         string? pending, Font badgeFont, Size badgeSize, int badgeRadius, int badgeGap, string? caption = null)
     {
         var graphics = args.Graphics!;
@@ -134,18 +134,7 @@ internal sealed partial class MainForm
         if (args.ColumnIndex == 0)
         {
             graphics.DrawLine(edge, bounds.Left, bounds.Top, bounds.Left, bounds.Bottom - 1);
-            if (canToggle && !contrast)
-            {
-                using var checkboxBorder = new Pen(BorderColor);
-                PaintEquipmentCheckbox(graphics, bounds, checkboxSize, checkboxStroke, enabled, checkboxBorder);
-            }
-            else
-            {
-                var state = enabled ? ButtonState.Checked : ButtonState.Normal;
-                if (!canToggle) state |= ButtonState.Inactive;
-                ControlPaint.DrawCheckBox(graphics, new Rectangle(bounds.X + (bounds.Width - checkboxSize) / 2,
-                    bounds.Y + (bounds.Height - checkboxSize) / 2, checkboxSize, checkboxSize), state);
-            }
+            grid.PaintGridCheckbox(args, enabled, !canToggle || !grid.Enabled);
         }
         else if (bounds.Width > 18)
         {
