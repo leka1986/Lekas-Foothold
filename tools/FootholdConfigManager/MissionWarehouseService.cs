@@ -21,7 +21,8 @@ internal static class MissionWarehouseService
         ("Foothold_Sinai_Extended_", "Sinai Extended"), ("Foothold_Sinai_North_", "Sinai North"),
         ("Foothold_Normandy_", "Normandy WWII") ];
     private static readonly UTF8Encoding Utf8 = new(false, true);
-    internal sealed record WarehouseReferences(HashSet<long> Airports, HashSet<long> Units, HashSet<long> Groups);
+    internal sealed record WarehouseReferences(HashSet<long> Airports, HashSet<long> Units, HashSet<long> Groups,
+        HashSet<(long Id, string Type)> Links);
     internal sealed record UnitIdentity(string Name, string Type, string Coalition);
     internal sealed record GroupIdentity(string Name, string Coalition);
     internal sealed record MissionReferences(string Theatre, Dictionary<long, UnitIdentity> Units, Dictionary<long, GroupIdentity> Groups);
@@ -141,7 +142,8 @@ internal static class MissionWarehouseService
             sourceMission = ReadMember(mission, limits.MemberBytes, token);
             sourceWarehouses = ReadMember(warehouses, limits.MemberBytes, token);
         }
-        var references = ReadWarehouseReferences(sourceWarehouses, token);
+        // Check the source's dynamic assignments against both missions, even when group names and IDs match.
+        var references = ReadWarehouseReferences(sourceWarehouses, token, links: []);
         var missionReferences = ReadMissionReferences(sourceMission, references, token);
         token.ThrowIfCancellationRequested();
         return new(identity, sourceWarehouses, Convert.ToHexString(SHA256.HashData(sourceWarehouses)), references, missionReferences);
@@ -416,7 +418,7 @@ internal static class MissionWarehouseService
                 throw new InvalidDataException("The warehouses member contains a nonliteral expression. No mission code is executed.");
             if (node is UnaryExpressionSyntax unary) _ = WeatherLua.Read(unary);
         }
-        return new(airports, units, groups);
+        return new(airports, units, groups, links ?? []);
     }
 
     private static MissionReferences ReadMissionReferences(byte[] bytes, WarehouseReferences wanted, CancellationToken token)
@@ -424,6 +426,7 @@ internal static class MissionWarehouseService
         var mission = ReadRoot(bytes, "mission");
         var theatre = Text(Field(mission, "theatre"), "theatre");
         var units = new Dictionary<long, UnitIdentity>(); var groups = new Dictionary<long, GroupIdentity>();
+        var missing = wanted.Links.ToHashSet();
         var coalition = Table(Field(mission, "coalition"), "coalition");
         foreach (var side in coalition.Fields)
         {
@@ -437,6 +440,7 @@ internal static class MissionWarehouseService
                 if (MissionWeather.FieldValue(category) is not TableConstructorExpressionSyntax categoryTable) continue;
                 var groupValue = Field(categoryTable, "group", optional: true);
                 if (groupValue is null) continue;
+                var flight = MissionWeather.FieldName(category) is "plane" or "helicopter";
                 foreach (var groupField in Table(groupValue, "group").Fields)
                 {
                     var group = Table(MissionWeather.FieldValue(groupField), "group");
@@ -449,12 +453,19 @@ internal static class MissionWarehouseService
                     {
                         var unit = Table(MissionWeather.FieldValue(unitField), "unit");
                         var unitId = Id(Field(unit, "unitId"), "unitId");
+                        if (flight && wanted.Groups.Contains(groupId))
+                            missing.Remove((groupId, Text(Field(unit, "type"), "aircraft type")));
                         if (wanted.Units.Contains(unitId) && !units.TryAdd(unitId,
                             new(Text(Field(unit, "name"), "unit name"), Text(Field(unit, "type"), "unit type"), sideName)))
                             throw new InvalidDataException("A referenced warehouse unit ID occurs more than once.");
                     }
                 }
             }
+        }
+        if (missing.Count != 0)
+        {
+            var link = missing.First();
+            throw new InvalidDataException($"The older warehouses need aircraft {link.Type} in group {link.Id}. Use the new warehouses or choose another source.");
         }
         return new(theatre, units, groups);
     }
