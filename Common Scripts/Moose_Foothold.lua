@@ -473,6 +473,7 @@ Sea_King="S-61",
 UCAV="WingLoong",
 Reaper="MQ-9",
 Predator="MQ-1A",
+["Super Sabre"]="F-100D",
 }
 }
 ENUMS.Link16Power={
@@ -3236,6 +3237,8 @@ if string.find(typename,"ka-50",1,true)then
 return"Shark"
 elseif string.find(typename,"a-50",1,true)then
 return"Mainstay"
+elseif typename=="e-2c"then
+return"Hawkeye"
 end
 for name,value in pairs(ENUMS.ReportingName.NATO)do
 local svalue=string.lower(value)
@@ -59805,27 +59808,42 @@ return self
 end
 function MANTIS:_CheckAnyEWRAlive()
 self:T(self.lid.."_CheckAnyEWRAlive")
+if self.AWACS_Prefix then
+local awacs=GROUP:FindByName(self.AWACS_Prefix)
+if awacs and awacs:IsAlive()then return true end
+end
 for _,group in pairs(self.EWR_Group:GetSet())do
-if group and group:IsAlive()then
 local name=group:GetName()
-local isewr=self._navyRoles and self._navyRoles[name]=="EWR"or false
-if not isewr then
+if(self._navyRoles and self._navyRoles[name]=="EWR")or
+(self.AWACS_Prefix and name:find(self.AWACS_Prefix.."_SECONDARY",1,true)==1)then
+if group:IsAlive()then return true end
+else
 for _,prefix in pairs(self.EWR_Templates_Prefix or{})do
 if string.find(name,prefix,1,true)then
-isewr=true
+local native=group:GetDCSObject()
+if native and group:IsAlive(native)then
+-- DCS hasSensors includes other vehicles in the group. Cache the actual radar.
+local cache=group:GetProperty("MANTIS_EWR")
+if cache and cache.object==native then
+local radar=cache.radar
+if not radar and native:getSize()==cache.size then break end
+if radar and radar:isExist()and radar:getLife()>0 and radar:isActive()then return true end
+end
+local complete=true
+for _,unit in ipairs(native:getUnits())do
+if unit:hasAttribute("EWR")or unit:hasAttribute("SAM SR")then
+if unit:isActive()and unit:getLife()>0 then
+group:SetProperty("MANTIS_EWR",{object=native,radar=unit})
+return true
+end
+complete=false
+end
+end
+if complete then group:SetProperty("MANTIS_EWR",{object=native,size=native:getSize()})end
+end
 break
 end
 end
-end
-if isewr then
-return true
-end
-end
-end
-if self.AWACS_Prefix then
-local awacs=GROUP:FindByName(self.AWACS_Prefix)
-if awacs and awacs:IsAlive()then
-return true
 end
 end
 return false
@@ -59955,7 +59973,7 @@ end
 end
 return set
 end
-function MANTIS:_CheckObjectInZone(dectset,samcoordinate,radius,height,dlink,contactSnapshot,closeRadius,zoneResults,nearest)
+function MANTIS:_CheckObjectInZone(dectset,samcoordinate,radius,height,dlink,contactSnapshot,closeRadius,zoneResults,nearest,coverage)
 if BASE.Debug and _TraceOnOff==true then self:T(self.lid.."_CheckObjectInZone") end
 local rad=radius or self.checkradius
 local set=dectset
@@ -60029,6 +60047,7 @@ end
 if targetdistance<=rad and zonecheck==true and nofriendlies==true then
 if nearest then
 detectedDistance=detectedDistance or targetdistance
+if coverage then coverage[coord]=true end
 if not nearestDistance or targetdistance<nearestDistance then nearestDistance=targetdistance end
 else
 if not closeRadius then
@@ -61001,6 +61020,9 @@ local instatusgreen=0
 local activeshorads=0
 local SEADactive=0
 local candidates={}
+local compete=limit>0 and #samset>limit and(samset==self.SAM_Table_Long or samset==self.SAM_Table_Medium)
+local collect=compete and dlink and contactSnapshot and #contactSnapshot>1
+local available=0
 for _,_data in pairs(samset)do
 local samcoordinate=_data[2]
 local name=_data[1]
@@ -61029,8 +61051,11 @@ samalive=DCSGroup and samgroup:IsAlive(DCSGroup)or false
 end
 local ammo=samalive and samgroup:GetProperty("MANTIS_AMMO")
 local IsInZone,Distance,CloseThreat,Nearest=false,0,false,nil
+local battery=not navalparent and(_data[6]==MANTIS.SamType.MEDIUM or _data[6]==MANTIS.SamType.LONG)
+local coverage
 if samalive and not(ammo and(ammo.trLost or ammo.canSleep and ammo.empty))then
-IsInZone,Distance,CloseThreat,Nearest=self:_CheckObjectInZone(detset,samcoordinate,radius,height,dlink,contactSnapshot,not shortsam and limit>0 and radius*0.5 or nil,zoneResults,true)
+if collect and battery then coverage={}end
+IsInZone,Distance,CloseThreat,Nearest=self:_CheckObjectInZone(detset,samcoordinate,radius,height,dlink,contactSnapshot,not shortsam and limit>0 and radius*0.5 or nil,zoneResults,true,coverage)
 end
 if samalive and(not IsInZone)and self.NavalSurfaceWakeup and self._navalSAMs and self._navalSAMs[name]
 and not(self._jammerEnabled and self._jammedSAMs and self._jammedSAMs[name])then
@@ -61064,17 +61089,20 @@ if samgroup and samgroup:GetProperty("SHORAD_ACTIVE")==true and activeshorad==fa
 local rank=math.huge
 if IsInZone then
 rank=(Nearest or Distance or 0)/math.max(radius or 1,1)
+if samalive and not suppressed and not activeshorad then available=available+1 end
 end
 candidates[#candidates+1]={
 name=name,navalparent=navalparent,samgroup=samgroup,samalive=samalive,DCSGroup=DCSGroup,
 IsInZone=IsInZone,Distance=Distance,CloseThreat=CloseThreat,shortsam=shortsam,
 suppressed=suppressed,activeshorad=activeshorad,triggered=triggered,blind=blind,rank=rank,
+battery=battery,ammo=ammo,coverage=coverage,
 }
 end
 table.sort(candidates,function(a,b)
 if a.rank~=b.rank then return a.rank<b.rank end
 return a.name<b.name
 end)
+if compete and available>limit then self:_CoordinateBatteries(candidates,limit,collect)end
 for _,c in ipairs(candidates)do
 local name,navalparent,samgroup,samalive,DCSGroup=c.name,c.navalparent,c.samgroup,c.samalive,c.DCSGroup
 local IsInZone,Distance,CloseThreat,shortsam=c.IsInZone,c.Distance,c.CloseThreat,c.shortsam
@@ -61114,8 +61142,14 @@ local text=string.format("SAM %s in alarm state RED!",name)
 if self.verbose then self:I(self.lid..text)end
 end
 end
-else
-if samalive and not suppressed and not activeshorad then
+end
+if self._searchRadar and not IsInZone and switchedon<limit and c.battery and samalive
+and not suppressed and not activeshorad and not(self._jammerEnabled and self._jammedSAMs and self._jammedSAMs[name])
+and c.ammo and c.ammo.isSAM and not c.ammo.trLost and not c.ammo.empty and c.ammo.trUnits and next(c.ammo.trUnits)then
+-- Defer only idle search candidates until both range classes have been considered.
+local search=self._searchRadar
+search[#search+1]=c
+elseif samalive and not suppressed and not activeshorad and(not IsInZone or(not canSwitch and(c.battery or not shortsam)))then
 if not navalparent then
 self:_SwitchSAMGroup(samgroup,false,nil,DCSGroup)
 end
@@ -61129,8 +61163,95 @@ if self.verbose then self:I(self.lid..text)end
 end
 end
 end
-end
 return instatusred,instatusgreen,activeshorads
+end
+function MANTIS:_CoordinateBatteries(candidates,limit,collect)
+-- Keep the distance ranking unless a spare can cover a missed flight or is already tracking.
+local slots={}
+local counts=collect and{}or nil
+local function count(c,delta)
+if counts and c.coverage then
+for coord in pairs(c.coverage)do counts[coord]=(counts[coord]or 0)+delta end
+end
+end
+local function engaged(c)
+if c.engaged~=nil then return c.engaged end
+c.engaged=false
+if self.SamStateTracker[c.name]=="RED"and c.ammo and c.ammo.trUnits then
+for name in pairs(c.ammo.trUnits)do
+local unit=Unit.getByName(name)
+if unit and unit:isExist()then
+local emitting,target=unit:getRadar()
+if emitting and target then c.engaged=true break end
+end
+end
+end
+return c.engaged
+end
+local function adds(c)
+if not c.coverage then return false end
+for coord in pairs(c.coverage)do
+if not counts[coord]or counts[coord]==0 then return true end
+end
+return false
+end
+local function redundant(old,new)
+for coord in pairs(old.coverage)do
+if counts[coord]==1 and not new.coverage[coord]then return false end
+end
+return true
+end
+for i,c in ipairs(candidates)do
+if not c.IsInZone then break end
+if c.samalive and not c.suppressed and not c.activeshorad then
+if #slots<limit then
+slots[#slots+1]=i
+count(c,1)
+elseif c.CloseThreat then
+count(c,1)
+elseif c.battery and not(self._jammerEnabled and self._jammedSAMs and self._jammedSAMs[c.name])then
+local keep=engaged(c)
+if keep or adds(c)then
+for j=#slots,1,-1 do
+local index=slots[j]
+local old=candidates[index]
+if old.battery and not old.CloseThreat and(keep or redundant(old,c))and not engaged(old)then
+count(old,-1)
+count(c,1)
+candidates[index],candidates[i]=c,old
+break
+end
+end
+end
+end
+end
+end
+end
+function MANTIS:_RotateSearchRadar(search)
+local now=timer.getTime()
+local first,successor,held
+for _,c in ipairs(search)do
+if not first or c.name<first.name then first=c end
+if search.name then
+if c.name==search.name and now<search.expires then held=c end
+if c.name>search.name and(not successor or c.name<successor.name)then successor=c end
+end
+end
+local chosen=held or successor or first
+if chosen and not held then
+search.name=chosen.name
+search.expires=now+60
+end
+for i,c in ipairs(search)do
+local on=c==chosen
+local state=on and "RED"or "GREEN"
+self:_SwitchSAMGroup(c.samgroup,on,nil,c.DCSGroup)
+if self.SamStateTracker[c.name]~=state then
+self.SamStateTracker[c.name]=state
+if on then self:__RedState(1,c.samgroup)else self:__GreenState(1,c.samgroup)end
+end
+search[i]=nil
+end
 end
 function MANTIS:_Check(detection,dlink,reporttolog)
 self:T(self.lid.."Check")
@@ -61177,6 +61298,7 @@ else
 local samset=self:_GetSAMTable()
 instatusred,instatusgreen,activeshorads=self:_CheckLoop(samset,detset,dlink,self.maxclassic,contactSnapshot,zoneResults)
 end
+if self._searchRadar then self:_RotateSearchRadar(self._searchRadar)end
 local function GetReport()
 if self.debug or self.verbose or self.logsamstatus then
 for _,_status in pairs(self.SamStateTracker)do
@@ -61327,33 +61449,12 @@ self:_RefreshSAMTable()
 end
 self.checkcounter=self.checkcounter+1
 if not self.state2flag then
+if self:_CheckAnyEWRAlive()then
+self._searchRadar=nil
+else
+self._searchRadar=self._searchRadar or{}
+end
 self:_Check(self.Detection,self.DLink,self.logsamstatus)
-end
-local EWRAlive=self:_CheckAnyEWRAlive()
-local function FindSAMSRTR()
-local selected=nil
-local eligible=0
-for _,randomsam in pairs(self.SAM_Group:GetSet())do
-if randomsam and randomsam:IsAlive()and not randomsam:IsShip()then
-local ammo=randomsam:GetProperty("MANTIS_AMMO")
-if not(ammo and(ammo.trLost or ammo.canSleep and ammo.empty))and(ammo and ammo.isSAM or not ammo and randomsam:IsSAM())then
-eligible=eligible+1
-if math.random(eligible)==1 then selected=randomsam end
-end
-end
-end
-return selected
-end
-if not EWRAlive then
-local randomsam=FindSAMSRTR()
-if randomsam and randomsam:IsAlive()then
-self:_SwitchSAMGroup(randomsam,true)
-local name=randomsam:GetName()
-if self.SamStateTracker[name]~="RED"then
-self:__RedState(1,randomsam)
-self.SamStateTracker[name]="RED"
-end
-end
 end
 self:_UpdateDecoys()
 if self.autorelocate then

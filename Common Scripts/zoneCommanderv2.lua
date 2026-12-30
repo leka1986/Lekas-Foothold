@@ -1032,11 +1032,12 @@ end
 local function NormalizeSpawnTemplateName(name)
   if type(name) ~= "string" then return nil end
   local normalized = name
-  while true do
+  while normalized:find("#", 1, true) do
     local cleaned, count = normalized:gsub("%s*#%s*%d+$", "")
     normalized = cleaned
-    if count == 0 then return normalized end
+    if count == 0 then break end
   end
+  return normalized
 end
 
 SUSPENDED_GCI_STATE_VERSION = 1
@@ -5684,12 +5685,12 @@ do
 	function Utils.isLanded(unit, ignorespeed)
 		if not unit then return false end
 		local airborne=(unit.inAir and unit:inAir()) or (unit.InAir and unit:InAir()) or false
-		if ignorespeed then
+		if ignorespeed or airborne then
 			return not airborne
 		else
 			local v=unit:getVelocity()
 			local kmh=math.sqrt(v.x*v.x+v.y*v.y+v.z*v.z)*3.6
-			return (not airborne) and kmh<4
+			return kmh<4
 		end
 	end
 	
@@ -7247,12 +7248,12 @@ do
 		return false
 	end
 	
-	function Utils.someOfGroupInZone(group, zonename, returnFirstObservation, returnUnits)
+	function Utils.someOfGroupInZone(group, zonename, returnFirstObservation, returnUnits, knownUnits)
 		local zn = CustomZone:getByName(zonename)
 		if not zn then return false end
 
 		local firstUnit, firstPoint
-		local units = group:getUnits()
+		local units = knownUnits or group:getUnits()
 		for _, unit in ipairs(units) do
 			local point = unit:getPoint()
 			if returnFirstObservation and firstUnit == nil then
@@ -10011,8 +10012,21 @@ local function blueAwacsLegFits(slot, origin, nextX, nextZ, dx, dz, limit, limit
     return true
 end
 
--- Match the displaced station before the existing frontline refresh drops the zone.
+function Frontline.ScheduleAwacsReposition()
+    if _awacsRepositionSched then _awacsRepositionSched:Stop() end
+    if AwacsConfigured() then
+        _awacsRepositionSched = SCHEDULER:New(nil, RepositionAwacsToFront, {}, 15)
+    else
+        _awacsRepositionSched = nil
+    end
+end
+
 function Frontline.NoteAwacsZoneDisabled(name)
+    if (_awacsFG[1] and _awacsZone[1] == name) or (_awacsFG[4] and _awacsZone[4] == name) then
+        Frontline.ScheduleAwacsReposition()
+    end
+
+    -- Match the displaced Blue station before the existing frontline refresh drops the zone.
     if GlobalSettings.pvpEnabled == true or not (_awacsFG[2] or _awacsFG[3]) then return end
     local zones = Frontline._zoneInfo
     local removed = zones and zones[name]
@@ -10112,7 +10126,7 @@ local function capLegOffset(slot, zone, x, z, dx, dz, limit)
     end
 end
 
--- A capture supersedes this one-shot refresh. CAP changes never postpone it.
+-- A full reposition supersedes this one-shot refresh. CAP changes never postpone it.
 local function refreshAwacsForCap()
     _awacsRepositionSched = nil
     for slot = 2, 3 do
@@ -27189,7 +27203,7 @@ end
 					for i3,v3 in ipairs(gr:getUnits()) do
 						local life = (v3 and v3:isExist() and v3.getLife and v3:getLife()) or 0
 						if life >= 1 then
-							table.insert(unitTable[i2], v3:getDesc().typeName)
+							table.insert(unitTable[i2], v3:getTypeName())
 							if unitNames then
 								local unitName = v3:getName()
 								if type(unitName) == "string" and unitName ~= "" then
@@ -27457,6 +27471,7 @@ end
 		if gc._supplyReturnHome == true and gc.unitCategory == Unit.Category.HELICOPTER then
 			rec.supplyReturnHomeLandingCommitted = gc._supplyReturnHomeLandingCommitted == true
 		end
+		if gc._ctldSead then rec.ctldSead = BattleCommander.ctldSeadSave(gc._ctldSead) end
 		if gc.MissionType == 'CAP' then
 			if gc._capAssignment then rec.capSamReturn = Frontline.CapSamReturnState(gc._capAssignment, now) end
 			if gc._currentCapHoldingPoint and gc._currentCapHoldingPoint.x and (gc._currentCapHoldingPoint.z or gc._currentCapHoldingPoint.y) then
@@ -28695,11 +28710,13 @@ end
 			view._regularSupplyPermit = { allowSuspendedSource = true }
 		end
 		local eligible, reason
+		if request and request.ctldSead then view._ctldSead = request.ctldSead end
 		if GlobalSettings.pvpEnabled == true then
 			eligible, reason = GroupCommander.evaluateSpawnEligibility(view, request and request.ignore, knownExcludedAssignment)
 		else
 			eligible, reason = GroupCommander.evaluateSpawnEligibility(view, request and request.ignore)
 		end
+		if view._ctldSead then view._ctldSead = nil end
 		if projectedRegularPermit then view._regularSupplyPermit = nil end
 		if eligible == true then
 			facts.approvedSide = view.side
@@ -31057,6 +31074,15 @@ end
 				gc:_clearDormantFsmDelay()
 			end
 		end
+		local function updateClearedMarkerZone(z)
+			wakeMarkerZone(z)
+			z:update()
+		end
+		local function clearResumedMarkerZone(z)
+			z:killAll()
+			-- DCS still exposes freshly destroyed groups until the next frame.
+			timer.scheduleFunction(updateClearedMarkerZone, z, timer.getTime() + 0.1)
+		end
 		local function runMarkerGroupNow(gc)
 			gc:_clearDormantFsmDelay()
 			gc._spawnNowImmediateCheck = true
@@ -31519,9 +31545,14 @@ end
 				if (not adminAliases and (event.text=='rensa')) or customAdminAction == "clearZone" then
 					local z = bc:getZoneOfPoint(event.pos)
 					if z then
-						z:killAll()
-						wakeMarkerZone(z)
-						z:update()
+						if z.suspended then z:resume() end
+						local pending = z._resuming or z._idleRestorePending
+						if pending then
+							pending.clearMarkerZone = clearResumedMarkerZone
+						elseif not z.suspended then
+							z:killAll()
+							updateClearedMarkerZone(z)
+						end
 						trigger.action.removeMark(event.idx)
 						success = true
 					end
@@ -32365,6 +32396,7 @@ end
 						gc._casPlaneAltitudeFt = saved.casPlaneAltitudeFt
 						gc._casPlaneAltitudeGroupId = nil
 						gc._currentCapHoldingPoint = saved.capHoldingPoint and { x = saved.capHoldingPoint.x, z = saved.capHoldingPoint.z } or nil
+						gc._ctldSead = saved.ctldSead
 						gc._restoreCapSamReturn = saved.capSamReturn
 						gc._currentCapOrbitDistanceNm = tonumber(saved.capOrbitDistanceNm)
 						gc._currentCapBufferNm = tonumber(saved.capBufferNm)
@@ -32459,6 +32491,7 @@ end
 					gc._casPlaneAltitudeFt = saved.casPlaneAltitudeFt
 					gc._casPlaneAltitudeGroupId = nil
 					gc._currentCapHoldingPoint = saved.capHoldingPoint and { x = saved.capHoldingPoint.x, z = saved.capHoldingPoint.z } or nil
+					gc._ctldSead = saved.ctldSead
 					gc._restoreCapSamReturn = saved.capSamReturn
 					gc._currentCapOrbitDistanceNm = tonumber(saved.capOrbitDistanceNm)
 					gc._currentCapBufferNm = tonumber(saved.capBufferNm)
@@ -34151,7 +34184,7 @@ function BattleCommander:_redReactiveApplySoftBoostForZone(redZoneName, now, all
 		)
 	end
 	for _, zc in ipairs(self.zones) do
-		if boostedSupply >= supplyTarget and boostedCap >= capTarget then
+		if boostedSupply >= supplyTarget then
 			break
 		end
 		if zc.side == 1 and zc.active and not zc.suspended and not zc.isHidden then
@@ -34163,7 +34196,7 @@ function BattleCommander:_redReactiveApplySoftBoostForZone(redZoneName, now, all
 						end
 					end
 				end
-				if boostedSupply >= supplyTarget and boostedCap >= capTarget then
+				if boostedSupply >= supplyTarget then
 					break
 				end
 			end
@@ -37944,6 +37977,7 @@ function BattleCommander:reindexCombatZones(includeSources, useAutoSuspendEnemyR
 			and not isCarrierZoneName(originName) then
 			local originSide = originZone.side or 0
 			for targetName, count in pairs(routes.attack or {}) do
+				if not includeSources and activeOrigins[originName] then break end
 				local targetZone = self:getZoneByName(targetName)
 				if count > 0 and targetZone and targetZone.active and (not targetZone.suspended or targetZone._idleSuspended)
 					and not targetZone.isHidden and targetZone.side ~= 0
@@ -37999,13 +38033,84 @@ function BattleCommander.MarkAirReturnHome(_, groupname, groupCommander)
 	bc:_markAirReturnHome(groupname, groupCommander)
 end
 
-function BattleCommander:buildSeadIngressPlan(tgtzone, startPos, attackingSide)
+-- Keep native references within one mission. Across a restart accept only one
+-- discovered battery of this family within the CTLD merge radius.
+function BattleCommander:resolveCtldSead(plan)
+	local rows = self._directorCtldRows
+	if not rows then return end
+	local previous = plan.row
+	if previous and previous.entry.row == previous then
+		if previous.radar:isExist() and previous.radar:getLife() > 0 then return previous end
+		-- A loss between status and launch may still leave a second TR/STR.
+		Foothold_ctld:OnAfterStatus()
+		rows = self._directorCtldRows
+		if not rows then return end
+	end
+	local match
+	for _, row in ipairs(rows) do
+		if previous and row.entry.lineage == previous.entry.lineage then
+			match = row
+			break
+		elseif not previous and row.family == plan.family
+			and (row.point.x-plan.x)^2 + (row.point.z-plan.z)^2 <= 400^2 then
+			if match then return end
+			match = row
+		end
+	end
+	if match and match.radar:isExist() and match.radar:getLife() > 0 then
+		plan.row = match
+		return match
+	end
+end
+
+-- A combined sortie still owns its ordinary zone objective after a radar loss.
+function BattleCommander:validateCtldSead(gc, zone)
+	local plan = gc._ctldSead
+	if plan.zone == zone and self:resolveCtldSead(plan) then return true end
+	gc._ctldSead = nil
+	return plan.combined and plan.zone == zone and self:HasSeadTargets(zone, true, true)
+end
+
+function BattleCommander.ctldSeadSave(plan)
+	if not plan then return end
+	local row = plan.row
+	return {zone=plan.zone, combined=plan.combined, family=row and row.family or plan.family,
+		x=row and row.point.x or plan.x, z=row and row.point.z or plan.z}
+end
+
+-- Only discovered Blue CTLD radars. Rank by first entry along the finite leg,
+-- including the part between the ordinary SEAD commit point and the objective.
+function BattleCommander:ctldRouteBlocker(start, finish, rows)
+	if not rows then return end
+	local dx, dz = finish.x - start.x, finish.z - start.z
+	local len2 = dx*dx + dz*dz
+	local first, best
+	for _, row in ipairs(rows) do
+		local x, z = row.point.x - start.x, row.point.z - start.z
+		local outside = x*x + z*z - (row.rangeNm*1852)^2
+		if outside <= 0 then return row end
+		local dot = dx*x + dz*z
+		if dot > 0 then
+			local disc = dot*dot - len2*outside
+			if disc >= 0 then
+				local entry = dot - math.sqrt(disc)
+				if entry <= len2 and (not best or entry < best) then first, best = row, entry end
+			end
+		end
+	end
+	return first
+end
+
+function BattleCommander:buildSeadIngressPlan(tgtzone, startPos, attackingSide, ctldSead)
 	local zn = self:getZoneByName(tgtzone)
 	local viable = {}
 	local firstTargetPoint = nil
 	local longRangeTargetName = nil
 	local longRangeTargetPoint = nil
-	if zn and zn.built then
+	local battery = ctldSead and ctldSead.row
+	if battery and not ctldSead.combined then
+		firstTargetPoint = battery.point
+	elseif zn and zn.built then
 		for _, name in pairs(zn.built) do
 			local group = Group.getByName(name)
 			if group and group:isExist() and group:getSize() > 0
@@ -38046,6 +38151,12 @@ function BattleCommander:buildSeadIngressPlan(tgtzone, startPos, attackingSide)
 	local ux, uz = dx/startDist, dz/startDist
 	local longRangeThreat = longRangeTargetName ~= nil
 	local ingressDistanceNm = longRangeThreat and 40 or 25
+	if battery then
+		-- Back the commit point out far enough for BOTH sites, even when the CTLD
+		-- radar lies on the near side of a long-range objective.
+		local along = (targetPoint.x-battery.point.x)*ux + (targetPoint.z-battery.point.z)*uz
+		ingressDistanceNm = math.max(ingressDistanceNm, along/1852 + math.max(25,battery.rangeNm))
+	end
 	local ingressDistance = UTILS.NMToMeters(ingressDistanceNm)
 	return {
 		viable = viable,
@@ -38079,11 +38190,34 @@ function BattleCommander:EngageSeadMission(tgtzone, groupname, expend, altitude,
 		and not self:_wakeIdleMissionZones(groupCommander, zn) then return 'Not available' end
 	local expCount = expend or AI.Task.WeaponExpend.ALL
 	local altm = altitude and (altitude/3.281) or 4572
-	local ingressPlan = self:buildSeadIngressPlan(tgtzone, startPos, groupCoalition)
+	local ctldSead = groupCommander and groupCommander._ctldSead
+	if ctldSead then
+		if not self:validateCtldSead(groupCommander, tgtzone) then
+			groupCommander:_assignRestoreRtb(groupname, nil, group, nil, gmoose, knownGroupSize)
+			return 'CTLD radar unavailable'
+		end
+		ctldSead = groupCommander._ctldSead
+	end
+	local ingressPlan = self:buildSeadIngressPlan(tgtzone, startPos, groupCoalition, ctldSead)
 	if not ingressPlan then return 'Target point not available' end
 	local viable = ingressPlan.viable
 
-	local attack = { id='ComboTask', params={ tasks={ { id='EngageTargets', params={ targetTypes={'SAM elements','Air Defence'} } } } } }
+	local attack = { id='ComboTask', params={ tasks={} } }
+	if ctldSead then
+		-- Resolve all surviving tracking radars in the chosen battery once at tasking.
+		local row = ctldSead.row
+		local sensorType = row.radar:getTypeName()
+		for _, sensor in ipairs(row.radar:getGroup():getUnits()) do
+			if sensor:isExist() and sensor:getTypeName() == sensorType and sensor:getLife() > 0 then
+				local radarTask = self:getAttackTask(sensor:getName(), AI.Task.WeaponExpend.ONE, nil, sensor)
+				attack.params.tasks[#attack.params.tasks+1] = radarTask
+			end
+		end
+		if #attack.params.tasks == 0 then return 'CTLD radar unavailable' end
+	end
+	if not ctldSead or ctldSead.combined then
+		table.insert(attack.params.tasks, { id='EngageTargets', params={ targetTypes={'SAM elements','Air Defence'} } })
+	end
 	for _, uname in ipairs(viable) do
 		local task = self:getAttackTask(uname, expCount, nil)
 		if task then table.insert(attack.params.tasks, task) end
@@ -38103,6 +38237,8 @@ function BattleCommander:EngageSeadMission(tgtzone, groupname, expend, altitude,
 	elseif (pvpEnabled or groupCoalition == 1) and chanceAiAttackHelo > 0 and math.random(1,100) <= chanceAiAttackHelo then
 		searchPlaneTargetTypes = {'Planes','Helicopters', 'SAM TR'}
 	end
+	-- Keep pre-ingress search airborne-only on a directed radar approach.
+	if ctldSead then table.remove(searchPlaneTargetTypes) end
 	local function searchPlaneTask()
 		return { id='EngageTargets', params={ maxDist=rngPlane, maxDistEnabled=true, targetTypes=searchPlaneTargetTypes } }
 	end
@@ -38120,7 +38256,8 @@ function BattleCommander:EngageSeadMission(tgtzone, groupname, expend, altitude,
 	local routeState = {
 		groupName = groupname,
 		targetZone = tgtzone,
-		committed = startDist <= ingressDistance or passedTarget,
+		committed = startDist <= ingressDistance or (not ctldSead and passedTarget),
+		ctldRow = ctldSead and ctldSead.row,
 		ingressDistanceNm = ingressDistanceNm,
 		longRangeThreat = longRangeThreat,
 		ingressPoint = ingressPlan.ingressPoint,
@@ -38145,7 +38282,12 @@ function BattleCommander:EngageSeadMission(tgtzone, groupname, expend, altitude,
 		local commitTask = gmoose:TaskFunction("BattleCommander.MarkSeadIngressCommitted", routeState)
 		wp[#wp + 1] = COORDINATE:New(ingressPos.x, altm, ingressPos.z):WaypointAirTurningPoint("RADIO", UTILS.KnotsToKmph(420), { commitTask, searchPlaneTask(), attack }, "SEAD commit")
 	end
-	wp[#wp + 1] = COORDINATE:New(firstunitpos.x, altm, firstunitpos.z):WaypointAirTurningPoint("RADIO", UTILS.KnotsToKmph(420), { searchPlaneTask() }, "SEAD target")
+	if ctldSead and not ctldSead.combined then
+		-- Do not order a flight over the intervening radar after its attack.
+		firstunitpos = routeState.committed and startPos or ingressPlan.ingressPoint
+	else
+		wp[#wp + 1] = COORDINATE:New(firstunitpos.x, altm, firstunitpos.z):WaypointAirTurningPoint("RADIO", UTILS.KnotsToKmph(420), { searchPlaneTask() }, "SEAD target")
+	end
 	local landingAirbase = landUnitID and AIRBASE:FindByID(landUnitID) or nil
 	if trackAirReturnHome == true and landingAirbase then
 		local recovery = landingAirbase:GetCoordinate():GetVec2()
@@ -38400,6 +38542,15 @@ function BattleCommander:_getCapSamThreatView(side, now)
 			end
 		end
 	end
+	if side == 1 and self._directorCtldRows then
+		view.ctldRows = self._directorCtldRows
+		view.ctldStart = #view.rows + 1
+		for _, row in ipairs(view.ctldRows) do
+			local radiusNm = Frontline.CAP_SAM_AVOIDANCE_NM[row.family == 'IRIS' and 'IRIS-T SLM' or row.family]
+			view.rows[#view.rows+1] = { x=row.point.x, z=row.point.z, radiusNm=radiusNm,
+				radiusSquared=((radiusNm+8)*NM)^2 }
+		end
+	end
 	self._capSamThreatViews[side] = view
 	return view
 end
@@ -38475,6 +38626,20 @@ end
 function Frontline.CapLegClearsThreats(threats, ax, az, bx, bz)
 	for _, threat in ipairs(threats) do
 		if ExternalHeloCargoRoute.DistanceToSegmentSquared(threat.x, threat.z, ax, az, bx, bz) < threat.radiusSquared then
+			return false
+		end
+	end
+	return true
+end
+
+-- A new site may cover the aircraft itself. Let it leave the ring heading outwards.
+function Frontline.CtldCapJoinClear(view, pos, x, z)
+	for i = view.ctldStart, #view.rows do
+		local t = view.rows[i]
+		local dx, dz = pos.x - t.x, pos.z - t.z
+		if dx*dx + dz*dz < t.radiusSquared then
+			if dx*(x-pos.x) + dz*(z-pos.z) < 0 then return false end
+		elseif ExternalHeloCargoRoute.DistanceToSegmentSquared(t.x,t.z,pos.x,pos.z,x,z) < t.radiusSquared then
 			return false
 		end
 	end
@@ -38619,11 +38784,13 @@ function Frontline.SetUpCapTask(group, point, altitudeFt, rangeNm, landUnitID, b
 	local now = timer.getAbsTime()
 	local view = bc:_getCapSamThreatView(side, now)
 	local threats = view.rows
+	local blockedByCtld
 	if not view.ready then
 		env.info('[CAP SAM placement] incomplete survivor cache; retaining existing hold side=' .. tostring(side))
 	elseif #threats > 0 then
 		local function clearsThreats(ax, az, bx, bz)
 			return Frontline.CapLegClearsThreats(threats, ax, az, bx, bz)
+				and (not view.ctldStart or Frontline.CtldCapJoinClear(view, startPos, ax, az))
 		end
 		if not clearsThreats(p1.x, p1.y, p2.x, p2.y) then
 			-- Keep the search bound relative to the original post-buffer leg, including after restore.
@@ -38660,6 +38827,16 @@ function Frontline.SetUpCapTask(group, point, altitudeFt, rangeNm, landUnitID, b
 				if found then break end
 			end
 			if not found then
+				if view.ctldStart then
+					for i = view.ctldStart, #threats do
+						local t = threats[i]
+						if ExternalHeloCargoRoute.DistanceToSegmentSquared(t.x,t.z,p1.x,p1.y,p2.x,p2.y) < t.radiusSquared then
+							blockedByCtld = true
+							break
+						end
+					end
+					blockedByCtld = blockedByCtld or not Frontline.CtldCapJoinClear(view, startPos, p1.x, p1.y)
+				end
 				env.info('[CAP SAM placement] no clear leg within 25 NM; retaining existing hold side=' .. tostring(side))
 			end
 		end
@@ -38669,15 +38846,20 @@ function Frontline.SetUpCapTask(group, point, altitudeFt, rangeNm, landUnitID, b
 	local duration = saved and saved.remainingSec or math.random(20 * 60, 30 * 60)
 	local record
 	local adjusted = p1.x ~= originalP1.x or p1.y ~= originalP1.y or p2.x ~= originalP2.x or p2.y ~= originalP2.y
-	if owner and ordinary and (adjusted or saved) then
+	local watchCtld = owner and side == 1 and Foothold_ctld and not pvpEnabled and GlobalSettings.directorBattlefieldIntelligenceEnabled ~= false
+	if owner and ((ordinary and (adjusted or saved)) or watchCtld) then
 		record = { originalP1 = originalP1, originalP2 = originalP2, p1 = p1, p2 = p2,
 			altm = altm, rangeNm = rng / NM, bufferNm = bufferNm or 0, landUnitID = landUnitID,
 			targetTypes = searchTargetTypes, duration = duration, orbitStarted = saved and saved.orbitStarted or false,
 			deadline = saved and saved.orbitStarted and now + duration or nil,
 			targetzone = owner.targetzone, mission = owner.mission, side = side,
 			groupId = group:getID(), version = owner._capRouteVersion, seenGeneration = saved and -1 or view.generation }
+		if watchCtld then
+			record.ctldBlocked = blockedByCtld
+			record.ctldRows, record.routeAxis, record.ordinary = view.ready and view.ctldRows or nil, routeAxis, ordinary == true
+		end
 		owner._capAssignment = record
-		if adjusted then owner._capSamReturn = record end
+		if adjusted and ordinary then owner._capSamReturn = record end
 	end
 	Frontline.AssignCapRoute(group, startPos, p1, p2, altm, search, landUnitID, duration, owner, record, knownController, view, knownWakeTarget)
 	if owner and side == 1 then Frontline.SyncAwacsCap(owner, holdingPoint) end
@@ -39719,7 +39901,7 @@ end
 		end
 		local cached = self._seadThreatCatalogCache[cacheKey]
 		if cached and cached.expireAt > now and cached.generation == generation then
-			cached.ctldRows = ctldRows
+			if cached.ctldRows ~= ctldRows then cached.ctldRows = ctldRows end
 			return cached
 		end
 		local rows = {}
@@ -40730,7 +40912,7 @@ end
 			end
 		end
 		for _,zz in ipairs(finalSuspend) do
-			if not zz.suspended or zz._resuming then
+			if not zz.suspended or (zz._resuming and not zz._resuming.clearMarkerZone) then
 				zz:suspend(idleSuspendSet[zz] == true)
 				changed = true
 				toUpdate[#toUpdate+1]=zz
@@ -45418,7 +45600,7 @@ end
 		elseif target and targetCategory == Unit.Category.GROUND_UNIT
 			and (unitCategory == Unit.Category.GROUND_UNIT or unitCategory == Unit.Category.SHIP)
 		then
-			local targetSide = target:getCoalition()
+			local targetSide = knownTargetSide or target:getCoalition()
 			local killerSide = unit:getCoalition()
 			if targetSide == killerSide then return end
 			local killerGroup = unit:getGroup()
@@ -45715,7 +45897,7 @@ end
 				end
 			end
 		elseif intelligenceEnabled then
-			self:_handleRewardAiKillEvidence(unit, target, targetAir, targetCategory, unitCategory)
+			self:_handleRewardAiKillEvidence(unit, target, targetAir, targetCategory, unitCategory, nil, ctldTargetSide)
 		end
 	end
 
@@ -45725,12 +45907,14 @@ function BattleCommander:_handleWorldEvent(event)
 		if next(AirbaseActivation.locked) then AirbaseActivation.returned(event) end
 	end
 	local unit = event.initiator
+	local lostCategory
 	if (GlobalSettings.pvpEnabled == true or self.pveKillableAwacs or self.pveKillableJtac) and (eventId == world.event.S_EVENT_KILL
 		or eventId == world.event.S_EVENT_DEAD or eventId == world.event.S_EVENT_CRASH
 		or eventId == world.event.S_EVENT_UNIT_LOST) then
 		local lostUnit = unit
 		if eventId == world.event.S_EVENT_KILL then lostUnit = event.target end
-		if lostUnit and Object.getCategory(lostUnit) == Object.Category.UNIT then
+		lostCategory = lostUnit and Object.getCategory(lostUnit)
+		if lostCategory == Object.Category.UNIT then
 			local lostGroup = lostUnit:getGroup()
 			if lostGroup then
 				if GlobalSettings.pvpEnabled == true or self.pveKillableAwacs then
@@ -45750,7 +45934,7 @@ function BattleCommander:_handleWorldEvent(event)
 		if unit and logistics and logistics.redCsar and logistics.redCsar.pilots[unit.id_] then
 			logistics:_removeRedCsarPilot(unit.id_)
 		end
-		if not unit or Object.getCategory(unit) ~= Object.Category.BASE
+		if not unit or (lostCategory or Object.getCategory(unit)) ~= Object.Category.BASE
 			or unit:getDesc().category ~= Airbase.Category.AIRDROME then return end
 		local airbaseName = unit:getName()
 		local redDirector = Director:getForSide(coalition.side.RED)
@@ -47619,6 +47803,7 @@ function BattleCommander:loadFromDisk()
 				if entry.paidSupplyParallelLaunch ~= nil then
 					rec.paidSupplyParallelLaunch = entry.paidSupplyParallelLaunch == true
 				end
+				if entry.ctldSead and GlobalSettings.pvpEnabled ~= true then rec.ctldSead = BattleCommander.ctldSeadSave(entry.ctldSead) end
 				if entry.capSamReturn then rec.capSamReturn = Frontline.CapSamReturnState(entry.capSamReturn, 0) end
 				local capHoldingPoint = entry.capHoldingPoint
 				local capHoldingX = capHoldingPoint and tonumber(capHoldingPoint.x)
@@ -51047,7 +51232,8 @@ function ZoneCommander:suspend(idle)
 					self._suspendedLiveFsm = nil
 					self.battleCommander:markRedDifficultyDirty()
 					local idleRestore = self._idleRestorePending
-					if self.remainingUnitsSnapshot then
+					-- A full marker clear supersedes survivor trimming.
+					if self.remainingUnitsSnapshot and not internal.clearMarkerZone then
 						self:weedOutRemainingUnits({
 							remainingUnits = self.remainingUnitsSnapshot,
 							remainingUnitNames = self.remainingUnitNamesSnapshot,
@@ -51063,6 +51249,7 @@ function ZoneCommander:suspend(idle)
 								z.battleCommander:markCapTargetStateDirty()
 								-- z.battleCommander:requestZoneStatusMenuRefresh()
 								z._nextBuiltMaintenanceAt = 0
+								if idleRestore.clearMarkerZone then idleRestore.clearMarkerZone(z) end
 							end or nil,
 						})
 					elseif idleRestore then
@@ -51088,6 +51275,7 @@ function ZoneCommander:suspend(idle)
 					if wasSuspended then
 						self.battleCommander:_dynamicHybridCompileForResumedZone(self.zone)
 					end
+					if internal.clearMarkerZone then internal.clearMarkerZone(self) end
 				end
 			end
 		end
@@ -51856,11 +52044,7 @@ for _, key in ipairs({ "SA-19", "SA-15", "SA-13", "SA-11", "SA-10", "SA-9", "SA-
 	RedTemplateKeyPatterns[#RedTemplateKeyPatterns + 1] = { key = key, hyphen = lowerKey, space = lowerKey:gsub("%-", " ") }
 end
 
-function getRedTemplateKey(name, purpose)
-	if not name then return nil end
-	if type(RedTemplateKeyByName) == "table" and RedTemplateKeyByName[name] ~= nil
-		and not (purpose == "base-garrison" and GlobalSettings.pvpEnabled == true) then return RedTemplateKeyByName[name] or nil end
-	if DefaultRedTemplateKeyByName[name] then return DefaultRedTemplateKeyByName[name] end
+local function inferRedTemplateKey(name)
 	local n = name:lower()
 	if n:find("manpad", 1, true) then return "MANPAD" end
 	if n:find("pantsir", 1, true) then return "Pantsir S1" end
@@ -51871,6 +52055,18 @@ function getRedTemplateKey(name, purpose)
 		end
 	end
 	return nil
+end
+
+function getRedTemplateKey(name, purpose)
+	if not name then return nil end
+	if type(RedTemplateKeyByName) == "table" and RedTemplateKeyByName[name] ~= nil
+		and not (purpose == "base-garrison" and GlobalSettings.pvpEnabled == true) then return RedTemplateKeyByName[name] or nil end
+	-- Only the name-based result is stable. A false entry remembers an unmatched name.
+	local key = DefaultRedTemplateKeyByName[name]
+	if key ~= nil then return key or nil end
+	key = inferRedTemplateKey(name)
+	DefaultRedTemplateKeyByName[name] = key or false
+	return key
 end
 
 function getRedSamTemplateKey(name)
@@ -55308,7 +55504,7 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 			end
 			local tzSupply = self.battleCommander:getZoneByName(targetNameSupply)
 			if not tzSupply then
-				return nil
+				return nil, false -- Destination checked and missing.
 			end
 			if not tzSupply.active then
 				return "supply_target_inactive"
@@ -55332,7 +55528,7 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 			then
 				return "supply_target_local_warehouse"
 			end
-			return nil
+			return nil, tzSupply
 		end
 		if mission ~= 'patrol' and mission ~= 'attack' then
 			return nil
@@ -57011,15 +57207,16 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 				and zoneCommander._regularSupplyStockSide == zoneCommander.side
 			then
 				local startedAny = false
-				local candidateLists = nil
-				while zoneCommander:_regularSupplyLocalRecoveryJobCount() < REGULAR_SUPPLY_LOCAL_RECOVERY_MAX_JOBS do
+				local repairs, upgrades, candidateLists
+				while zoneCommander:_regularSupplyLocalRecoveryJobCount(nil, nil, jobs) < REGULAR_SUPPLY_LOCAL_RECOVERY_MAX_JOBS do
 					local ready = math.floor(tonumber(zoneCommander._regularSupplyReady) or 0)
 					local pending = math.max(0, math.floor(tonumber(zoneCommander._regularSupplyPendingStock) or 0))
 					if ready - pending < 1 then break end
-					if not candidateLists then
-						local repairs, upgrades = zoneCommander:_regularSupplyLocalRecoveryCandidates(recoveryUpgrades)
-						candidateLists = { repairs = repairs, upgrades = upgrades }
+					if not repairs then
+						repairs, upgrades = zoneCommander:_regularSupplyLocalRecoveryCandidates(recoveryUpgrades)
 					end
+					if #repairs == 0 and #upgrades == 0 then break end
+					candidateLists = candidateLists or { repairs = repairs, upgrades = upgrades }
 					local target = zoneCommander:_selectRegularSupplyLocalRecoveryTarget(nil, candidateLists)
 					if not target or not self:_startRegularSupplyLocalRecovery(zoneCommander, now, nil, target) then break end
 					startedAny = true
@@ -57800,6 +57997,11 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 	function BattleCommander:_regularSupplyTargetHasCapacity(side, targetZoneName, demandCache, commitmentSnapshot, targetZone)
 		targetZone = targetZone or self:getZoneByName(targetZoneName)
 		local demand = targetZone and self:_regularSupplyTargetDemand(targetZone, demandCache) or 0
+		-- Keep bucket initialization and legacy recovery migration on their original paths.
+		if demand == 0 and commitmentSnapshot and targetZone
+			and targetZone._regularSupplyLocalRecoveryJobs and not targetZone._regularSupplyLocalRecovery then
+			return false
+		end
 		local committed, capacity = self:_regularSupplyExternalDemandState(side, targetZoneName, demand, commitmentSnapshot, targetZone)
 		return committed < capacity
 	end
@@ -57962,11 +58164,12 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 		if groupCommander.side == coalition.side.RED and bluePlayerNearSource then return false end
 		if groupCommander.Bluecondition and groupCommander.side ~= coalition.side.BLUE then return false end
 		if groupCommander.Redcondition and groupCommander.side ~= coalition.side.RED then return false end
-		if sourceZone:_fsmExcludeReason(groupCommander, suspendedSourceAllowed) then return false end
+		local reason, knownTarget = sourceZone:_fsmExcludeReason(groupCommander, suspendedSourceAllowed)
+		if reason or knownTarget == false then return false end
 
 		local targetZoneName = groupCommander.targetzone
 		if not targetZoneName or (preferredTargetZone and targetZoneName ~= preferredTargetZone) then return false end
-		local targetZone = self:getZoneByName(targetZoneName)
+		local targetZone = knownTarget or self:getZoneByName(targetZoneName)
 		if not targetZone or not targetZone.active or targetZone.suspended then return false end
 		if targetZone.side ~= coalition.side.NEUTRAL and targetZone.side ~= groupCommander.side then return false end
 		if GlobalSettings.pvpEnabled ~= true and NoAIBlueCapture == true
@@ -58138,7 +58341,6 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 		local suspendedFallbacksByTarget = {}
 		local suspendedFallbackOrder = {}
 		local targetOrder = 0
-		local usedSourceTargets = {}
 		local redDirector = Director:getForSide(coalition.side.RED)
 		local function commitmentsForPass()
 			commitmentSnapshot = commitmentSnapshot or self:_buildRegularSupplyCommitmentSnapshot()
@@ -58147,7 +58349,7 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 		local function awakeOffersAreEscortBlocked(targetOffers)
 			if targetOffers.allEscortBlocked ~= nil then return targetOffers.allEscortBlocked end
 			for _, offer in ipairs(targetOffers.offers) do
-				if self:_regularSupplyEscortDecision(offer.groupRef, offer.target, now, demandCache) then
+				if self:_regularSupplyEscortDecision(offer.groupRef, targetOffers.target, now, demandCache) then
 					targetOffers.allEscortBlocked = false
 					return false
 				end
@@ -58162,8 +58364,8 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 			local available = ready - (sourceZone._regularSupplyPendingStock or 0)
 			if sourceZone._regularSupplyStockSide == sourceZone.side
 				and available > 0
-				and self:isRegularAiSupplyEnabled(sourceZone.side)
 				and sourceZone.active and not sourceZone.suspended and not sourceZone.isHidden
+				and self:isRegularAiSupplyEnabled(sourceZone.side)
 			then
 				sourceZone:_startRegularSupplyLossDelays(now, available)
 				local priority = sourceZone._regularSupplyReactivePriority
@@ -58194,10 +58396,10 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 					end
 				end
 
-				local candidates = {}
+				local candidates
 				local cursor = 1
 				if priorityCandidate then
-					candidates[1] = { groupRef = priorityCandidate, neutral = priorityNeutral, reactive = true, target = priorityTarget }
+					candidates = { { groupRef = priorityCandidate, neutral = priorityNeutral, reactive = true, target = priorityTarget } }
 				end
 				if not priorityCandidate or not self:_regularSupplyEscortDecision(priorityCandidate, priorityTarget, now, demandCache) then
 					local routes = sourceZone:_getSupplyCache()
@@ -58215,17 +58417,18 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 								commitmentSnapshot or commitmentsForPass
 							)
 							if usable then
+								candidates = candidates or {}
 								candidates[#candidates + 1] = { groupRef = groupCommander, neutral = neutral == true, reactive = false, target = target }
 							end
 						end
 					end
-					if #candidates > 0 then
+					if candidates then
 						cursor = (sourceZone._regularSupplyRouteCursor or 0) % #candidates + 1
 						sourceZone._regularSupplyRouteCursor = cursor
 					end
 				end
 
-				local candidateCount = #candidates
+				local candidateCount = candidates and #candidates or 0
 				for _ = 1, candidateCount do
 					local candidateRow = candidates[cursor]
 					cursor = cursor < candidateCount and cursor + 1 or 1
@@ -58254,6 +58457,7 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 							targetOrder = targetOrder + 1
 							targetOffers = {
 								targetZone = targetZoneName,
+								target = candidateRow.target,
 								firstOrder = targetOrder,
 								neutral = candidateRow.neutral,
 								offers = {},
@@ -58268,7 +58472,6 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 							sourceZone = sourceZone.zone,
 							distance = distanceRow and distanceRow[targetZoneName] or math.huge,
 							reactive = candidateRow.reactive,
-							target = candidateRow.target,
 							intelligenceMode = intelligenceMode,
 							intelligenceRisk = intelligenceRisk,
 							intelligenceSuccess = intelligenceSuccess,
@@ -58283,20 +58486,20 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 			end
 			if sourceZone._regularSupplyStockSide == sourceZone.side
 				and available > 0
-				and self:isRegularAiSupplyEnabled(sourceZone.side)
 				and not self._pendingAirAiPersistence
 				and not self._pendingSurfaceAiPersistence
 				and sourceZone.active and sourceZone.suspended and not sourceZone.isHidden
+				and self:isRegularAiSupplyEnabled(sourceZone.side)
 			then
 				sourceZone:_startRegularSupplyLossDelays(now, available)
 				sourceZone:_getSupplyCache()
 				for _, groupCommander in ipairs(sourceZone._suspendedSupplyLaunchCache or {}) do
 					local targetZoneName = groupCommander.targetzone
-					local usable, neutral
+					local usable, neutral, target
 					local awakeOffers = offersByTarget[targetZoneName]
 					if not awakeOffers or awakeOffersAreEscortBlocked(awakeOffers) then
 						demandCache = demandCache or {}
-						usable, neutral = self:_regularSupplyCandidateUsable(
+						usable, neutral, target = self:_regularSupplyCandidateUsable(
 							groupCommander,
 							sourceZone,
 							now,
@@ -58328,6 +58531,7 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 						if not targetOffers then
 							targetOffers = {
 								targetZone = targetZoneName,
+								target = target,
 								neutral = neutral == true,
 								offers = {},
 								nextOffer = 1,
@@ -58390,10 +58594,9 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 				if a.sourceZone ~= b.sourceZone then return a.sourceZone < b.sourceZone end
 				return a.groupRef.name < b.groupRef.name
 			end)
-			local targetZone = self:getZoneByName(targetOffers.targetZone)
 			local targetFacts = self:_regularSupplyTargetPriority(
 				targetOffers.offers[1].groupRef.side,
-				targetZone,
+				targetOffers.target,
 				demandCache,
 				commitmentSnapshot,
 				now
@@ -58411,8 +58614,8 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 			for _, targetOffers in ipairs(orderedTargets) do
 				while targetOffers.nextOffer <= #targetOffers.offers do
 					local offer = targetOffers.offers[targetOffers.nextOffer]
-					local sourceTargetKey = offer.sourceZone .. "\0" .. targetOffers.targetZone
-					if usedSourceTargets[sourceTargetKey] ~= true then break end
+					local regularByTarget = commitmentSnapshot.regularBySourceTarget[offer.sourceZone]
+					if not regularByTarget or (regularByTarget[targetOffers.targetZone] or 0) <= 0 then break end
 					targetOffers.nextOffer = targetOffers.nextOffer + 1
 				end
 				local remainingDemand = targetOffers.targetFacts.unfilled - targetOffers.dispatchedThisTick
@@ -58454,8 +58657,6 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 						now
 					)
 				end
-				local sourceTargetKey = bestOffer.sourceZone .. "\0" .. bestTarget.targetZone
-				usedSourceTargets[sourceTargetKey] = true
 				bestTarget.dispatchedThisTick = bestTarget.dispatchedThisTick + 1
 				dispatched = dispatched + 1
 			end
@@ -59186,11 +59387,10 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 
 	function ZoneCommander:_observeBuiltCombatGroup(gr, allObservedUnitsDead,
 		repairObservedUnits, repairObservedUnitLife, repairObservedUnitTypes,
-		templateUnits, jtacBuiltTargets, combatDegraded, combatSurrenderProtected, combatMobileCount, combatHasAirDefence, arrivals)
+		templateUnits, jtacBuiltTargets, combatDegraded, combatSurrenderProtected, combatMobileCount, combatHasAirDefence, arrivals, matchingCasSlots)
 		local anyAlive = false
 		local groupWeak = gr:getCategory() ~= Group.Category.SHIP
 		local groupHasShip = not groupWeak
-		local matchingCasSlots = false
 		if not allObservedUnitsDead then
 			for uidx, u in ipairs(repairObservedUnits or gr:getUnits() or {}) do
 				local life = repairObservedUnitLife and repairObservedUnitLife[uidx]
@@ -59201,8 +59401,8 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 						jtacBuiltTargets[#jtacBuiltTargets + 1] = u
 					end
 					combatMobileCount = combatMobileCount + 1
-					if not combatDegraded and life < u:getLife0() then combatDegraded = true end
-					if groupWeak or not combatHasAirDefence then
+					if not combatHasAirDefence and not combatDegraded and life < u:getLife0() then combatDegraded = true end
+					if not combatHasAirDefence or (groupWeak and arrivals) then
 						local typeFacts = GetZoneCombatUnitTypeFacts(u, repairObservedUnitTypes and repairObservedUnitTypes[uidx], templateUnits)
 						if typeFacts.airDefence then combatHasAirDefence = true end
 						if not typeFacts.weak then
@@ -59223,7 +59423,7 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 			end
 		end
 		return anyAlive, groupWeak, groupHasShip, combatMobileCount,
-			combatDegraded, combatHasAirDefence, combatSurrenderProtected
+			combatDegraded, combatHasAirDefence, combatSurrenderProtected, matchingCasSlots
 	end
 
 	function ZoneCommander:_maintainBuiltState(builtMaintenanceNow)
@@ -59276,6 +59476,7 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 		local combatAllMobileWeak = true
 		local combatMobileCount = 0
 		local combatSurrenderProtected = false
+		local matchingCasSlots = false
 		local combatSurrenderTargets = combatEffectivenessEligible and {} or nil
 		local surrenderedAny = false
 		local arrivals = combatEffectivenessEligible and self._ctldSurrender
@@ -59361,13 +59562,13 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 				if combatEffectivenessEligible then
 					local groupWeak, groupHasShip
 					anyAlive, groupWeak, groupHasShip, combatMobileCount,
-						combatDegraded, combatHasAirDefence, combatSurrenderProtected = self:_observeBuiltCombatGroup(
+						combatDegraded, combatHasAirDefence, combatSurrenderProtected, matchingCasSlots = self:_observeBuiltCombatGroup(
 							gr, allObservedUnitsDead, repairObservedUnits, repairObservedUnitLife, repairObservedUnitTypes,
-							templateUnits, jtacBuiltTargets, combatDegraded, combatSurrenderProtected, combatMobileCount, combatHasAirDefence, arrivals)
+							templateUnits, jtacBuiltTargets, combatDegraded, combatSurrenderProtected, combatMobileCount, combatHasAirDefence, arrivals, matchingCasSlots)
 					combatHasShip = combatHasShip or groupHasShip
 					combatHasMobile = combatHasMobile or anyAlive
 					if anyAlive and not groupWeak then combatAllMobileWeak = false end
-					if anyAlive and (groupWeak or (arrivals and not arrivals.blocked)) then
+					if anyAlive and not combatHasAirDefence and (groupWeak or (arrivals and not arrivals.blocked)) then
 						surrenderTarget = { index = i, name = v, group = gr, capacity = 0, damaged = false }
 						combatSurrenderTargets[#combatSurrenderTargets + 1] = surrenderTarget
 					end
@@ -60208,12 +60409,7 @@ function ZoneCommander:capture(newside,silent)
 		self.battleCommander:RefreshConnectionsLines(self.zone)
 
         SCHEDULER:New(bc, bc.abortSupplyToOpposite, {self.zone, self.side}, 10, 0)
-        if _awacsRepositionSched then _awacsRepositionSched:Stop() end
-		if AwacsConfigured() then
-        _awacsRepositionSched = SCHEDULER:New(nil, RepositionAwacsToFront, {}, 15)
-		else
-			_awacsRepositionSched = nil
-		end
+		Frontline.ScheduleAwacsReposition()
 		self.battleCommander:requestFrontlineRefresh()
 
 		if checkAndDisableFriendlyZones then
@@ -61144,6 +61340,7 @@ function GroupCommander:_enterHangar(isInitial)
 	self._pendingSurfaceRestore = nil
 	self._surfaceRestoreRoadLeg = nil
 	self._seadRouteState = nil
+	if not self._directorOperationId then self._ctldSead = nil end
 	self._casRouteState = nil
 	self._airReturnHome = nil
 	self._restoreAirReturnHome = nil
@@ -64176,19 +64373,20 @@ function BattleCommander:getPlayerSnapshot(side, now)
 end
 
 
+local bluePlayerCount, blueCasPlayerCount, redCasPlayerCount
 function getBlueCasPlayersCount()
-    return Utils.getTableSize(playerListBlueCas)
+    return blueCasPlayerCount or Utils.getTableSize(playerListBlueCas)
 end
 
 function getRedCasPlayersCount()
-    return Utils.getTableSize(playerListRedCas)
+    return redCasPlayerCount or Utils.getTableSize(playerListRedCas)
 end
 
 
 playerListBlue = playerListBlue or {}
 playerListRed  = playerListRed  or {}
 function getBluePlayersCount()
-    return Utils.getTableSize(playerListBlue)
+    return bluePlayerCount or Utils.getTableSize(playerListBlue)
 end
 
 local function accumulatePvpPlayerAircraft(previous, current, unitId, unitType, countsCap, countsCas, countsCombatPlane)
@@ -64256,8 +64454,10 @@ function refreshPlayers()
             playerListBlue[storedName] = nil
         end
     end
+    bluePlayerCount = 0
     for newName in pairs(currentBlue) do
         playerListBlue[newName] = true
+        bluePlayerCount = bluePlayerCount + 1
     end
     for storedName in pairs(AnyBluePlayers) do
         if not currentBlueAll[storedName] then
@@ -64272,16 +64472,20 @@ function refreshPlayers()
             playerListBlueCas[storedName] = nil
         end
     end
+    blueCasPlayerCount = 0
     for newName in pairs(currentBlueCas) do
         playerListBlueCas[newName] = true
+        blueCasPlayerCount = blueCasPlayerCount + 1
     end
     for storedName in pairs(playerListRedCas) do
         if not currentRedCas[storedName] then
             playerListRedCas[storedName] = nil
         end
     end
+    redCasPlayerCount = 0
     for newName in pairs(currentRedCas) do
         playerListRedCas[newName] = true
+        redCasPlayerCount = redCasPlayerCount + 1
     end
 
 	local r = bc:getPlayerSnapshot(coalition.side.RED).rows
@@ -69997,7 +70201,8 @@ function GroupCommander:evaluateSpawnEligibility(ignore, knownExcludedAssignment
 		end
 
 		if self.MissionType == 'SEAD' then
-			if not self.zoneCommander.battleCommander:HasSeadTargets(tg.zone, nil, true, tg) then
+			if not (self._ctldSead and self._ctldSead.zone == tg.zone)
+				and not self.zoneCommander.battleCommander:HasSeadTargets(tg.zone, nil, true, tg) then
 				return false
 			end
 			self.SpawnHot = true
@@ -70046,26 +70251,23 @@ function GroupCommander:evaluateSpawnEligibility(ignore, knownExcludedAssignment
 	local isUrgent = self.urgent
 	if type(isUrgent) == "function" then isUrgent = isUrgent() end
 
-	local distNm = Frontline.ZoneDistToFrontNm(self.targetzone)
-	if distNm == nil then
-		return false
-	end
-	if GlobalSettings.pvpEnabled == true and self.side == 1 then distNm = -distNm end
-
 	if self.mission ~= 'supply' then
-	
-	local cutoff = (self.side == 2) and GlobalSettings.frontlineDistanceLimitBlue or GlobalSettings.frontlineDistanceLimitRed
-	if distNm < -cutoff then return false end
-	end
-		
+		local distNm = Frontline.ZoneDistToFrontNm(self.targetzone)
+		if distNm == nil then
+			return false
+		end
+		if GlobalSettings.pvpEnabled == true and self.side == 1 then distNm = -distNm end
 
-	if self.side==2 and self.MissionType=='CAP' then
-		if distNm and distNm < -(GlobalSettings.capRearlineNmBlue or 30) then return false end
-	end
+		local cutoff = (self.side == 2) and GlobalSettings.frontlineDistanceLimitBlue or GlobalSettings.frontlineDistanceLimitRed
+		if distNm < -cutoff then return false end
 
+		if self.side==2 and self.MissionType=='CAP' then
+			if distNm < -(GlobalSettings.capRearlineNmBlue or 30) then return false end
+		end
 
-	if self.side==1 and self.MissionType=='CAP' then
-		if distNm and distNm < -(GlobalSettings.capRearlineNmRed or 60) then return false end
+		if self.side==1 and self.MissionType=='CAP' then
+			if distNm < -(GlobalSettings.capRearlineNmRed or 60) then return false end
+		end
 	end
 
   
@@ -70074,7 +70276,8 @@ function GroupCommander:evaluateSpawnEligibility(ignore, knownExcludedAssignment
 		if self.mission=='attack' and (self.MissionType=='CAS' or self.MissionType=='SEAD' or self.MissionType=='RUNWAYSTRIKE' or self.MissionType=='ANTISHIP') then
 			if tg.side ~= self.side and tg.side ~= 0 then
 				if self.side == 1 then
-					if self.MissionType=='SEAD' and not self.zoneCommander.battleCommander:HasSeadTargets(tg.zone, nil, true, tg) then
+					if self.MissionType=='SEAD' and not (self._ctldSead and self._ctldSead.zone == tg.zone)
+						and not self.zoneCommander.battleCommander:HasSeadTargets(tg.zone, nil, true, tg) then
 						return false
 					end
 					local director = GlobalSettings.pvpEnabled == true and Director:getForSide(self.side) or nil
@@ -71042,6 +71245,32 @@ end
 	end
 
 	function GroupCommander:_checkCapSamReturn(now, group, bcObj, knownGroupSize, knownUnits)
+		local active = self._capAssignment
+		if active and active.ordinary ~= nil and (active.ctldRows ~= bcObj._directorCtldRows or active.ctldBlocked)
+			and self.state == 'inair' and self.side == 1 and self.MissionType == 'CAP'
+			and not self._airReturnHome and not self._capReturnHome and not self._pendingInAirRestore
+			and self._capRouteVersion == active.version and self.targetzone == active.targetzone
+			and (not active.deadline or now < active.deadline) and group and group:getID() == active.groupId then
+			local view = bcObj:_getCapSamThreatView(1, now)
+			if not view.ready then return false end
+			if active.ctldBlocked and active.ctldRows == view.ctldRows then
+				return self:_startCapReturnHome('ctld_no_clear_hold', now, group, nil, knownGroupSize)
+			end
+			active.ctldRows, active.ctldBlocked, active.seenGeneration = view.ctldRows, nil, -1
+			if view.ctldStart then
+				local a, b = active.p1, active.p2
+				local lead = group:getUnit(1)
+				if lead and (not Frontline.CapLegClearsThreats(view.rows,a.x,a.y,b.x,b.y)
+					or not Frontline.CtldCapJoinClear(view, lead:getPoint(), a.x,a.y)) then
+					local saved = Frontline.CapSamReturnState(active, now)
+					local packageId = self._redPackageCapOperationId
+					self._currentCapHoldingPoint = Frontline.SetUpCapTask(group, nil, nil, nil, active.landUnitID,
+						active.bufferNm, 1, active.routeAxis, self, active.ordinary, saved, nil, knownGroupSize)
+					self._redPackageCapOperationId = packageId
+					return true
+				end
+			end
+		end
 		local record = self._capSamReturn
 		if not record or self.state ~= 'inair' or self.MissionType ~= 'CAP'
 			or (self.mission ~= 'patrol' and self.mission ~= 'attack') then return false end
@@ -71579,17 +71808,32 @@ end
 		end
 		local units = self:_checkCapReturnHome(now, gr, initialGroupSize)
 		self:_checkCapSamReturn(now, gr, bcObj, initialGroupSize, units)
-		if self.mission == 'supply' and self.unitCategory == heli and not self._supplyReturnHome and self._restoreSupplyReturnHome ~= true and self._restoreSavedSide == nil and now - self.lastStateTime > 280 then
+		-- A CTLD add-on replaces every native unit ID. Reissue only an
+		-- uncommitted approach whose selected radar changed since tasking.
+		local route = self._ctldSead and self._seadRouteState
+		if route and not route.committed and not self._airReturnHome and route.ctldRow
+			and route.ctldRow.entry.row ~= route.ctldRow and not self._pendingInAirRestore then
+			local updated = bcObj:EngageSeadMission(self.targetzone, gr:getName(), nil, self.Altitude,
+				self._landUnitID, true, self, gr, nil, initialGroupSize)
+			if type(updated) == 'table' then self._seadRouteState = updated end
+		end
+		local supplyHelo = self.mission == 'supply' and self.unitCategory == heli
+		local atHome
+		if supplyHelo and (self._supplyReturnHome == true or (not self._supplyReturnHome
+			and self._restoreSupplyReturnHome ~= true and self._restoreSavedSide == nil and now - self.lastStateTime > 280)) then
 			local hb = self.zoneCommander
-			if hb and gr and Utils.someOfGroupInZone(gr, hb.zone) then
+			if hb and gr then
+				local _
+				atHome, _, _, units = Utils.someOfGroupInZone(gr, hb.zone, nil, true)
+			end
+			if atHome and not self._supplyReturnHome then
 				if gr and gr:isExist() then gr:destroy() end
 				self:_resetSupplyHeloToPreparing(originZone, { retryNoCargo = true, message = false })
 				return
 			end
 		end
-		if self.mission == 'supply' and self.unitCategory == heli and self._supplyReturnHome == true then
-			local hb = self.zoneCommander
-			if hb and gr and Utils.someOfGroupInZone(gr, hb.zone) then
+		if supplyHelo and self._supplyReturnHome == true then
+			if atHome then
 				self._supplyReturnHomeHomeZoneEnteredAt = self._supplyReturnHomeHomeZoneEnteredAt or now
 				if now - self._supplyReturnHomeHomeZoneEnteredAt >= SUPPLY_HELO_RETURN_HOME_ZONE_TIMEOUT_SECONDS then
 					if gr and gr:isExist() then gr:destroy() end
@@ -71648,7 +71892,7 @@ end
 			local inTarget
 			if tg and gr then
 				local _, observedUnits
-				inTarget, _, _, observedUnits = Utils.someOfGroupInZone(gr, tg.zone, nil, true)
+				inTarget, _, _, observedUnits = Utils.someOfGroupInZone(gr, tg.zone, nil, true, units)
 				if units == nil then units = observedUnits end
 			end
 			if inTarget then
@@ -71778,7 +72022,7 @@ end
 				env.info(string.format("[Supply] %s landed for %s, %.1fs elapsed, internal cargo aboard: %s",
 					internal.groupName, destination, elapsed, tostring(remaining or "unknown")))
 				if remaining ~= 0 then
-					-- A stalled unload can still supply a friendly zone or start capture, without warehouse cargo.
+					-- After 30 seconds, a stalled unload follows the normal delivery or capture path.
 					if elapsed < 30 or self._supplyReturnHome then return end
 					fallbackTarget = bcObj:getZoneByName(self.targetzone)
 					if not fallbackTarget or not fallbackTarget.active
@@ -71839,7 +72083,7 @@ end
 				local captureAttempted = tg.side == coalition.side.NEUTRAL
 				if captureAttempted then
 					local captureDelivery = nil
-					if not fallbackTarget and abName and WarehouseLogistics and (self.side == 2 or (GlobalSettings.pvpEnabled == true and self.side == 1)) then
+					if abName and WarehouseLogistics and (self.side == 2 or (GlobalSettings.pvpEnabled == true and self.side == 1)) then
 						if AIDeliveryamount == nil then AIDeliveryamount = 20 end
 						captureDelivery = {
 							handler = "zonecommander_capture_delivery",
@@ -71870,7 +72114,7 @@ end
 					env.info("Group [" .. self.name .. "] landed in zone [" .. tg.zone .. "], delivered supplies for side " .. self.side)
 					bcObj:_applyRegularSupplyDelivery(tg, self.side, now, paidSupplyStockpileDelivery)
 				end
-				if not fallbackTarget and not captureAttempted and tg.side ~= coalition.side.NEUTRAL and captureAccepted
+				if not captureAttempted and tg.side ~= coalition.side.NEUTRAL and captureAccepted
 					and abName and WarehouseLogistics and (self.side == coalition.side.BLUE or (GlobalSettings.pvpEnabled == true and self.side == coalition.side.RED)) then
 					if AIDeliveryamount == nil then AIDeliveryamount = 20 end
 					local amount = (self.unitCategory == plane) and 50 or AIDeliveryamount
@@ -71997,6 +72241,7 @@ end
 		end
 		self._airReturnHome = nil
 		self._seadRouteState = nil
+		if not self._directorOperationId then self._ctldSead = nil end
 		if now - self.lastStateTime > (respawnTimers.dead * spawnDelayFactor) then
 			local director = Director:getForSide(self.side)
 			if director and director:allowsCapDeadAdvance(self, now) then
@@ -72021,6 +72266,7 @@ end
 	function GroupCommander._assignRestoredAirMission(param, time)
 		local gc = param.gc
 		if not gc then return nil end
+		if gc._ctldSead and Foothold_ctld._directorRadarCoverage == false then return time + 1 end
 		local rg, groupSize
 		if param.capRouteVersion ~= nil then
 			if gc.state ~= 'inair' or gc.spawnedName ~= param.groupName or gc.lastStateTime ~= param.capStateTime then return nil end
@@ -72506,6 +72752,8 @@ end
 	end
 
 	function GroupCommander:_processAirFreshSpawn(now, isUrgent, originZone, zside, bcObj, plane, heli)
+		-- Saved takeoffs can run before CTLD's delayed survivor/merge pass.
+		if self._ctldSead and Foothold_ctld._directorRadarCoverage == false then return end
 		local trackedSupply = (self._regularSupplyPermit or self._restoreRedSupplyTakeoff)
 			and bcObj:_regularRedSupplyPlane(self)
 		local redDirector = (trackedSupply or self._redSupplyEscortCap)
@@ -72592,8 +72840,13 @@ end
 				self._surfaceIntelMovement = nil
 				transportSourceName = originZone
 			end
-			if self.MissionType == 'SEAD' then
-			if bcObj and not bcObj:HasSeadTargets(self.targetzone, true, true) then
+		if self.MissionType == 'SEAD' then
+			if self._ctldSead then
+				if not bcObj:validateCtldSead(self, self.targetzone) then
+					self:_enterHangar(false)
+					return
+				end
+			elseif bcObj and not bcObj:HasSeadTargets(self.targetzone, true, true) then
 				self:_enterHangar(false)
 				return
 			end
@@ -83664,20 +83917,25 @@ do
 		if not fromZoneName or not toZoneName then return nil end
 		if fromZoneName == toZoneName then return 0 end
 		maximumHops = maximumHops or 6
-		local queue = { { zone = fromZoneName, hops = 0 } }
-		local visited = { [fromZoneName] = true }
+		if maximumHops <= 0 then return nil end
+		local connectionMap = self:_operationalConnectionMap()
+		local commander = self.battleCommander
+		local queue = { fromZoneName }
+		local visited = { [fromZoneName] = 0 }
 		local index = 1
 		while index <= #queue do
-			local row = queue[index]
+			local zoneName = queue[index]
 			index = index + 1
-			if row.hops < maximumHops then
-				for neighborName, _ in pairs(self:_operationalNeighbors(row.zone)) do
-					if neighborName == toZoneName then return row.hops + 1 end
-					if not visited[neighborName] then
-						local neighbor = self.battleCommander:getZoneByName(neighborName)
+			local nextHops = visited[zoneName] + 1
+			local neighbors = connectionMap[zoneName]
+			if neighbors then
+				for neighborName in pairs(neighbors) do
+					if neighborName == toZoneName then return nextHops end
+					if nextHops < maximumHops and not visited[neighborName] then
+						local neighbor = commander:getZoneByName(neighborName)
 						if neighbor and neighbor.active and not neighbor.isHidden then
-							visited[neighborName] = true
-							queue[#queue + 1] = { zone = neighborName, hops = row.hops + 1 }
+							visited[neighborName] = nextHops
+							queue[#queue + 1] = neighborName
 						end
 					end
 				end
@@ -87427,6 +87685,8 @@ do
 			assignment.restoredCapacityReservation = nil
 			groupCommander._blueDirectorCapacityQueued = nil
 			groupCommander._directorOperationId = nil
+			if assignment.ctldSead and groupCommander._ctldSead == assignment.ctldSead
+				and not self:_groupIsLive(groupCommander) then groupCommander._ctldSead = nil end
 			groupCommander._spawnEvalCache = nil
 			groupCommander._spawnEvalLast = nil
 		end
@@ -90563,10 +90823,150 @@ do
 		}
 	end
 
+	function Director:_ctldSeadClearance(source, row)
+		local dx, dz = row.point.x-source.x, row.point.z-source.z
+		local distance = math.sqrt(dx*dx+dz*dz) / 1852
+		local standOff = math.max(25,row.rangeNm)
+		local minimum = standOff + self.SEAD_SOURCE_CLIMB_CLEARANCE_NM
+		local allowed = distance >= minimum
+		local ingress, blocker
+		if allowed then
+			ingress = {x=row.point.x-dx*standOff/distance,z=row.point.z-dz*standOff/distance}
+			blocker = self.battleCommander:ctldRouteBlocker(source, ingress, self.battleCommander._directorCtldRows)
+		end
+		return {sourceDistanceNm=distance, requiredDistanceNm=minimum, allowed=allowed and not blocker, ingress=ingress, blocker=blocker}
+	end
+
+	-- Retain the first obstruction only for a chosen route. Survivor publication
+	-- replaces the list, so an unchanged route needs no further geometry work.
+	function Director:_ctldRouteFor(assignment, rows, inventory)
+		local bcObj = self.battleCommander
+		local zone = assignment.targetZone
+		local role = assignment.capacityRole or assignment.role
+		local source = assignment.groupRef.zoneCommander._cz.point
+		local target = bcObj.indexedZones[zone]._cz.point
+		local facts
+		if role == 'SEAD' then
+			facts = inventory and inventory.seadIngressFactsByTarget[zone]
+			if not facts then facts = bcObj:buildSeadIngressPlan(zone,source,self.side) end
+			if facts then target = facts.targetPoint end
+		end
+		local blocker = bcObj:ctldRouteBlocker(source,target,rows)
+		if not blocker then return end
+		if facts then
+			local dx,dz = target.x-blocker.point.x,target.z-blocker.point.z
+			if dx*dx+dz*dz <= (blocker.rangeNm*1852)^2 then
+				local shared = {zone=zone,row=blocker,combined=true}
+				local plan = bcObj:buildSeadIngressPlan(zone,source,self.side,shared)
+				if plan and #plan.viable > 0
+					and plan.startDistance-plan.ingressDistance >= self.SEAD_SOURCE_CLIMB_CLEARANCE_NM*1852
+					and not bcObj:ctldRouteBlocker(source,plan.ingressPoint,rows) then
+					return blocker,shared
+				end
+			end
+		end
+		return blocker
+	end
+
+	function Director:_planCtldScreen(operation, now, inventory, maximum)
+		local bcObj = self.battleCommander
+		local rows = bcObj._directorCtldRows
+		if self.side ~= 1 or GlobalSettings.pvpEnabled == true
+			or (not rows and not operation.ctldPending) then return end
+		local changed = operation.ctldRows ~= rows or operation.ctldZone ~= operation.targetZone
+			or operation.ctldCount ~= #operation.assignments
+		if not changed and now < (operation.ctldNextCheck or math.huge) then return end
+		operation.ctldRows,operation.ctldZone = rows,operation.targetZone
+		operation.ctldNextCheck,operation.ctldPending = nil,rows ~= nil
+		local need, primary, active, shared
+		for _, a in ipairs(operation.assignments) do
+			if changed or not a.ctldSead or a.launched then a.ctldHold = nil end
+			if changed then a.ctldBlocker, a.ctldShared, a.ctldRouteZone = nil, nil, nil end
+			local role = a.capacityRole or a.role
+			if not a.completed and not a.cancelled and not a.detached and a.phase ~= 'feint'
+				and a.groupRef and a.unitCategory == Unit.Category.AIRPLANE then
+				if a.ctldSead then
+					local row = a.ctldSead.row
+					if not row or row.entry.row ~= row or not rows then row = bcObj:resolveCtldSead(a.ctldSead) end
+					if row and a.ctldSead.zone == a.targetZone then
+						if changed and not a.launched then
+							local source = a.groupRef.zoneCommander._cz.point
+							local blocker
+							if a.ctldSead.combined then
+								local ingress = self:_seadIngressPlanForAssignment(a)
+								blocker = ingress and bcObj:ctldRouteBlocker(source, ingress.ingressPoint, rows)
+							else
+								local facts = self:_ctldSeadClearance(source,row)
+								blocker = facts.blocker
+								if not facts.allowed then a.ctldHold = true end
+							end
+							if blocker then
+								if self:_ctldSeadClearance(source,blocker).allowed then
+									a.ctldSead.row, a.ctldSead.combined = blocker, nil
+									a.ctldHold, a.seadIngressUnsupported = nil, nil
+								else
+									a.ctldHold = true
+								end
+							end
+						end
+						active = a
+					elseif not a.launched then
+						if a.ctldSead.combined and self:_hasSeadTargets(a.targetZone) then
+							a.ctldSead, a.groupRef._ctldSead, a.seadIngressUnsupported = nil, nil, nil
+						else
+							self:_cancelUnlaunchedAssignment(operation,a,'ctld-radar-gone')
+						end
+					end
+				end
+				if rows and not a.ctldSead and not a.cancelled and not a.launched and not a.reserveHeld
+					and (role=='SEAD' or role=='CAS' or role=='RUNWAYSTRIKE' or role=='CAP') then
+					if a.ctldRouteZone ~= a.targetZone then
+						a.ctldBlocker, a.ctldShared = self:_ctldRouteFor(a,rows,inventory)
+						a.ctldRouteZone = a.targetZone
+					end
+					if a.ctldBlocker then
+						if role ~= 'CAP' then a.ctldHold = true end
+						if role == 'SEAD' and not primary then
+							primary,shared,need = a,a.ctldShared,a.ctldBlocker
+						elseif not need then
+							need = a.ctldBlocker
+						end
+					end
+				end
+			end
+		end
+		operation.ctldCount = #operation.assignments
+		operation.ctldLead = active
+		if not rows then return end
+		if need or active then operation.ctldNextCheck = now + self.SEAD_CAS_GATE_RECHECK_SEC end
+		if active or not need or (operation.ctldAttempts or 0) >= self.SEAD_CAS_GATE_MAX_ATTEMPTS then return end
+		local zone = primary and primary.targetZone or operation.targetZone
+		local plan = shared or {zone=zone,row=need}
+		local lead
+		if not shared and self:_combatAssignmentCount(operation) < (maximum or self:_operationPackageMaximum(operation, operation.playerCount))
+			and self:_effectiveRoleLimit('SEAD',operation) > 0 then
+			local pools = self:_collectExactRouteGroups(zone,nil,nil,inventory,nil,plan)
+			lead = self:_takeRole(operation,pools,'SEAD',self.state == 'assault' and 'assault' or 'shape',zone,Unit.Category.AIRPLANE)
+		end
+		if not lead and primary and (shared or self:_ctldSeadClearance(primary.groupRef.zoneCommander._cz.point,need).allowed) then
+			lead = primary
+			lead.ctldSead,lead.groupRef._ctldSead = plan,plan
+			lead.seadIngressUnsupported,lead.ctldHold = nil,nil
+			lead.groupRef._spawnEvalCache,lead.groupRef._spawnEvalLast = nil,nil
+		end
+		if lead then
+			operation.ctldLead = lead
+			operation.ctldAttempts = (operation.ctldAttempts or 0)+1
+			self:_log('operation='..operation.id..' ctld-sead='..lead.name..' radar='..need.name..' shared='..tostring(plan.combined==true))
+		end
+	end
+
 	function Director:_pendingSeadIngressAssignment(operation)
+		local lead = operation and operation.ctldLead
+		if lead and not lead.ctldHold and not lead.launched and not lead.completed and not lead.cancelled and not lead.detached then return lead end
 		for _, assignment in ipairs(operation and operation.assignments or {}) do
 			if assignment.cancelled ~= true and assignment.completed ~= true
-				and assignment.launched ~= true and assignment.phase ~= 'feint'
+				and assignment.launched ~= true and assignment.phase ~= 'feint' and not assignment.ctldHold
 				and (assignment.capacityRole or assignment.role) == 'SEAD'
 			then
 				return assignment
@@ -90630,11 +91030,12 @@ do
 		local sourceZone = groupCommander and groupCommander.zoneCommander or nil
 		local sourceCustomZone = sourceZone and (sourceZone._cz or CustomZone:getByName(sourceZone.zone)) or nil
 		local sourcePoint = sourceCustomZone and sourceCustomZone.point or nil
-		if not sourcePoint then return nil end
+		if not sourcePoint or (assignment.ctldSead and not assignment.ctldSead.row) then return nil end
 		return self.battleCommander:buildSeadIngressPlan(
 			assignment.targetZone,
 			sourcePoint,
-			self.side
+			self.side,
+			assignment.ctldSead
 		)
 	end
 
@@ -90981,7 +91382,7 @@ do
 		return reuse
 	end
 
-	function Director:_collectExactRouteGroups(targetZoneName, reactionNow, reactionContext, planningInventory, knownCapLimit)
+	function Director:_collectExactRouteGroups(targetZoneName, reactionNow, reactionContext, planningInventory, knownCapLimit, ctldSead)
 		planningInventory = planningInventory or self:_buildPlanningGroupInventory(reactionNow, reactionContext)
 		if reactionNow == nil then reactionNow = planningInventory.reactionNow end
 		if reactionContext == nil then reactionContext = planningInventory.reactionContext end
@@ -91014,7 +91415,7 @@ do
 		for _, inventoryRow in ipairs(planningInventory.rows) do
 			local sourceZone = inventoryRow.sourceZone
 			local groupCommander = inventoryRow.groupCommander
-			if self:_sourceZoneUsable(sourceZone, true)
+			if (not ctldSead or inventoryRow.role == 'SEAD') and self:_sourceZoneUsable(sourceZone, true)
 				and groupCommander.side == self.side
 						and groupCommander._dynamicHybridRetired ~= true
 						and groupCommander._directorOperationId == nil
@@ -91071,7 +91472,7 @@ do
 								end
 							end
 							if role == 'CAP' and not capTargetRelevant then roleAllowed = false end
-							if role == 'SEAD' and not hasSeadTargets then roleAllowed = false end
+							if role == 'SEAD' and not hasSeadTargets and not ctldSead then roleAllowed = false end
 							if role == 'RUNWAYSTRIKE' and (not (targetZone and targetZone.airbaseName)
 								or self:_runwayStrikeTargetCooling(targetZoneName, planningInventory.now))
 							then roleAllowed = false end
@@ -91091,7 +91492,8 @@ do
 								local clearanceSource = groupCommander.zoneCommander or false
 								seadSourceClearance = seadSourceClearanceBySource and seadSourceClearanceBySource[clearanceSource]
 								if seadSourceClearance == nil then
-									seadSourceClearance = self:_seadSourceClearanceFacts(
+									seadSourceClearance = ctldSead and self:_ctldSeadClearance(clearanceSource._cz.point, ctldSead.row)
+										or self:_seadSourceClearanceFacts(
 										groupCommander,
 										targetZoneName,
 										planningInventory
@@ -91136,10 +91538,13 @@ do
 								then
 									local threatMode = role == 'SEAD' and 'ingress' or 'target'
 									local threatKey = pairKey .. '|' .. threatMode
+									if ctldSead then threatKey = threatKey .. '|' .. ctldSead.row.name end
 									currentThreatPenalty = planningInventory.airThreatExposureByPair[threatKey]
 									if currentThreatPenalty == nil then
 										local routeEndPoint = sourceApproach.targetPoint
-										if threatMode == 'ingress' then
+										if ctldSead then
+											routeEndPoint = seadSourceClearance.ingress
+										elseif threatMode == 'ingress' then
 											local ingressFacts = planningInventory.seadIngressFactsByTarget[targetZoneName]
 											local routeDx = sourceApproach.targetPoint.x - sourceApproach.sourcePoint.x
 											local routeDz = sourceApproach.targetPoint.z - sourceApproach.sourcePoint.z
@@ -91210,6 +91615,7 @@ do
 									distanceNm = sourceApproach.distanceNm,
 									approachAxis = sourceApproach.axis,
 									seadSourceDistanceNm = seadSourceClearance and seadSourceClearance.sourceDistanceNm or nil,
+									ctldSead = ctldSead,
 								}
 								pools[role][#pools[role] + 1] = candidate
 								if battlefieldKey and not battlefieldScore then
@@ -91513,6 +91919,10 @@ do
 		end
 		local assignment = self:_reserveGroup(operation, candidate.groupCommander, role, phase, targetZone)
 		assignment._directorDerivativeSeed = derivativeSeed
+		if candidate.ctldSead then
+			assignment.ctldSead = candidate.ctldSead
+			resolvedGroup._ctldSead = candidate.ctldSead
+		end
 		if candidate.retasked == true then
 			assignment.retasked = true
 			assignment.originalTargetZone = originalTargetZone
@@ -91620,7 +92030,7 @@ do
 		for index = #operation.assignments, 1, -1 do
 			local assignment = operation.assignments[index]
 			local groupCommander = assignment.groupRef
-			if assignment.phase ~= 'feint'
+			if assignment.phase ~= 'feint' and not assignment.ctldSead
 				and assignment.cancelled ~= true and assignment.completed ~= true
 				and assignment.authorized ~= true and assignment.launched ~= true
 				and assignment.unitCategory == Unit.Category.AIRPLANE
@@ -91802,6 +92212,7 @@ do
 					end
 				end
 				if role == 'SEAD' and assignment.targetZone == operation.targetZone
+					and (not assignment.ctldSead or assignment.ctldSead.combined)
 					and assignment.phase ~= 'feint' and assignment.detached ~= true then
 					selectedSeadForRunway = selectedSeadForRunway + 1
 				end
@@ -92357,6 +92768,7 @@ do
 					end
 					selectedByKey[key] = (selectedByKey[key] or 0) + 1
 					if role == 'SEAD' and assignment.targetZone == operation.targetZone
+						and (not assignment.ctldSead or assignment.ctldSead.combined)
 						and assignment.completed ~= true and assignment.detached ~= true
 					then
 						selectedSeadForRunway = selectedSeadForRunway + 1
@@ -92495,6 +92907,10 @@ do
 				end
 				local definition = selected.definition
 				if take(definition.role, definition.phase, definition.unitCategory) then
+					if self.battleCommander._directorCtldRows and remaining == 1 and definition.role ~= 'CAP' then
+						self:_planCtldScreen(operation,now,pools._planningInventory,maximumGroups)
+						remaining = maximumGroups - self:_combatAssignmentCount(operation)
+					end
 					if ordinaryPackage and definition.role ~= 'CAP' then mainAttackerAssigned = true end
 					selectedByKey[definition.key] = (selectedByKey[definition.key] or 0) + 1
 					if definition.role == 'SEAD' then
@@ -92918,6 +93334,7 @@ do
 			local groupCommander = assignment.groupRef
 			if (assignment.capacityRole or assignment.role) == 'SEAD'
 				and assignment.targetZone == targetZoneName
+				and (not assignment.ctldSead or assignment.ctldSead.combined)
 				and assignment.phase ~= 'feint'
 				and assignment.completed ~= true and assignment.cancelled ~= true
 				and assignment.detached ~= true
@@ -92941,6 +93358,7 @@ do
 		for _, candidate in ipairs(operation.assignments or {}) do
 			if (candidate.capacityRole or candidate.role) == 'SEAD'
 				and candidate.targetZone == assignment.targetZone
+				and (not candidate.ctldSead or candidate.ctldSead.combined)
 				and candidate.phase ~= 'feint'
 				and candidate.completed ~= true and candidate.cancelled ~= true
 				and candidate.detached ~= true
@@ -92972,6 +93390,7 @@ do
 	function Director:_releaseRunwayStrikeAfterSeadInAir(operation, seadAssignment, now)
 		if self.side ~= coalition.side.RED or self.state ~= 'shaping'
 			or not operation or not seadAssignment
+			or (seadAssignment.ctldSead and not seadAssignment.ctldSead.combined)
 			or (seadAssignment.capacityRole or seadAssignment.role) ~= 'SEAD'
 			or seadAssignment.phase == 'feint' or seadAssignment.completed == true
 			or seadAssignment.cancelled == true or seadAssignment.detached == true
@@ -93002,6 +93421,7 @@ do
 		for _, assignment in ipairs(operation.assignments or {}) do
 			local groupCommander = assignment.groupRef
 			if assignment.seadGateAssignment == true
+				and (not assignment.ctldSead or assignment.ctldSead.combined)
 				and (assignment.capacityRole or assignment.role) == 'SEAD'
 				and assignment.phase ~= 'feint'
 				and assignment.completed ~= true and assignment.cancelled ~= true
@@ -93079,6 +93499,7 @@ do
 	end
 
 	function Director:_retaskSeadAssignmentForGate(operation, assignment, threatZone, now)
+		if assignment.ctldSead then return false end
 		local groupCommander = assignment.groupRef
 		if not groupCommander then return false end
 		local routeState = nil
@@ -93110,6 +93531,7 @@ do
 			assignment.seadIngressUnsupported = nil
 		end
 		assignment.targetZone = threatZone.zone
+		if operation.ctldPending then operation.ctldNextCheck = 0 end
 		assignment.authorized = false
 		assignment.phase = self.state == 'shaping' and 'shape' or 'assault'
 		if assignment.launched == true then
@@ -93132,6 +93554,7 @@ do
 		for _, assignment in ipairs(operation.assignments or {}) do
 			if (assignment.capacityRole or assignment.role) == 'SEAD'
 				and assignment.cancelled ~= true and assignment.detached ~= true
+				and (not assignment.ctldSead or assignment.ctldSead.combined)
 				and threatByZone[assignment.targetZone]
 			then
 				self:_markSeadGateAssignment(operation, assignment, assignment.targetZone)
@@ -93474,6 +93897,9 @@ do
 		then
 			return false, 'inactive'
 		end
+		if self.battleCommander._directorCtldRows or operation.ctldPending then
+			self:_planCtldScreen(operation,now)
+		end
 		local seadAssignment = self:_pendingSeadIngressAssignment(operation)
 		if not seadAssignment then
 			self:_clearSeadIngressCapSupport(operation)
@@ -93486,7 +93912,8 @@ do
 
 		local support = operation.seadIngressCapSupport
 		if support and (support.seadAssignmentName ~= seadAssignment.name
-			or support.targetZone ~= seadAssignment.targetZone)
+			or support.targetZone ~= seadAssignment.targetZone
+			or support.ctldRow ~= (seadAssignment.ctldSead and seadAssignment.ctldSead.row))
 		then
 			self:_clearSeadIngressCapSupport(operation)
 			support = nil
@@ -93500,6 +93927,7 @@ do
 			support = {
 				operationId = operation.id,
 				seadAssignmentName = seadAssignment.name,
+				ctldRow = seadAssignment.ctldSead and seadAssignment.ctldSead.row,
 				targetZone = seadAssignment.targetZone,
 				sourceZone = seadAssignment.sourceZone,
 				ingressPoint = ingressPlan.ingressPoint,
@@ -94277,6 +94705,7 @@ do
 	end
 
 	function Director:_operationAssignmentCanRetask(assignment, targetZone, returnNativeGroup)
+		if assignment.ctldSead then return false end
 		local role = assignment.capacityRole or assignment.role
 		local groupCommander = assignment.groupRef
 		if assignment.launched == true then
@@ -94607,6 +95036,7 @@ do
 		assignment.reserveOriginalPhase = nil
 		assignment.reserveHeld = nil
 		assignment.reserveReleased = true
+		if operation.ctldPending then operation.ctldNextCheck = 0 end
 		assignment.reserveTrigger = triggerReason
 		operation.reserve = nil
 		operation.reserveTrigger = triggerReason
@@ -96961,7 +97391,8 @@ do
 			or assignment.cancelled or assignment.completed or assignment.detached
 		then return false end
 		local targetZone = self.battleCommander:getZoneByName(assignment.targetZone)
-		if assignment.authorized ~= true
+		if assignment.authorized ~= true or assignment.ctldHold
+			or (self.battleCommander._directorCtldRows and operation.ctldRows ~= self.battleCommander._directorCtldRows)
 			or groupCommander.targetzone ~= assignment.targetZone
 			or not targetZone or targetZone.side == self.side
 			or not self:_zoneUsable(targetZone, targetZone.side)
@@ -97151,6 +97582,8 @@ do
 					self:_cancelUnlaunchedAssignment(operation, assignment, 'cap-target-not-player-relevant')
 				elseif assignment.role == 'SUPPLY' then
 					self:_cancelUnlaunchedAssignment(operation, assignment, 'regular-supply-owned')
+				elseif assignment.ctldHold then
+					self:_holdRedPackageStrike(assignment, groupCommander, now)
 				elseif self:_runwayStrikeSeadGateBlocksAssignment(operation, assignment) then
 					assignment.authorized = false
 					groupCommander._spawnEvalCache = nil
@@ -98238,6 +98671,7 @@ do
 				roleEvidenceRunwayEverBlocked = operation.roleEvidenceRunwayEverBlocked,
 				roleEvidenceRunwayHit = operation.roleEvidenceRunwayHit == true,
 				seadGateDecision = operation.seadGateDecision,
+				ctldAttempts = operation.ctldAttempts,
 				seadGateAttemptCount = math.max(0, math.floor(tonumber(operation.seadGateAttemptCount) or 0)),
 				seadGateInitialThreat = operation.seadGateInitialThreat == true,
 				seadGateThreatCleared = operation.seadGateThreatCleared == true,
@@ -98369,6 +98803,8 @@ do
 						reserveReleased = assignment.reserveReleased == true,
 						reserveTrigger = assignment.reserveTrigger,
 						secondaryAxisReinforcement = assignment.secondaryAxisReinforcement == true,
+						ctldSead = assignment.ctldSead and BattleCommander.ctldSeadSave(assignment.ctldSead),
+						ctldHold = assignment.ctldHold or nil,
 						seadGateAssignment = assignment.seadGateAssignment == true,
 						seadGateAttemptNumber = assignment.seadGateAttemptNumber,
 						seadGateThreatZone = assignment.seadGateThreatZone,
@@ -99157,6 +99593,7 @@ do
 				or initialRunwayBlocked,
 			roleEvidenceRunwayHit = source.roleEvidenceRunwayHit == true,
 			seadGateDecision = source.seadGateDecision == 'ground' and 'ground' or nil,
+			ctldAttempts = not pvpEnabled and tonumber(source.ctldAttempts) or nil,
 			seadGateAttemptCount = math.min(self.SEAD_CAS_GATE_MAX_ATTEMPTS,
 				math.max(0, math.floor(tonumber(source.seadGateAttemptCount) or 0))),
 			seadGateInitialThreat = savedSeadGateInitialThreat,
@@ -99374,6 +99811,8 @@ do
 						reserveReleased = sourceAssignment.reserveReleased == true,
 						reserveTrigger = sourceAssignment.reserveTrigger,
 						secondaryAxisReinforcement = sourceAssignment.secondaryAxisReinforcement == true,
+						ctldSead = not pvpEnabled and sourceAssignment.ctldSead or nil,
+						ctldHold = not pvpEnabled and sourceAssignment.ctldHold or nil,
 						seadGateAssignment = sourceAssignment.seadGateAssignment == true,
 						seadGateAttemptNumber = math.max(0,
 							math.floor(tonumber(sourceAssignment.seadGateAttemptNumber) or 0)),
@@ -99453,7 +99892,17 @@ do
 							restoredRequiredCapAssignment = true
 						end
 					end
-					if operation.seadGateBlocked == true and assignment.capacityRole == 'CAS'
+					if assignment.ctldHold or assignment.ctldSead then
+						operation.ctldPending = true
+						if not assignment.launched then assignment.authorized = false end
+						if assignment.ctldSead and groupCommander and not assignment.completed then
+							local plan = assignment.ctldSead
+							if self.battleCommander:resolveCtldSead(plan) then
+								groupCommander._ctldSead = plan
+								operation.ctldLead = assignment
+							end
+						end
+					elseif operation.seadGateBlocked == true and assignment.capacityRole == 'CAS'
 						and assignment.unitCategory ~= Unit.Category.HELICOPTER
 						and assignment.phase ~= 'feint' and assignment.launched ~= true
 					then
@@ -99629,6 +100078,7 @@ do
 					local support = {
 						operationId = operation.id,
 						seadAssignmentName = seadAssignment.name,
+						ctldRow = seadAssignment.ctldSead and seadAssignment.ctldSead.row,
 						targetZone = seadAssignment.targetZone,
 						sourceZone = seadAssignment.sourceZone,
 						ingressPoint = {
@@ -99686,6 +100136,7 @@ do
 	end
 
 	function Director:_runtimeReady()
+		if self.side == 1 and Foothold_ctld and Foothold_ctld._directorRadarCoverage == false then return false end
 		local dynamicHybrid = self.battleCommander.dynamicHybrid
 		if dynamicHybrid and dynamicHybrid.started and dynamicHybrid.config and dynamicHybrid.config.enabled
 			and dynamicHybrid.config.runOnce and not dynamicHybrid.bootstrapDone then
@@ -113749,28 +114200,31 @@ _pickCachedParkingIds = function(airbase, terminalType, freeSpots, need, helicop
     end
 
     if cache and cache.neighborOrder then
+        local ids = {}
         for terminalID, _ in pairs(freeById) do
             local ranked = cache.neighborOrder[terminalID]
             if ranked then
-                local ids = {}
+                local count = 0
                 local maxDistance = 0
                 local totalDistance = 0
                 local runwayDistance = 0
                 for i = 1, #ranked do
                     local candidate = ranked[i]
+                    if bestMaxDistance and candidate.distance > bestMaxDistance then break end
                     if freeById[candidate.TerminalID] then
-                        ids[#ids + 1] = candidate.TerminalID
+                        count = count + 1
+                        ids[count] = candidate.TerminalID
                         totalDistance = totalDistance + candidate.distance
                         runwayDistance = runwayDistance + (freeById[candidate.TerminalID].DistToRwy or 0)
                         if candidate.distance > maxDistance then
                             maxDistance = candidate.distance
                         end
-                        if #ids >= need then
+                        if count >= need then
                             break
                         end
                     end
                 end
-                if #ids >= need then
+                if count >= need then
                     local isBetter = bestIds == nil
                     if not isBetter and maxDistance < bestMaxDistance then
                         isBetter = true
@@ -113780,7 +114234,7 @@ _pickCachedParkingIds = function(airbase, terminalType, freeSpots, need, helicop
                         isBetter = true
                     end
                     if isBetter then
-                        bestIds = ids
+                        bestIds, ids = ids, bestIds or {}
                         bestRunwayDistance = runwayDistance
                         bestMaxDistance = maxDistance
                         bestTotalDistance = totalDistance
@@ -119911,7 +120365,6 @@ WEAPONSLIST.Items = {
 [WEAPONSLIST.ItemCategory.AG_BOMBS] = {
     -- AG BOMBS (UNGUIDED / CLUSTER / GENERAL)
         
-		'weapons.bombs.Generic Crate [20000lb]',
 		'weapons.bombs.GBU_24E',
         'weapons.bombs.250-2',
         'weapons.bombs.250-3',
@@ -120042,17 +120495,12 @@ WEAPONSLIST.Items = {
         'weapons.bombs.SD_500_A',
         'weapons.bombs.Type_200A',
 		'weapons.bombs.PTAB_2_5KO',
-		'weapons.bombs.APC BTR-80 Skid [23826lb]',
-		'weapons.bombs.ART GVOZDIKA [34720lb]',
 		'weapons.bombs.BLU-18/B_GROUP',
 		'weapons.bombs.BLU-3B_R_GROUP_R',
 		'weapons.bombs.BLU-3_R_GROUP_R',
 		'weapons.bombs.BLU-49/B',
 		'weapons.bombs.BLU-4B_R_GROUP_R',
 		'weapons.bombs.BOLT-117',
-		'weapons.bombs.HEMTT TFFT [34400lb]',
-		'weapons.bombs.IFV BMD-1 Skid [17930lb]',
-		'weapons.bombs.SAM CHAPARRAL Skid [21516lb]',
 		{4,5,32,3003},
 		{4,5,32,3005},
 		{4,5,32,3189},
@@ -120247,7 +120695,6 @@ WEAPONSLIST.Items = {
 		{4,15,44,3203},
 		{4,15,44,3204},
 		{4,15,46,3206},
-        -- Hercules baseline equipment and cargo
 		"weapons.containers.MV22_ALE47",
 		"weapons.containers.HB_F-4E_AIM-7E_Inert",
 		"weapons.containers.F-104_ZELL_ROCKET",
@@ -120260,60 +120707,8 @@ WEAPONSLIST.Items = {
 		"weapons.containers.POBIT_F16V_AUX_Type2",
 		"weapons.containers.POBIT_F16V_AUX_Type3",
 		"weapons.containers.F16V_pids_plus_POBIT_F16V_PIDS_FIT_0001",
-		"weapons.containers.Hercules_Battle_Station_TGP",
-		"weapons.containers.{Herc_GAU_23A_Chain_Gun}",
-		"weapons.containers.{Herc_M61_Vulcan_Rotary_Cannon}",
 		'weapons.containers.{A7E_EMPTY_LAUNCH_RAIL}',
 		'weapons.containers.{A7E_EMPTY_PYLON}',
-		"weapons.bombs.Squad 30 x Soldier [7950lb]",
-		"weapons.bombs.APC M1043 HMMWV Armament Air [7023lb]",
-		"weapons.bombs.APC M1043 HMMWV Armament Skid [6912lb]",
-		"weapons.bombs.ATGM M1045 HMMWV TOW Air [7183lb]",
-		"weapons.bombs.ATGM M1045 HMMWV TOW Skid [7073lb]",
-		"weapons.bombs.AAA Vulcan M163 Air [21666lb]",
-		"weapons.bombs.AAA Vulcan M163 Skid [21577lb]",
-		"weapons.bombs.SPG M1128 Stryker MGS [33036lb]",
-		"weapons.bombs.ATGM M1134 Stryker [30337lb]",
-		"weapons.bombs.APC LAV-25 Air [22520lb]",
-		"weapons.bombs.M1025 HMMWV Air [6160lb]",
-		"weapons.bombs.M1025 HMMWV Skid [6050lb]",
-		"weapons.bombs.SAM Avenger M1097 Air [7200lb]",
-		"weapons.bombs.SAM Avenger M1097 Skid [7090lb]",
-		"weapons.bombs.APC Cobra Air [10912lb]",
-		"weapons.bombs.APC M113 Air [21624lb]",
-		"weapons.bombs.Tanker M978 HEMTT [34000lb]",
-		"weapons.bombs.IFV M2A2 Bradley [34720lb]",
-		"weapons.bombs.IFV MCV-80 [34720lb]",
-		"weapons.bombs.IFV BMP-1 [23232lb]",
-		"weapons.bombs.IFV BMP-2 [25168lb]",
-		"weapons.bombs.ARV BRDM-2 Air [12320lb]",
-		"weapons.bombs.ARV BRDM-2 Skid [12210lb]",
-		"weapons.bombs.APC BTR-80 Air [23936lb]",
-		"weapons.bombs.SAM ROLAND ADS [34720lb]",
-		"weapons.bombs.SAM ROLAND LN [34720b]",
-		"weapons.bombs.SAM SA-13 STRELA [21624lb]",
-		"weapons.bombs.AAA ZSU-23-4 Shilka [32912lb]",
-		"weapons.bombs.SAM SA-19 Tunguska 2S6 [34720lb]",
-		"weapons.bombs.Transport UAZ-469 Air [3747lb]",
-		"weapons.bombs.Transport URAL-375 [14815lb]",
-		"weapons.bombs.Transport M818 [16000lb]",
-		"weapons.bombs.Transport Tigr Air [15900lb]",
-		"weapons.bombs.Transport Tigr Skid [15730lb]",
-		"weapons.bombs.SAM CHAPARRAL Air [21624lb]",
-		"weapons.bombs.SAM LINEBACKER [34720lb]",
-		"weapons.bombs.IFV MARDER [34720lb]",
-		"weapons.bombs.IFV TPZ FUCH [33440lb]",
-		"weapons.bombs.IFV BMD-1 Air [18040lb]",
-		"weapons.bombs.IFV BTR-D Air [18040lb]",
-		"weapons.bombs.IFV BTR-D Skid [17930lb]",
-		"weapons.bombs.ART 2S9 NONA Air [19140lb]",
-		"weapons.bombs.ART 2S9 NONA Skid [19030lb]",
-		"weapons.bombs.APC MTLB Air [26400lb]",
-		"weapons.bombs.APC MTLB Skid [26290lb]",
-		"weapons.bombs.EWR SBORKA Air [21624lb]",
-		"weapons.bombs.EWR SBORKA Skid [21624lb]",
-		"weapons.bombs.APC BTR-82A Air [24998lb]",
-		"weapons.bombs.APC BTR-82A Skid [24888lb]",
         -- new
 		-- A-4E-C / OH-6A / Bronco warehouse support
 		'weapons.adapters.',
@@ -121148,6 +121543,10 @@ local WEAPONSLIST_MODS_ITEMS = {
 		"weapons.missiles.CF-RVV-AE",
 		"weapons.missiles.CF-RVV-MD2",
 		"weapons.missiles.CF-RVV-SD",
+		"weapons.missiles.EF2000_BOGUS_120",
+		"weapons.missiles.EF2000_CATM_2000",
+		"weapons.missiles.EF2000_CATM_2000_BOGUS",
+		"weapons.missiles.EF2000_FPR",
 		"weapons.missiles.f111_agm_130",
 		"weapons.missiles.F111_AGM_84D",
 		"weapons.missiles.FIM_92C",
@@ -121273,6 +121672,12 @@ local WEAPONSLIST_MODS_ITEMS = {
 		"weapons.missiles.Su30_Rudra-M1",
 		"weapons.missiles.Su30_SAAW",
 		"weapons.missiles.SVIR",
+		"weapons.missiles.SYN_ASRAAM",
+		"weapons.missiles.SYN_BRIMSTONE2",
+		"weapons.missiles.SYN_BRIMSTONE_L",
+		"weapons.missiles.SYN_IRIST",
+		"weapons.missiles.SYN_METEOR",
+		"weapons.missiles.SYN_STORM_SHADOW",
 		"weapons.missiles.TOW2",
 		"weapons.missiles.V1",
 		"weapons.missiles.X_29TE",
@@ -121292,7 +121697,8 @@ local WEAPONSLIST_MODS_ITEMS = {
 		"weapons.bombs.f111_gbu_24",
 		"weapons.bombs.FAB-500M62NV",
 		"weapons.bombs.FLASH_CARTRIDGE",
-		"weapons.bombs.GBU-43/B(MOAB)",
+		"weapons.bombs.GBU-48",
+		"weapons.bombs.GBU-48I",
 		"weapons.bombs.GBU_11",
 		"weapons.bombs.GBU_17",
 		"weapons.bombs.GBU_29",
@@ -121323,6 +121729,7 @@ local WEAPONSLIST_MODS_ITEMS = {
 		"weapons.bombs.Mk-82 500 lb GP Bomb",
 		"weapons.bombs.Mk-83 1000 lb GP Bomb",
 		"weapons.bombs.Mk-84 2000 lb GP Bomb",
+		"weapons.bombs.p4",
 		"weapons.bombs.RBK_250S",
 		"weapons.bombs.RBK_500SOAB",
 		"weapons.bombs.RBK_500U_BETAB_M",
@@ -121340,6 +121747,8 @@ local WEAPONSLIST_MODS_ITEMS = {
 		"weapons.bombs.SU30_GBU-38",
 		"weapons.bombs.Su30_OFAB100",
 		"weapons.bombs.Su30_OFAB250",
+		"weapons.bombs.SYN_BOMB_PROBE",
+		"weapons.bombs.SYN_PAVEWAY_IV",
 		"weapons.bombs.toilet_bomb",
 		"weapons.nurs.AGR_20_M151_unguided",
 		"weapons.nurs.AGR_20_M282_unguided",
@@ -121487,7 +121896,6 @@ local WEAPONSLIST_MODS_ITEMS = {
 		"weapons.adapters.HB_ORD_MER",
 		"weapons.adapters.HB_ORD_Missile_Well_Adapter",
 		"weapons.adapters.HB_ORD_SUU_7",
-		"weapons.adapters.Hercules_Ammo_Pallet",
 		"weapons.adapters.hf20_pod",
 		"weapons.adapters.hj12-launcher-tube",
 		"weapons.adapters.J-11A_twinpylon_l",
@@ -121582,6 +121990,7 @@ local WEAPONSLIST_MODS_ITEMS = {
 		"weapons.adapters.Su30_DUAL_77",
 		"weapons.adapters.Su30_SAAW_POD",
 		"weapons.adapters.suu-25",
+		"weapons.adapters.SYN_BRIM_LAUNCHER",
 		"weapons.adapters.T45_PMBR",
 		"weapons.adapters.TER-9A",
 		"weapons.adapters.tinytim",
@@ -121629,10 +122038,9 @@ local WEAPONSLIST_MODS_ITEMS = {
 		"weapons.containers.F22_IRST_PAIR",
 		"weapons.containers.F22_Sensor_Pod",
 		"weapons.containers.FLIR-STAR-SAFIRE",
+		"weapons.containers.fpr_ef",
 		"weapons.containers.GRAY",
 		"weapons.containers.GREEN",
-		"weapons.containers.Hercules_Battle_Station",
-		"weapons.containers.Hercules_JATO",
 		"weapons.containers.HookBell47",
 		"weapons.containers.L-370_Left.edm",
 		"weapons.containers.L-370_Right.edm",
@@ -121651,6 +122059,8 @@ local WEAPONSLIST_MODS_ITEMS = {
 		"weapons.containers.SU30_SAP518_R1",
 		"weapons.containers.Su30SM_T220",
 		"weapons.containers.Su30SM_T2201",
+		"weapons.containers.SYN_ASRAAM_CAPTIVE",
+		"weapons.containers.SYN_LITENING_III",
 		"weapons.containers.TLAU_127",
 		"weapons.containers.WHITE",
 		"weapons.containers.YELLOW",
@@ -121678,9 +122088,11 @@ local WEAPONSLIST_MODS_ITEMS = {
 		"weapons.containers.{GIAT_NC621_HEAP_A29B}",
 		"weapons.containers.{GIAT_NC621_SAPHEI_A29B}",
 		"weapons.containers.{GSh_30_1}",
-		"weapons.containers.{Herc_105mm_Howitzer}",
 		"weapons.containers.{JAS39_EWS39}",
+		"weapons.containers.{Lenoxbk27mauser2}",
+		"weapons.containers.{Lenoxbk27mauser}",
 		"weapons.containers.{M134 SittingMinigun}",
+		"weapons.containers.{nolauncher}",
 		"weapons.containers.{OH-58_M134P_3000}",
 		"weapons.containers.{OH-6_M129}",
 		"weapons.containers.{OH58_GAU-19}",
@@ -121714,7 +122126,6 @@ local WEAPONSLIST_MODS_ITEMS = {
 		"weapons.droptanks.F22_LDTP",
 		"weapons.droptanks.FPU_12_FUEL_TANK",
 		"weapons.droptanks.FPU_12_FUEL_TANKHighVis",
-		"weapons.droptanks.Hercules_ExtFuelTank",
 		"weapons.droptanks.JAYHAWK_120_Fuel_Tank",
 		"weapons.droptanks.JAYHAWK_80gal_Fuel_Tank",
 		"weapons.droptanks.null",

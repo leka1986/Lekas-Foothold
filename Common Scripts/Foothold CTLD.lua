@@ -1108,10 +1108,12 @@ do
     local id = group:GetID()
     group._directorRadarDeploymentId = id
     group._directorRadarKnownId = known and id or nil
+    group._directorRadarLineage = nil
   end
 
   function Foothold_ctld:_inheritDirectorRadarDiscovery(previous, replacement)
     self:RegisterDirectorRadarDeployment(replacement, knownRadarGroup(previous))
+    replacement._directorRadarLineage = previous._directorRadarLineage
   end
 
   local function indexRadarGroup(cache, slot, group, name, profile, native)
@@ -1123,7 +1125,7 @@ do
     if not id then return end
     local entry = cache.groups[name]
     if entry and entry.slot == slot and entry.nativeId == id then return end
-    local radar = liveSystemRadar(native or knownRadarGroup(group), profile)
+    local radar = liveSystemRadar(native or knownRadarGroup(group), profile, true)
     if not radar then return end
     local key = profile.key
     local rangeNm = key == "IRIS" and UTILS.KiloMetersToNM(MANTIS.SamData["IRIS-T SLM"].Range)
@@ -1133,9 +1135,12 @@ do
       cache.systems[#cache.systems + 1] = entry
       cache.groups[name] = entry
     end
+    group._directorRadarLineage = group._directorRadarLineage or {}
+    entry.lineage = group._directorRadarLineage
     entry.slot, entry.group, entry.nativeId = slot, group, id
     entry.profile, entry.radar = profile, radar
-    entry.row = { point = radar:getPoint(), rangeNm = rangeNm, families = { [key] = rangeNm } }
+    entry.row = { point = radar:getPoint(), rangeNm = rangeNm, families = { [key] = rangeNm },
+      family = key, name = name, radar = radar, entry = entry }
     cache.rows = nil
   end
 
@@ -1145,6 +1150,22 @@ do
       if group then indexRadarGroup(cache, slot, group) end
     end
     cache.lastSlot = self.TroopCounter
+  end
+
+  -- Publish a new list only when membership or the selected sensor changed.
+  -- Existing assignments can compare the list by identity, including on a merge.
+  local function publishRadarRows(cache)
+    if cache and cache.rows then return cache.rows end
+    local rows = {}
+    if cache then
+      for i, entry in ipairs(cache.systems) do rows[i] = entry.row end
+      cache.rows = rows
+    end
+    if bc._directorCtldRows or #rows > 0 then
+      bc._directorCtldRows = #rows > 0 and rows or nil
+      bc._capSamThreatViews[1] = nil
+    end
+    return rows
   end
 
   function Foothold_ctld:RecordDirectorRadarKill(name, killerGroup, victim)
@@ -1167,37 +1188,64 @@ do
       elseif cache.lastSlot < self.TroopCounter then
         indexNewSlots(self, cache)
       end
+      publishRadarRows(cache)
+    elseif cache == nil then
+      self:GetDirectorRadarCoverage()
     end
   end
 
   local function removeRadarGroup(cache, index)
     local entry = table.remove(cache.systems, index)
+    entry.row = nil
     if cache.groups[entry.name] == entry then cache.groups[entry.name] = nil end
     cache.rows = nil
   end
 
   function Foothold_ctld:OnAfterStatus()
     local cache = self._directorRadarCoverage
-    if not cache then return end
+    if cache == false or (not cache and GlobalSettings.pvpEnabled == true) then return end
     if GlobalSettings.pvpEnabled == true or GlobalSettings.directorBattlefieldIntelligenceEnabled == false
       or bc._persistenceResetPending then
-      self._directorRadarCoverage = nil
+      if cache then
+        self._directorRadarCoverage = nil
+        publishRadarRows(nil)
+      end
       return
     end
     local director = Director:getForSide(coalition.side.RED)
     if not director or not director.config.enabled then
-      self._directorRadarCoverage = nil
+      if cache then
+        self._directorRadarCoverage = nil
+        publishRadarRows(nil)
+      end
       return
     end
-    local systems = cache.systems
-    for i = #systems, 1, -1 do
-      local entry = systems[i]
-      if self.DroppedTroops[entry.slot] ~= entry.group then
-        removeRadarGroup(cache, i)
+    if not cache then
+      self:GetDirectorRadarCoverage()
+    else
+      local systems = cache.systems
+      for i = #systems, 1, -1 do
+        local entry = systems[i]
+        local stillTracked = self.DroppedTroops[entry.slot] == entry.group
+        if not stillTracked or not entry.radar:isExist() or entry.radar:getLife() <= 0 then
+          local radar
+          if stillTracked and entry.group._directorRadarKnownId == entry.nativeId then
+            radar = liveSystemRadar(knownRadarGroup(entry.group), entry.profile, true)
+          end
+          if radar then
+            local row = entry.row
+            entry.radar = radar
+            entry.row = { point = radar:getPoint(), rangeNm = row.rangeNm, families = row.families,
+              family = row.family, name = entry.name, radar = radar, entry = entry }
+            cache.rows = nil
+          else
+            removeRadarGroup(cache, i)
+          end
+        end
       end
+      indexNewSlots(self, cache)
+      publishRadarRows(cache)
     end
-    -- CTLD builds, repairs, merges and restores these systems into newly allocated slots.
-    indexNewSlots(self, cache)
   end
 
   function Foothold_ctld:GetDirectorRadarCoverage(now)
@@ -1207,34 +1255,8 @@ do
       cache = { systems = {}, groups = {}, lastSlot = self.TroopCounter }
       self._directorRadarCoverage = cache
       for slot, group in pairs(self.DroppedTroops) do indexRadarGroup(cache, slot, group) end
-    elseif cache.checkedAt ~= now then
-      local systems = cache.systems
-      for i = #systems, 1, -1 do
-        local entry = systems[i]
-        local stillTracked = self.DroppedTroops[entry.slot] == entry.group
-        if not stillTracked or not entry.radar:isExist() then
-          local radar
-          if stillTracked and entry.group._directorRadarKnownId == entry.nativeId then
-            radar = liveSystemRadar(knownRadarGroup(entry.group), entry.profile)
-          end
-          if radar then
-            local row = entry.row
-            entry.radar = radar
-            entry.row = { point = radar:getPoint(), rangeNm = row.rangeNm, families = row.families }
-            cache.rows = nil
-          else
-            removeRadarGroup(cache, i)
-          end
-        end
-      end
     end
-    cache.checkedAt = now
-    if not cache.rows then
-      local rows = {}
-      for i, entry in ipairs(cache.systems) do rows[i] = entry.row end
-      cache.rows = rows
-    end
-    return cache.rows
+    return cache.rows or publishRadarRows(cache)
   end
 end
 
@@ -9349,7 +9371,7 @@ Foothold_ctld.PlayerCtldRewards = {
 
 function Foothold_ctld:RemovePlayerCtldRewardGroup(groupName)
   local coverage = self._directorRadarCoverage
-  if coverage and coverage.groups[groupName] then coverage.checkedAt = nil end
+  if coverage and coverage.groups[groupName] then self:OnAfterStatus() end
   local registry = self.PlayerCtldRewards
   local entry = registry.groupsByName[groupName]
   if not entry then return false end
@@ -11862,7 +11884,10 @@ end
       ApplyIRISAugments(rows)
     end
     RunIrisOnePassStandaloneMerge(self)
-    if self._directorRadarCoverage == false then self._directorRadarCoverage = nil end
+    if self._directorRadarCoverage == false then
+      self._directorRadarCoverage = nil
+      self:OnAfterStatus()
+    end
   end, {}, timer.getTime() + 5)
 end
 
