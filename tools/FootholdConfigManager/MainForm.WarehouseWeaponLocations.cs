@@ -48,6 +48,7 @@ internal sealed partial class MainForm
     private sealed class WeaponPickerCatalog
     {
         internal ReleaseWeaponCatalog? Release { get; }
+        internal HashSet<string> ModIds { get; }
         internal Dictionary<string, EquipmentSearchEntry> Entries { get; }
         internal HashSet<string> AircraftTerms { get; } = new(StringComparer.Ordinal);
         internal int MaxAircraftTerm { get; }
@@ -58,6 +59,15 @@ internal sealed partial class MainForm
         internal WeaponPickerCatalog(ReleaseWeaponCatalog? release)
         {
             Release = release;
+            ModIds = ModWeaponIds.Value;
+            if (release?.ModWeapons is { } groups)
+            {
+                // The release owns its stock list. Keep the offline labels for older, local-only stores.
+                ModIds = new(ModIds, StringComparer.Ordinal);
+                ModIds.ExceptWith(release.WeaponIds);
+                foreach (var (family, names) in groups)
+                    foreach (var name in names) ModIds.Add($"weapons.{family}.{name}");
+            }
             var local = BuiltInWarehouseWeapons.Value;
             Entries = new(StringComparer.Ordinal);
             foreach (var id in local.WeaponIds.Concat(release?.WeaponIds ?? []).Concat(release?.Metadata?.Keys.AsEnumerable() ?? [])
@@ -91,7 +101,7 @@ internal sealed partial class MainForm
         }
     }
 
-    // Exact Foothold WEAPONSLIST_MODS_ITEMS IDs. Supplemental catalog entries also include stock weapons.
+    // Fallback for offline use, older releases and stores outside the release's stock list.
     private static readonly Lazy<HashSet<string>> ModWeaponIds = new(() =>
     {
         using var stream = typeof(MainForm).Assembly.GetManifestResourceStream("FootholdConfigManager.WarehouseWeaponMods")
@@ -127,6 +137,7 @@ internal sealed partial class MainForm
         _presentedWeaponCatalog = release;
         if (WarehouseWeaponCatalog.IsValueCreated && WarehouseWeaponCatalog.Value.Release is { } loaded &&
             loaded.Metadata is null && release.Metadata is null && loaded.Supplemental is null && release.Supplemental is null &&
+            loaded.ModWeapons is null && release.ModWeapons is null &&
             loaded.WeaponIds.SequenceEqual(release.WeaponIds, StringComparer.Ordinal)) return;
 
         WarehouseWeaponCatalog = new(() => new(release));
@@ -1182,7 +1193,8 @@ internal sealed partial class MainForm
         Func<int, bool>? flightTemplateCanToggle = null, Func<int, bool>? flightTemplateIsSelected = null)
     {
         var (rowFont, rowHeight) = EquipmentRowMetrics(flightTemplateCanToggle is not null);
-        var badgeFont = pendingStatus is null ? rowFont : GetGridFont(-1f, FontStyle.Bold);
+        var weaponGrid = dcsId is not null && flightTemplateCanToggle is null;
+        var badgeFont = pendingStatus is null && !weaponGrid ? rowFont : GetGridFont(-1f, FontStyle.Bold);
         var annotationGap = Zoomed(6);
         var badgePadding = Zoomed(4);
         var activatedCaption = statusText is null ? "" : ManagerLocalization.Translate("Activated for AI");
@@ -1195,6 +1207,8 @@ internal sealed partial class MainForm
         var badgeRadius = Zoomed(3);
         var badgeHeightPadding = Zoomed(2);
         const TextFormatFlags badgeMeasure = TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
+        var modSize = !weaponGrid ? Size.Empty :
+            TextRenderer.MeasureText("MOD", badgeFont, Size.Empty, badgeMeasure);
         var addedSize = flightTemplateCanToggle is null ? Size.Empty :
             TextRenderer.MeasureText(addedCaption, badgeFont, Size.Empty, badgeMeasure);
         var removedSize = flightTemplateCanToggle is null ? Size.Empty :
@@ -1290,12 +1304,20 @@ internal sealed partial class MainForm
                 {
                     var status = statusText?.Invoke(list, e.RowIndex);
                     var pending = pendingStatus?.Invoke(list, e.RowIndex);
-                    var trailingSpace = textBounds.Width / 2;
+                    var isMod = weaponGrid && dcsId!(list, e.RowIndex) is { } id && WarehouseWeaponCatalog.Value.ModIds.Contains(id);
+                    // Leave room for both badges on narrow rows, shortening the label first.
+                    var trailingBudget = isMod && pending is not null
+                        ? Math.Max(textBounds.Width / 2, textBounds.Width - Zoomed(32))
+                        : textBounds.Width / 2;
+                    var trailingSpace = trailingBudget;
                     var pendingCaption = pending switch { "ADDED" => addedCaption, "REMOVED" => removedCaption, _ => pending };
                     var badgeSize = pending is null ? Size.Empty : TextRenderer.MeasureText(graphics, pendingCaption, badgeFont, textBounds.Size, flags);
                     var badgeWidth = pending is null ? 0 : badgeSize.Width + badgePadding * 2;
                     if (badgeWidth + annotationGap > trailingSpace) badgeWidth = 0;
                     if (badgeWidth > 0) trailingSpace -= badgeWidth + annotationGap;
+                    var modWidth = isMod ? modSize.Width + 2 * badgePadding : 0;
+                    if (modWidth + annotationGap > trailingSpace) modWidth = 0;
+                    if (modWidth > 0) trailingSpace -= modWidth + annotationGap;
                     var statusCaption = status switch
                     {
                         "Activated for AI" => activatedCaption,
@@ -1308,12 +1330,19 @@ internal sealed partial class MainForm
                         TextRenderer.MeasureText(graphics, annotation, rowFont, textBounds.Size, flags).Width);
                     if (annotationWidth > 0) trailingSpace -= annotationWidth + annotationGap;
                     var labelBounds = textBounds;
-                    labelBounds.Width -= textBounds.Width / 2 - trailingSpace;
+                    labelBounds.Width -= trailingBudget - trailingSpace;
                     TextRenderer.DrawText(graphics, label, rowFont, labelBounds, foreground, flags);
-                    if (badgeWidth > 0 || annotationWidth > 0)
+                    if (modWidth > 0 || badgeWidth > 0 || annotationWidth > 0)
                     {
                         var x = labelBounds.X + Math.Min(labelBounds.Width,
                             TextRenderer.MeasureText(graphics, label, rowFont, labelBounds.Size, flags).Width) + annotationGap;
+                        if (modWidth > 0)
+                        {
+                            var height = Math.Min(modSize.Height + badgeHeightPadding, textBounds.Height);
+                            var modBounds = new Rectangle(x, textBounds.Y + (textBounds.Height - height) / 2, modWidth, height);
+                            PaintEquipmentChangeBadge(graphics, "MOD", badgeFont, modBounds, badgeRadius);
+                            x += modWidth + annotationGap;
+                        }
                         if (badgeWidth > 0)
                         {
                             var height = Math.Min(badgeSize.Height + badgeHeightPadding, textBounds.Height);
@@ -2697,7 +2726,7 @@ internal sealed partial class MainForm
             _weapons = weapons;
             _catalog = weapons ? WarehouseWeaponCatalog.Value : null;
             var catalog = _catalog?.Entries;
-            var mods = weapons ? ModWeaponIds.Value : null;
+            var mods = _catalog?.ModIds;
             for (var i = 0; i < _items.Length; i++)
             {
                 var id = getId(_items[i]);

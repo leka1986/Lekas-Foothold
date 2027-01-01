@@ -1,4 +1,12 @@
-# Foothold Config Manager 2.9.2
+# Foothold Config Manager 2.9.3
+
+**Aircraft / Weapons**
+
+- Added a **MOD** badge beside modded weapons in Restrictions, Inventory caps and Locations. You can now tell the standard AIM-9X apart from the modded AIM 9X2 and AIM 9X3.
+- Fixed the **Show modded weapons** filter so standard DCS equipment stays visible when you hide mods. The built-in list now recognizes 245 more standard items and 266 more modded items.
+- Changed the Manager to use the mission release's weapon classifications when available. Older releases and offline searches use the built-in list.
+
+**2.9.2**
 
 **Aircraft / Weapons**
 

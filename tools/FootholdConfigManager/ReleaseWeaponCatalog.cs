@@ -14,7 +14,8 @@ internal sealed record ReleaseWeaponCatalog(
     [property: JsonPropertyName("weaponIds")] string[] WeaponIds,
     [property: JsonPropertyName("metadata")] Dictionary<string, WeaponDetails>? Metadata = null,
     [property: JsonPropertyName("mounts")] Dictionary<string, Dictionary<string, string[]>>? Mounts = null,
-    [property: JsonPropertyName("supplemental")] Dictionary<string, WeaponDetails>? Supplemental = null)
+    [property: JsonPropertyName("supplemental")] Dictionary<string, WeaponDetails>? Supplemental = null,
+    [property: JsonPropertyName("modWeapons")] Dictionary<string, string[]>? ModWeapons = null)
 {
     internal const string AssetName = "foothold-weapon-catalog.json";
     internal const string CacheName = "weapon-catalog-cache.json";
@@ -49,6 +50,22 @@ internal sealed record ReleaseWeaponCatalog(
                     || types.Any(t => !IsWeaponId($"weapons.{t.Key}.item") || t.Key.Contains('.')
                         || !ValidList(t.Value) || t.Value.Except(aircraft, StringComparer.Ordinal).Any()))
                     throw new InvalidDataException("Invalid weapon catalog adapter links.");
+        if (catalog.ModWeapons is { } groups)
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var (family, names) in groups)
+            {
+                if (family.Contains('.') || !IsWeaponId($"weapons.{family}.item") || names is null)
+                    throw new InvalidDataException("Invalid mod weapon family.");
+                foreach (var name in names)
+                {
+                    var id = $"weapons.{family}.{name}";
+                    if (!IsWeaponId(id) || !seen.Add(id) || seen.Count > 5000 ||
+                        !(ids.Contains(id) || catalog.Metadata?.ContainsKey(id) == true || catalog.Supplemental?.ContainsKey(id) == true))
+                        throw new InvalidDataException("Invalid mod weapon ID.");
+                }
+            }
+        }
         return catalog;
 
         static bool ValidDetails(WeaponDetails? info) => info is not null &&
@@ -59,7 +76,7 @@ internal sealed record ReleaseWeaponCatalog(
     }
 
     // Both the Publisher and the offline picker build from the same two tab-separated resources.
-    internal static ReleaseWeaponCatalog WithSearchData(ReleaseWeaponCatalog? release)
+    internal static ReleaseWeaponCatalog WithSearchData(ReleaseWeaponCatalog? release, SortedSet<string>? mods = null)
     {
         static IEnumerable<string[]> Rows(string resource)
         {
@@ -84,7 +101,7 @@ internal sealed record ReleaseWeaponCatalog(
             if (id is "weapons.adapters." or "weapons.containers." || metadata.ContainsKey(id)) continue;
             var outside = allowed is not null && !allowed.Contains(id);
             bool supplement = outside && !id.StartsWith("weapons.adapters.", StringComparison.Ordinal);
-            if (supplement && !optional) continue;
+            if (supplement && !optional && mods?.Contains(id) != true) continue;
             string[]? names = null;
             if (aircraft.TryGetValue(id, out var links))
             {
@@ -98,7 +115,16 @@ internal sealed record ReleaseWeaponCatalog(
             if (release is null || optional || row.Length > 1 || names is not null)
                 (supplement ? supplemental : metadata).Add(id, new WeaponDetails(row.ElementAtOrDefault(1), row.Length > 2 ? row[2..] : null, names));
         }
-        return new(1, release?.ReleaseTag ?? "", release?.WeaponIds ?? metadata.Keys.ToArray(), metadata, mounts, supplemental);
+        // A mod-only store can be new to the search resources. Offer it without changing stock membership.
+        if (mods is not null)
+            foreach (var id in mods)
+                if (allowed?.Contains(id) != true && !metadata.ContainsKey(id))
+                    supplemental.TryAdd(id, new(null, null, null));
+
+        // Share the repeated "weapons.<family>." prefix to stay within the catalog size limit.
+        var groups = mods?.Select(id => id.Split('.', 3)).GroupBy(parts => parts[1], parts => parts[2])
+            .ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.Ordinal);
+        return new(1, release?.ReleaseTag ?? "", release?.WeaponIds ?? metadata.Keys.ToArray(), metadata, mounts, supplemental, groups);
     }
 
     internal static bool IsWeaponId(string? id)
