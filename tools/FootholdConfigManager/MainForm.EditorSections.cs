@@ -431,7 +431,7 @@ internal sealed partial class MainForm
     }
     private (string Locale, int Zoom, int Dpi, string Text, Size Size)? _changedSettingBadgeMetrics;
 
-    private ChangedSettingBadge MakeChangedSettingBadge(ConfigEntry entry, Control valueFace, Control valueSurface)
+    private ChangedSettingBadge MakeChangedSettingBadge(ConfigEntry entry, Control valueFace, Control valueSurface, EditorLayoutPanel? ewrsRow)
     {
         var font = GetConfigValueFont(-1f, FontStyle.Bold);
         if (_changedSettingBadgeMetrics is not { } metrics || metrics.Locale != _localization.Locale ||
@@ -452,6 +452,16 @@ internal sealed partial class MainForm
         };
         void SetVisibility(bool changed) => badge.Visible = changed;
         entry.UnsavedStateChanged += SetVisibility;
+        if (ewrsRow?.RebindEwrsInput is not null)
+        {
+            ewrsRow.RebindEwrsInput += next =>
+            {
+                entry.UnsavedStateChanged -= SetVisibility;
+                entry = next;
+                entry.UnsavedStateChanged += SetVisibility;
+                SetVisibility(entry.IsChanged);
+            };
+        }
         badge.Disposed += (_, _) => entry.UnsavedStateChanged -= SetVisibility;
         return badge;
     }
@@ -505,6 +515,7 @@ internal sealed partial class MainForm
     private sealed class EditorLayoutPanel : TableLayoutPanel
     {
         internal bool NeedsLayoutOnAttach { get; set; }
+        internal Action<ConfigEntry>? RebindEwrsInput { get; set; }
         internal ColumnStyle? SettingsValueColumn { get; set; }
         internal float PreferredSettingsValueWidth { get; set; }
         private int _layoutGeneration;

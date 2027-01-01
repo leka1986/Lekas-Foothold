@@ -173,7 +173,8 @@ internal sealed partial class MainForm
             item.Text = language.Text(item.Name!);
         _saveButton!.Text = language.Text("Save");
         _undoButton!.Text = language.Text("Undo");
-        _searchBox.PlaceholderText = language.Text("SearchSettings");
+        _searchBox.CueText = language.Text("SearchSettings");
+        _searchBox.Invalidate();
         var languageButton = _languageButton!;
         languageButton.AccessibleName = language.Text("Language");
         languageButton.Text = languageButton.AccessibleName + " ▼";

@@ -30,7 +30,7 @@ internal sealed partial class SignedReleaseService
         WeatherWindow.Clouds.cs WeatherWindow.Controls.cs WeatherWindow.cs WeatherWindow.Export.cs WeatherWindow.Focus.cs
         WeatherWindow.Fog.cs WeatherWindow.Import.cs WeatherWindow.Localization.cs WeatherWindow.MissionOptions.cs WeatherWindow.Options.cs WeatherWindow.Time.cs WeatherWindow.Visuals.cs
         WeatherWindow.Zoom.cs WheelSafeControls.cs WindowsSavedGames.cs
-        MainForm.WarehouseWeaponLocations.cs WarehouseWeaponLocations.cs WarehouseWeaponIds.txt WarehouseWeaponAircraft.txt ReleaseWeaponCatalog.cs WarehouseLayoutProbe.cs
+        MainForm.WarehouseWeaponLocations.cs WarehouseWeaponLocations.cs WarehouseWeaponIds.txt WarehouseWeaponAircraft.txt WarehouseWeaponMods.txt ReleaseWeaponCatalog.cs WarehouseLayoutProbe.cs
         SignedReleaseContracts.cs SignedReleaseCommands.cs SignedReleaseService.cs SignedReleaseSnapshot.cs SignedReleaseMonitor.cs SignedReleaseDialog.cs
         FootholdConfigManager.csproj packages.lock.json MainForm.resx WheelSafeControls.resx ThirdPartyNotices.txt
         FootholdConfigManager.ico foothold-manager-icon.png FootholdConfigManager-icon.png apache-sunset-source.jpg

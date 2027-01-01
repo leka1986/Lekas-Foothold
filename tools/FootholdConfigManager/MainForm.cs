@@ -660,7 +660,7 @@ internal sealed partial class MainForm : Form
         internal sealed class CueTextBox : TextBox
         {
             internal Color CueColor { get; set; }
-            internal string CueText { get; init; } = "";
+            internal string CueText { get; set; } = "";
 
             protected override void WndProc(ref Message message)
             {
@@ -1510,7 +1510,8 @@ internal sealed partial class MainForm : Form
     private sealed class InstanceToolbarComboBox : WheelSafeComboBox { }
     private readonly ComboBox _instanceBox = new InstanceToolbarComboBox();
     private readonly ComboBox _configVariantBox = new InstanceToolbarComboBox();
-    private readonly TextBox _searchBox = new();
+    // A native placeholder keeps invalidating the composited editor while the field is empty.
+    private readonly ConfigSearchSurface.CueTextBox _searchBox = new();
     private readonly TextBox _rawSearchBox = new();
     private readonly ComboBox _sectionFilter = new WheelSafeComboBox();
     private readonly CheckBox _changedOnly = new WeatherCheckBox();
@@ -1529,7 +1530,7 @@ internal sealed partial class MainForm : Form
     private readonly Label _redMultiplierText = new();
     private readonly Label _blueMultiplierText = new();
     private readonly TableLayoutPanel _tuplePanel = new();
-    private readonly ListBox _categoryList = new CategoryNavigationListBox();
+    private readonly CategoryNavigationListBox _categoryList = new();
     private readonly ListBox _searchResultsList = new();
     private ConfigSearchSurface? _configSearchSurface;
     private readonly Panel _formHost = new BackgroundFocusPanel();
@@ -1585,6 +1586,7 @@ internal sealed partial class MainForm : Form
     private bool _testingUnlocked;
     private bool _loadingEntry;
     private bool _loadingForm;
+    private bool _buildingCategory;
     private bool _loadingInstances;
     private bool _loadingConfigVariants;
     private bool _loadingCategories;
@@ -5011,7 +5013,7 @@ internal sealed partial class MainForm : Form
 
     private Control BuildMainArea()
     {
-        var split = new SplitContainer
+        var split = new CategorySplitContainer
         {
             Dock = DockStyle.Fill,
             SplitterDistance = Zoomed(250),
@@ -5063,8 +5065,16 @@ internal sealed partial class MainForm : Form
             {
                 if (_categoryList.ContainsFocus) _updatesPanel?.Hide();
                 var optionsPreviousCategory = _optionsViewedCategory;
-                PrepareImportedNewMarkersForCategory(GetSelectedCategoryName());
+                var categoryName = GetSelectedCategoryName();
+                var openingCtld = categoryName == "CTLD" && !_categoryPanelCache.ContainsKey(categoryName);
+                PrepareImportedNewMarkersForCategory(categoryName);
                 EditorSection.RunLayoutPass(() => RenderSelectedCategory());
+                // Settle CTLD heights after the initial layout measurements expire, before the first paint.
+                if (openingCtld)
+                {
+                    foreach (var grid in EnumerateChildControls<SmoothDataGridView>(_formHost))
+                        if (grid.Visible) grid.FlushPendingCompactHeightLayout();
+                }
                 if (string.Equals(_renderedCategoryName, GetSelectedCategoryName(), StringComparison.Ordinal))
                     OptionsCategoryDisplayed(GetSelectedCategoryName(), optionsPreviousCategory);
             }
@@ -5108,7 +5118,7 @@ internal sealed partial class MainForm : Form
 
     private Control BuildConfigSearchBar()
     {
-        _searchBox.PlaceholderText = _localization.Text("SearchSettings");
+        _searchBox.CueText = _localization.Text("SearchSettings");
         _searchBox.Margin = new Padding(0);
         _configSearchSurface = new ConfigSearchSurface(_searchBox)
         {
@@ -6962,6 +6972,89 @@ internal sealed partial class MainForm : Form
         return modified + "  " + path;
     }
 
+    // A switch keeps only a detached, clean EWRS page. All other loads use the normal reset.
+    private void LoadConfigForSwitch(string path)
+    {
+        const string category = "EWRS";
+        if (_dirtyCategoryPanels.Contains(category) || HasUnseenImportedNewEntries(category) ||
+            !_categoryPanelCache.TryGetValue(category, out var cached) ||
+            cached is not TableLayoutPanel { Parent: null, IsDisposed: false } panel ||
+            panel.Tag is not Dictionary<string, OptionsMarkerTarget> targets)
+        {
+            LoadConfig(path);
+            return;
+        }
+
+        var previous = _document;
+        _categoryPanelCache.Remove(category);
+        try
+        {
+            if (!LoadConfig(path) || _document is null || _categoryPanelCache.ContainsKey(category) ||
+                !_categoryList.Items.Cast<object>().Any(item => GetCategoryItemName(item) == category)) return;
+
+            var items = GetDesignerItems(category, includeTableRows: false);
+            RefreshNewCategoryVisibility(category, items);
+            if (HasUnseenImportedNewEntries(category) || !targets.Keys.SequenceEqual(items.Select(item => item.Key)) ||
+                !items.All(item => CanReuseEwrsRow(item, targets[item.Key]))) return;
+
+            // Repoint the input, Undo lookup and changed badge before exposing the page.
+            RefreshControlValue(() =>
+            {
+                foreach (var item in items)
+                {
+                    if (item.IsGroup) continue;
+                    var target = targets[item.Key];
+                    var next = item.Entries[0];
+                    targets[item.Key] = target with { Entry = next };
+                    ((EditorLayoutPanel)target.Editor).RebindEwrsInput!(next);
+                }
+            });
+            CacheCategoryPanel(category, panel);
+            // The existing grid refresh also updates the list owned by Add and Remove.
+            if (!TryRefreshConditionCategory(category, new HashSet<string> { "ewrs_specialPlaneTypes" }))
+                RemoveCachedCategoryPanel(category);
+        }
+        finally
+        {
+            // A rejected input file leaves the original document and cache in use.
+            if (ReferenceEquals(previous, _document) && !panel.IsDisposed)
+                _categoryPanelCache[category] = panel;
+            else if (!panel.IsDisposed && !ReferenceEquals(_categoryPanelCache.GetValueOrDefault(category), panel))
+                ControlTreeDisposer.Dispose(panel, _toolTip);
+        }
+    }
+
+    private bool CanReuseEwrsRow(DesignerItem item, OptionsMarkerTarget target)
+    {
+        if (target.Number != 0 || target.RailLocked ||
+            target.Header.Controls.Cast<Control>().Any(c => Equals(c.Tag, ImportedNewBadgeTag))) return false;
+        if (item.IsGroup)
+        {
+            if (item.Key != "ewrs_specialPlaneTypes" || item.Linked is not null ||
+                target.Editor.Tag is not TableEditorBinding { Entries: not null, Linked: null } table ||
+                table.Grid.IsCurrentCellInEditMode || table.Grid.Columns["value"] is not DataGridViewCheckBoxColumn ||
+                ContainingEditorSection(target.Editor) is { Expanded: false }) return false;
+            var metadata = _document!.Metadata.Entries.GetValueOrDefault(item.Key);
+            var help = !string.IsNullOrWhiteSpace(metadata?.Help) ? metadata.Help
+                : item.Entries.FirstOrDefault(entry => !string.IsNullOrWhiteSpace(entry.ParentDescription))?.ParentDescription ?? "";
+            return table.Title == (metadata?.Label ?? GetConfiguredGroupLabel(item.Key)) &&
+                   table.HelpText == help && IsCheckboxTableEditor(metadata, item.Entries);
+        }
+
+        if (target.Entry is not { } old || item.Entries.Count != 1 ||
+            target.Editor is not EditorLayoutPanel { RebindEwrsInput: not null } ||
+            target.Editor.Tag is EntryEditorBinding) return false;
+        var next = item.Entries[0];
+        return old.DisplayKey == next.DisplayKey && old.Kind == next.Kind &&
+               old.DisplayName == next.DisplayName && EntryDescription(old) == EntryDescription(next) &&
+               old.ControlTypeOverride == next.ControlTypeOverride && old.GuiEditor == next.GuiEditor &&
+               old.GuiExampleFormat == next.GuiExampleFormat && old.IsLongText == next.IsLongText &&
+               old.GuiVisibleWhen == next.GuiVisibleWhen && !CanEntryEditorBeLocked(next) &&
+               (next.Kind != ConfigValueKind.Number || old.ValueText.Contains('.') == next.ValueText.Contains('.')) &&
+               old.Choices.Select(choice => (choice.Display, choice.Literal))
+                   .SequenceEqual(next.Choices.Select(choice => (choice.Display, choice.Literal)));
+    }
+
     private bool LoadConfig(string path, bool showLoadError = true)
     {
         var selection = ConfigLoadCandidateSelector.Select(new[] { path });
@@ -6992,6 +7085,7 @@ internal sealed partial class MainForm : Form
             _restrictionFilters.Clear();
             _viewedStageDifficulties.Clear();
             _document = candidate;
+            ResetWeaponModFilter();
             _unseenImportedNewEntryKeysByCategory = ImportedNewKeysFor(path);
             _activeImportedNewEntryKeys.Clear();
             _activeImportedNewCategoryName = null;
@@ -7352,12 +7446,46 @@ internal sealed partial class MainForm : Form
         var previousDocument = _document;
         try
         {
-            await RunConfigLoadingAsync((_, token) =>
+            await RunConfigLoadingAsync(async (progress, token) =>
             {
                 token.ThrowIfCancellationRequested();
-                LoadConfig(targetPath);
-                return Task.CompletedTask;
-            }, CancellationToken.None, "Switching instance…");
+                // Hold the outgoing page before LoadConfig clears it, through the final selection.
+                var surface = _formHost.Visible && _mainSplit is { IsHandleCreated: true } ? _mainSplit : null;
+                var handle = surface?.Handle ?? IntPtr.Zero;
+                if (surface is not null) SendZoomRedrawMessage(handle, 0x000B, IntPtr.Zero, IntPtr.Zero);
+                try
+                {
+                    LoadConfigForSwitch(targetPath);
+                    var coveredWorkspace = _weatherWindow is { Visible: true } && _configWorkspace is { Visible: false }
+                        ? _configWorkspace : null;
+                    if (ReferenceEquals(previousDocument, _document) || _renderedCategoryName is null ||
+                        _categoryPanelCache.ContainsKey(AiFlightsCategory) ||
+                        !_categoryList.Items.Cast<object>().Any(item => GetCategoryItemName(item) == AiFlightsCategory) ||
+                        _formHost.Parent is not { IsHandleCreated: true } viewport ||
+                        (!viewport.Visible && coveredWorkspace is null)) return;
+
+                    // Prepare the flight grids without presenting the page or consuming its NEW markers.
+                    _deferCategoryPresentation = true;
+                    try
+                    {
+                        coveredWorkspace?.Show();
+                        await PrepareCategoryViewsAsync(progress, token, AiFlightsCategory);
+                    }
+                    finally
+                    {
+                        _deferCategoryPresentation = false;
+                        if (coveredWorkspace is { IsDisposed: false }) coveredWorkspace.Hide();
+                    }
+                }
+                finally
+                {
+                    if (surface is { IsHandleCreated: true } && surface.Handle == handle)
+                    {
+                        SendZoomRedrawMessage(handle, 0x000B, new IntPtr(1), IntPtr.Zero);
+                        surface.Invalidate(true);
+                    }
+                }
+            }, CancellationToken.None, prepareAllViews: false);
         }
         finally
         {
@@ -8346,7 +8474,22 @@ internal sealed partial class MainForm : Form
                 sourceKind: "preset-switch");
             ReplaceFileFromSource(preset.ConfigPath, livePath);
             SetActivePreset(profile, preset.ConfigFileName, preset);
-            LoadConfig(livePath);
+            // Keep the outgoing editor visible until the preset has replaced it.
+            var surface = _formHost.Visible && _mainSplit is { IsHandleCreated: true } ? _mainSplit : null;
+            var handle = surface?.Handle ?? IntPtr.Zero;
+            if (surface is not null) SendZoomRedrawMessage(handle, 0x000B, IntPtr.Zero, IntPtr.Zero);
+            try
+            {
+                LoadConfigForSwitch(livePath);
+            }
+            finally
+            {
+                if (surface is { IsHandleCreated: true } && surface.Handle == handle)
+                {
+                    SendZoomRedrawMessage(handle, 0x000B, new IntPtr(1), IntPtr.Zero);
+                    surface.Invalidate(true);
+                }
+            }
             SetStatus(ManagerLocalization.Translate("Switched to preset: {0}.", preset.Name));
             return true;
         }
@@ -11771,12 +11914,16 @@ internal sealed partial class MainForm : Form
         var redrawHandle = ShouldCacheCategoryPanel(categoryName) && !preparing && !_startupPresentationHeld &&
             _formHost.Visible && viewport is { IsHandleCreated: true } ? viewport.Handle : IntPtr.Zero;
         if (redrawHandle != IntPtr.Zero) SendZoomRedrawMessage(redrawHandle, 0x000B, IntPtr.Zero, IntPtr.Zero);
+        // The initial attach and theme pass already lay out the entire page.
+        var wasBuilding = _buildingCategory;
+        _buildingCategory = true;
         try
         {
             RenderUncachedCategory(categoryName, force, preparing, restoreScrollBeforeRedraw: redrawHandle != IntPtr.Zero);
         }
         finally
         {
+            _buildingCategory = wasBuilding;
             if (redrawHandle != IntPtr.Zero && viewport is { IsHandleCreated: true } && viewport.Handle == redrawHandle)
             {
                 SendZoomRedrawMessage(redrawHandle, 0x000B, new IntPtr(1), IntPtr.Zero);
@@ -11932,7 +12079,8 @@ internal sealed partial class MainForm : Form
         }
         finally
         {
-            foreach (var layout in themeLayouts.Reverse()) layout.ResumeLayout(false);
+            foreach (var layout in themeLayouts.Reverse())
+                layout.ResumeLayout(performLayout: layout is ConfigSearchSurface);
             using var finishLayout = categoryName == WarehouseWeaponCategory ? WarehouseLayoutProbe.Enter("finish aircraft-weapons layout") : null;
             EditorSection.RunLayoutPass(_formHost.PerformLayout);
         }
@@ -12850,7 +12998,8 @@ internal sealed partial class MainForm : Form
 
         group.Controls.Add(header);
 
-        var editor = BuildFriendlyControl(entry);
+        var ewrsRow = entry.DisplayKey.StartsWith("ewrs_", StringComparison.Ordinal) ? group : null;
+        var editor = BuildFriendlyControl(entry, ewrsRow);
         Control editorSurface = editor;
         if (entry.ParentKey == "AdminCommandAliases" && editor is TextBox { Multiline: false } commandWord)
         {
@@ -12899,7 +13048,7 @@ internal sealed partial class MainForm : Form
                 valueColumn.Width = Math.Max(valueColumn.Width, numeric.MinimumSize.Width + editor.Margin.Horizontal);
                 valueFace = input;
             }
-            var badge = MakeChangedSettingBadge(entry, valueFace, editorSurface);
+            var badge = MakeChangedSettingBadge(entry, valueFace, editorSurface, ewrsRow);
             group.ColumnStyles[1].Width = badge.Width;
             group.Controls.Add(badge, 1, 0);
             group.SetRowSpan(badge, 2);
@@ -13096,7 +13245,7 @@ internal sealed partial class MainForm : Form
         var layoutPending = false;
         help.SizeChanged += (_, _) =>
         {
-            if (layoutPending || !group.IsHandleCreated) return;
+            if (_buildingCategory || layoutPending || !group.IsHandleCreated) return;
             layoutPending = true;
             // Propagate the measured height after the current layout has settled.
             group.BeginInvoke((Action)(() =>
@@ -13281,6 +13430,7 @@ internal sealed partial class MainForm : Form
     {
         var changed = entries.ToList();
         using var optionsTransition = BeginOptionsTransition(changed.FirstOrDefault()?.DisplayName ?? "Options");
+        if (changed.Any(entry => entry.DisplayKey == "AllowMods" || IsEraSourceEntry(entry))) ResetWeaponModFilter();
         if (changed.Any(IsEraSourceEntry)) WarehouseRestrictionEraChanged?.Invoke();
         if (changed.Any(entry => entry.DisplayKey == StrictInventoryKey)) RefreshEquipmentCapsVisibility();
         if (changed.Any(entry => entry.DisplayKey == "PvP")) RefreshEquipmentLocationsAvailability();
@@ -13361,6 +13511,77 @@ internal sealed partial class MainForm : Form
         return VisibleWhenDependsOn(ruleText, sourceKeys, getParsedRules, _document);
     }
 
+    // Keep the previous editor visible while a condition changes rows, lock text and markers.
+    // The dropdown notification and its queued layout can both change the same page.
+    [DllImport("dwmapi.dll", ExactSpelling = true)]
+    private static extern int DwmFlush();
+
+    [DllImport("gdi32.dll", ExactSpelling = true)]
+    private static extern bool GdiFlush();
+
+    private ConditionRedraw? _pendingConditionRedraw;
+    private ConditionRedraw? _undoConditionRedraw;
+
+    private sealed class ConditionRedraw : IDisposable
+    {
+        private readonly MainForm _owner;
+        private readonly Control _surface;
+        private readonly IntPtr _handle;
+        private readonly int _previousBottom;
+
+        private int EditorBottom => _owner._formHost.Controls.Count == 1
+            ? Math.Min(_owner._formHost.Controls[0].Bottom, _owner._formHost.ClientSize.Height) : 0;
+
+        internal ConditionRedraw(MainForm owner, Control surface)
+        {
+            _owner = owner;
+            _surface = surface;
+            _handle = surface.Handle;
+            _previousBottom = owner._pendingConditionRedraw?._previousBottom ?? EditorBottom;
+            if (owner._pendingConditionRedraw?._handle != _handle)
+                SendZoomRedrawMessage(_handle, 0x000B, IntPtr.Zero, IntPtr.Zero);
+            owner._pendingConditionRedraw = this;
+        }
+
+        public void Dispose()
+        {
+            if (!_surface.IsHandleCreated || _surface.Handle != _handle) return;
+            // Help sizing and viewport correction post their final layout to child controls.
+            _surface.BeginInvoke(() =>
+            {
+                if (_owner._pendingConditionRedraw != this) return;
+                _owner._pendingConditionRedraw = null;
+                if (!_surface.IsHandleCreated || _surface.Handle != _handle) return;
+                // WS_EX_COMPOSITED paints the editor and then the category list. Keep the
+                // previous frame until both are drawn when collapsing rows exposes empty space.
+                var navigation = _owner._categoryList;
+                if (EditorBottom < _previousBottom) navigation.AfterEditorPaint = FinishFrame;
+                try
+                {
+                    SendZoomRedrawMessage(_handle, 0x000B, new IntPtr(1), IntPtr.Zero);
+                    const uint invalidate = 0x0001, erase = 0x0004, allChildren = 0x0080, updateNow = 0x0100;
+                    RedrawWindow(_handle, IntPtr.Zero, IntPtr.Zero, invalidate | erase | allChildren | updateNow);
+                    // Flush the final copy from the composited buffer as part of this repaint.
+                    if (navigation.AfterEditorPaint is not null) GdiFlush();
+                }
+                finally { navigation.AfterEditorPaint = null; }
+
+                static void FinishFrame()
+                {
+                    GdiFlush();
+                    // The first flush can return immediately if a frame was already in flight.
+                    // Give that frame a full interval before releasing the shorter editor.
+                    DwmFlush();
+                    DwmFlush();
+                }
+            });
+        }
+    }
+
+    private ConditionRedraw? HoldConditionRedraw() =>
+        !_startupPresentationHeld && _formHost.Visible && _mainSplit is { IsHandleCreated: true }
+            ? new ConditionRedraw(this, _mainSplit) : null;
+
     private bool RefreshVisibleWhenTargets(ConfigEntry entry, bool deferReload = false,
         Func<string, List<(string SourceKey, List<string> Values)>>? getParsedRules = null)
     {
@@ -13399,6 +13620,7 @@ internal sealed partial class MainForm : Form
         BeginInvoke(() =>
         {
             if (IsDisposed || Disposing || !ReferenceEquals(_document, document)) return;
+            using var redraw = HoldConditionRedraw();
             RefreshTargets();
         });
         return true;
@@ -13581,7 +13803,7 @@ internal sealed partial class MainForm : Form
         }
     }
 
-    private Control BuildFriendlyControl(ConfigEntry entry)
+    private Control BuildFriendlyControl(ConfigEntry entry, EditorLayoutPanel? ewrsRow)
     {
         var isFieldsEntry = string.Equals(entry.ParentGuiLayout, "fields", StringComparison.OrdinalIgnoreCase);
         var isServerMessage = entry.DisplayKey.Equals("MessageOfTheDay.text", StringComparison.Ordinal);
@@ -13678,6 +13900,12 @@ internal sealed partial class MainForm : Form
 
             SetScalarChoiceSelection(entry, comboBox, entry.ValueText);
             ConfigureCompactEditor(comboBox, GetChoiceEditorWidth(entry));
+            if (ewrsRow is not null)
+                ewrsRow.RebindEwrsInput = next =>
+                {
+                    entry = next;
+                    SetScalarChoiceSelection(entry, comboBox, entry.ValueText);
+                };
             comboBox.SelectedIndexChanged += (_, _) =>
             {
                 if (!comboBox.Enabled || comboBox.SelectedIndex < 0) return;
@@ -13705,6 +13933,12 @@ internal sealed partial class MainForm : Form
             comboBox.Items.Add(ManagerLocalization.Translate("true"));
             comboBox.Items.Add(ManagerLocalization.Translate("false"));
             comboBox.Text = LocalizedScalarBooleanDisplay(entry.ValueText);
+            if (ewrsRow is not null)
+                ewrsRow.RebindEwrsInput = next =>
+                {
+                    entry = next;
+                    SetScalarChoiceSelection(entry, comboBox, LocalizedScalarBooleanDisplay(entry.ValueText));
+                };
             ConfigureCompactEditor(comboBox, 170);
             comboBox.SelectedIndexChanged += (_, _) =>
             {
@@ -13723,7 +13957,7 @@ internal sealed partial class MainForm : Form
             string.Equals(entry.ControlTypeOverride, "percent", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(entry.ControlTypeOverride, "seconds", StringComparison.OrdinalIgnoreCase))
         {
-            return BuildNumberControl(entry);
+            return BuildNumberControl(entry, ewrsRow: ewrsRow);
         }
 
         var plainTextBox = new TextBox
@@ -13772,7 +14006,7 @@ internal sealed partial class MainForm : Form
         if (!StringComparer.Ordinal.Equals(newValue, oldValue))
         {
             var beforeUndoCount = _undoStack.Count;
-            SetEntryValueUndoAction(entry, oldValue, newValue, refreshAction);
+            SetEntryValueUndoAction(entry, oldValue, newValue, refreshAction, holdDropdownRedraw: deferVisibilityRefresh);
             var sourceUndo = _undoStack.Count >= beforeUndoCount && _undoStack.TryPeek(out var addedStep) ? addedStep : null;
             var afterSourceCount = _undoStack.Count;
             var followUpStatuses = new List<string>();
@@ -13796,6 +14030,9 @@ internal sealed partial class MainForm : Form
                 followUpStatuses.Add(ManagerLocalization.Lookup("Ui.Options.RequiredAircraftActivated",
                     aircraft.Changes.Count.ToString(CultureInfo.InvariantCulture)));
             followUpStatus = followUpStatuses.Count == 0 ? null : string.Join(" ", followUpStatuses);
+            using var redraw = deferVisibilityRefresh && (aircraft.TargetKeys.Count != 0 ||
+                IsEraSourceEntry(entry) || entry.DisplayKey is StrictInventoryKey or "PvP")
+                ? HoldConditionRedraw() : null;
             using var optionsTransition = BeginOptionsTransition(entry.DisplayName);
             RefreshVisibleWhenTargets(entry, deferVisibilityRefresh, getParsedRules);
             RefreshDependentEditors(entry, aircraft);
@@ -14374,7 +14611,7 @@ internal sealed partial class MainForm : Form
         return (decimal.GetBits(value)[3] >> 16) & 0xFF;
     }
 
-    private Control BuildNumberControl(ConfigEntry entry, bool useFullRange = false)
+    private Control BuildNumberControl(ConfigEntry entry, bool useFullRange = false, EditorLayoutPanel? ewrsRow = null)
     {
         var panel = new TableLayoutPanel
         {
@@ -14415,6 +14652,13 @@ internal sealed partial class MainForm : Form
                         SetNumericInputValue(currentInput, entry);
                 }));
         };
+
+        if (ewrsRow is not null)
+            ewrsRow.RebindEwrsInput = next =>
+            {
+                entry = next;
+                SetNumericInputValue(input, entry);
+            };
 
         var unit = MakeValueHint(GetUnitHint(entry));
         unit.AutoSize = true;
@@ -19773,7 +20017,7 @@ internal sealed partial class MainForm : Form
     }
 
     private void SetEntryValueUndoAction(ConfigEntry entry, string oldValue, string newValue,
-        Action? refreshAction, bool refreshSearch = false)
+        Action? refreshAction, bool refreshSearch = false, bool holdDropdownRedraw = false)
     {
         if (_restoringUndo)
         {
@@ -19815,7 +20059,13 @@ internal sealed partial class MainForm : Form
         };
         _undoStack.Push(new UndoStep(
             ConfigUndoDescription("Ui.Common.Edit0", entry.DisplayKey, entry.DisplayName),
-            () => entry.ValueText = undoValue,
+            () =>
+            {
+                // The Changed badge updates immediately. Hold through the last refresh,
+                // including when several actions are grouped into a single Undo.
+                if (holdDropdownRedraw) _undoConditionRedraw ??= HoldConditionRedraw();
+                entry.ValueText = undoValue;
+            },
             undoRefreshAction,
             collapseKey,
             undoValue,
@@ -19861,6 +20111,9 @@ internal sealed partial class MainForm : Form
         finally
         {
             _restoringUndo = false;
+            var redraw = _undoConditionRedraw;
+            _undoConditionRedraw = null;
+            redraw?.Dispose();
             UpdateEditActionButtonStates();
         }
     }

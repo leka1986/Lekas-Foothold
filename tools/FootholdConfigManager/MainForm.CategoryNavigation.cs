@@ -20,6 +20,20 @@ internal sealed partial class MainForm
     [DllImport("user32.dll")] private static extern IntPtr BeginPaint(IntPtr window, out PaintInfo paint);
     [DllImport("user32.dll")] private static extern bool EndPaint(IntPtr window, ref PaintInfo paint);
 
+    // Present the selected row and its editor together, including on the first visit.
+    private sealed class CategorySplitContainer : SplitContainer
+    {
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                var parameters = base.CreateParams;
+                parameters.ExStyle |= 0x02000000; // WS_EX_COMPOSITED
+                return parameters;
+            }
+        }
+    }
+
     // Keep native ListBox selection, scrolling and DrawItem callbacks; compose its client frame off-screen.
     private sealed class CategoryNavigationListBox : ListBox
     {
@@ -28,6 +42,7 @@ internal sealed partial class MainForm
         private int _hoverIndex = -1;
         private Point _pointer;
         private bool _hasPointer;
+        internal Action? AfterEditorPaint { get; set; }
         private bool _composingClient;
         private IntPtr _composingTarget;
         private float _hoverTop, _startTop, _targetTop, _opacity, _startOpacity, _targetOpacity;
@@ -197,6 +212,7 @@ internal sealed partial class MainForm
             if (SystemInformation.HighContrast)
             {
                 base.WndProc(ref message);
+                if (message.Msg == 0x000F) AfterEditorPaint?.Invoke();
                 return;
             }
             switch (message.Msg)
@@ -208,6 +224,7 @@ internal sealed partial class MainForm
                     var hdc = BeginPaint(Handle, out var paint);
                     try { DrawBufferedClient(hdc); }
                     finally { EndPaint(Handle, ref paint); }
+                    AfterEditorPaint?.Invoke();
                     message.Result = IntPtr.Zero;
                     return;
                 case 0x0317: // WM_PRINT

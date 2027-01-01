@@ -85,13 +85,18 @@ internal sealed partial class MainForm
         }
     }
 
-    internal async Task PrepareConfigViewsAsync(IProgress<LoadingProgress> progress, CancellationToken cancellationToken)
+    internal Task PrepareConfigViewsAsync(IProgress<LoadingProgress> progress, CancellationToken cancellationToken) =>
+        PrepareCategoryViewsAsync(progress, cancellationToken, onlyCategory: null);
+
+    private async Task PrepareCategoryViewsAsync(IProgress<LoadingProgress> progress, CancellationToken cancellationToken, string? onlyCategory)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (_document is null) return;
         var document = _document;
         var version = _configPreparationVersion;
-        var categories = _categoryList.Items.Cast<object>().Select(GetCategoryItemName).ToArray();
+        string[] categories = onlyCategory is null
+            ? _categoryList.Items.Cast<object>().Select(GetCategoryItemName).ToArray()
+            : [onlyCategory];
         _categoryPanelRecency.EnsureCapacityAtLeast(Math.Max(1, categories.Length));
         if (_startupPreparationPending) RenderSelectedCategory();
         var rendered = _renderedCategoryName;
@@ -111,8 +116,15 @@ internal sealed partial class MainForm
                 progress.Report(new LoadingProgress(ManagerLocalization.Translate("Preparing {0}…", GetLocalizedCategoryDisplayName(category)), index, categories.Length));
                 RenderCategory(category, force: false, preparing: true);
                 EditorSection.RunLayoutPass(_formHost.PerformLayout);
-                _formHost.Update();
-                await Task.Yield();
+                // Finish pending row and header sizing before this page can be detached.
+                foreach (var grid in EnumerateChildControls<SmoothDataGridView>(_formHost))
+                    if (grid.Visible) grid.FlushPendingCompactHeightLayout();
+                // The local switch holds the editor until the selected page is restored.
+                if (onlyCategory is null)
+                {
+                    _formHost.Update();
+                    await Task.Yield();
+                }
             }
             progress.Report(new LoadingProgress(ManagerLocalization.Translate("Configuration views ready"), categories.Length, categories.Length));
         }

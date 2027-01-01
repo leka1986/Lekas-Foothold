@@ -715,7 +715,7 @@ internal sealed partial class MainForm
                 CueText = ManagerLocalization.Translate("Search by aircraft or template ID"),
                 Text = owner._aiFlightSearchTexts.GetValueOrDefault(Key, "") };
             _query = _search.Text.Trim();
-            _customId = new TextBox { AccessibleName = ManagerLocalization.Translate("Template ID"), PlaceholderText = ManagerLocalization.Translate("Exact template ID") };
+            _customId = new ConfigSearchSurface.CueTextBox { AccessibleName = ManagerLocalization.Translate("Template ID"), CueText = ManagerLocalization.Translate("Exact template ID") };
             _add = owner.MakeWarehouseActionButton(ManagerLocalization.Translate("+ Add template"), () =>
             {
                 _customRow!.Visible = !_customRow.Visible;

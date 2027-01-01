@@ -91,6 +91,17 @@ internal sealed partial class MainForm
         }
     }
 
+    // Exact Foothold WEAPONSLIST_MODS_ITEMS IDs. Supplemental catalog entries also include stock weapons.
+    private static readonly Lazy<HashSet<string>> ModWeaponIds = new(() =>
+    {
+        using var stream = typeof(MainForm).Assembly.GetManifestResourceStream("FootholdConfigManager.WarehouseWeaponMods")
+            ?? throw new InvalidOperationException("Missing mod weapon list.");
+        using var reader = new StreamReader(stream);
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        while (reader.ReadLine() is { } id) ids.Add(id);
+        return ids;
+    });
+
     private static Lazy<WeaponPickerCatalog> WarehouseWeaponCatalog = new(() => new(ReadStoredWarehouseCatalog()));
     private ReleaseWeaponCatalog? _presentedWeaponCatalog;
     private event Action? WarehouseWeaponCatalogChanged;
@@ -240,10 +251,10 @@ internal sealed partial class MainForm
         };
         body.Controls.Add(columns);
 
-        var search = new TextBox
+        var search = new ConfigSearchSurface.CueTextBox
         {
             Name = "WarehouseWeaponSearch", AccessibleName = ManagerLocalization.Translate("Search weapons"),
-            PlaceholderText = ManagerLocalization.Translate("Search by weapon, aircraft, or DCS ID")
+            CueText = ManagerLocalization.Translate("Search by weapon, aircraft, or DCS ID")
         };
         var selectedWeapons = new HashSet<string>(StringComparer.Ordinal);
         var weapons = MakeEquipmentChoiceGrid("WarehouseWeaponChoices", ManagerLocalization.Translate("Weapons"),
@@ -302,10 +313,10 @@ internal sealed partial class MainForm
         body.Controls.Add(pickerGrip);
 
         var custom = Row();
-        var customId = new TextBox
+        var customId = new ConfigSearchSurface.CueTextBox
         {
             Name = "WarehouseCustomWeaponId", AccessibleName = ManagerLocalization.Translate("Custom DCS weapon ID"),
-            PlaceholderText = ManagerLocalization.Translate("Exact DCS weapon ID")
+            CueText = ManagerLocalization.Translate("Exact DCS weapon ID")
         };
         var customFrame = new ConfigSearchSurface(customId, isSearch: false)
         {
@@ -422,7 +433,8 @@ internal sealed partial class MainForm
                 selectedOnly = false;
                 RefreshWeapons();
                 RefreshSummary();
-            });
+            },
+            FilterWeapons);
         var toolbarHeight = matchToolbar.Height;
         matchToolbar.SizeChanged += (_, _) =>
         {
@@ -431,16 +443,13 @@ internal sealed partial class MainForm
             ResizeAirbaseViewport();
         };
 
-        search.TextChanged += (_, _) =>
+        search.TextChanged += (_, _) => FilterWeapons();
+        typeFilter.SelectedIndexChanged += (_, _) => FilterWeapons();
+        void FilterWeapons()
         {
             selectedOnly = false;
             RefreshWeapons();
-        };
-        typeFilter.SelectedIndexChanged += (_, _) =>
-        {
-            selectedOnly = false;
-            RefreshWeapons();
-        };
+        }
         WireChoices(weapons, selectedWeapons, () =>
         {
             if (selectedOnly) RefreshWeapons();
@@ -514,7 +523,8 @@ internal sealed partial class MainForm
         void RefreshWeapons()
         {
             using var trace = WarehouseLayoutProbe.Enter("refresh weapon results");
-            var query = new EquipmentSearchQuery(search.Text, WarehouseWeaponTypes[typeFilter.SelectedIndex].Prefix);
+            var query = new EquipmentSearchQuery(search.Text, WarehouseWeaponTypes[typeFilter.SelectedIndex].Prefix,
+                hideMods: !_showModdedWeapons);
             weaponIndex ??= new EquipmentSearch<string>(EquipmentWeaponIds(extraWeapons), id => id, weapons: true);
             matches = weaponIndex.Filter(query);
             var visible = selectedOnly ? selectedWeapons.Order(StringComparer.Ordinal).ToArray() : matches;
@@ -1245,14 +1255,15 @@ internal sealed partial class MainForm
             }
             var background = isChecked ? ConfigSearchSurface.ColorBlend(EditorBackground, SelectionBackground, .45f) : EditorBackground;
             var hit = false;
+            var current = false;
             var foreground = PrimaryTextColor;
             if (isChecked && EquipmentChecklists.TryGetValue(list, out var search)
                 && search.IsActiveHit(list, e.RowIndex))
             {
                 hit = true;
-                var current = search.IsCurrentHit(e.RowIndex);
-                background = current ? Color.FromArgb(14, 139, 147) : Color.FromArgb(10, 75, 80);
-                foreground = current ? Color.FromArgb(6, 20, 21) : Color.FromArgb(237, 244, 252);
+                current = search.IsCurrentHit(e.RowIndex);
+                background = Color.FromArgb(10, 75, 80);
+                foreground = Color.FromArgb(237, 244, 252);
             }
             using var fill = new SolidBrush(background);
             graphics.FillRectangle(fill, bounds);
@@ -1320,6 +1331,14 @@ internal sealed partial class MainForm
                 }
                 if (list.Focused && list.CurrentCell?.RowIndex == e.RowIndex && InputChrome.KeyboardInputActive)
                     ControlPaint.DrawFocusRectangle(graphics, Rectangle.Inflate(bounds, -1, -1), foreground, background);
+            }
+            if (current)
+            {
+                using var outline = new Pen(Color.FromArgb(69, 213, 223));
+                var edge = e.ColumnIndex == 0 ? bounds.Left : bounds.Right - 1;
+                graphics.DrawLine(outline, bounds.Left, bounds.Top, bounds.Right - 1, bounds.Top);
+                graphics.DrawLine(outline, bounds.Left, bounds.Bottom - 1, bounds.Right - 1, bounds.Bottom - 1);
+                graphics.DrawLine(outline, edge, bounds.Top, edge, bounds.Bottom - 1);
             }
             e.Handled = true;
         };
@@ -1601,7 +1620,20 @@ internal sealed partial class MainForm
         return button;
     }
 
-    private (TableLayoutPanel Row, Action<int, int, bool> Update, Action<Action, Action, Action> Wire)
+    private bool _showModdedWeapons;
+    private event Action? WeaponModFilterChanged;
+
+    private void ResetWeaponModFilter() =>
+        ShowModdedWeapons(IsEquipmentOptionTrue("AllowMods") && !TryGetEditorLockReason("AllowMods", out _));
+
+    private void ShowModdedWeapons(bool show)
+    {
+        if (_showModdedWeapons == show) return;
+        _showModdedWeapons = show;
+        WeaponModFilterChanged?.Invoke();
+    }
+
+    private (TableLayoutPanel Row, Action<int, int, bool> Update, Action<Action, Action, Action, Action> Wire)
         MakeWeaponSelectionToolbar(string key, bool showMatchCount = false)
     {
         var selectMatches = MakeWarehouseActionButton(ManagerLocalization.Lookup("Ui.Common.SelectAll0Matches", "0000"));
@@ -1619,18 +1651,25 @@ internal sealed partial class MainForm
             Text = ManagerLocalization.Lookup("Ui.Common.ClearSelection"), LinkBehavior = LinkBehavior.HoverUnderline,
             Margin = new Padding(Zoomed(4), Zoomed(6), 0, 0)
         };
+        var showMods = new WeatherCheckBox
+        {
+            Name = "WeaponShowMods:" + key, AutoSize = true, Checked = _showModdedWeapons,
+            Text = ManagerLocalization.Lookup("Ui.Common.ShowModdedWeapons"),
+            Margin = new Padding(Zoomed(8), Zoomed(3), 0, 0)
+        };
         var controls = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill, WrapContents = true, Margin = Padding.Empty,
-            Controls = { selectMatches, showSelected, clear }
+            Controls = { selectMatches, showSelected, clear, showMods }
         };
         var minimumHeight = Zoomed(33);
         var row = new TableLayoutPanel
         {
             Name = "WeaponSelectionToolbar:" + key, Dock = DockStyle.Top,
-            Height = minimumHeight, ColumnCount = showMatchCount ? 2 : 1, Margin = Padding.Empty
+            Height = minimumHeight, ColumnCount = 1, Margin = Padding.Empty
         };
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        row.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         row.Controls.Add(controls, 0, 0);
         Label? matchCount = null;
         if (showMatchCount)
@@ -1641,16 +1680,26 @@ internal sealed partial class MainForm
                 Height = Zoomed(22), TextAlign = ContentAlignment.TopRight,
                 Margin = new Padding(Zoomed(4), Zoomed(7), 0, 0)
             };
-            row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            row.Controls.Add(matchCount, 1, 0);
+            // Let the count wrap too, so the checkbox has the full width of a narrow Locations card.
+            controls.Controls.Add(matchCount);
+            controls.Controls.SetChildIndex(matchCount, 2);
         }
-        controls.SizeChanged += (_, _) => Resize();
+        row.SizeChanged += (_, _) => Resize();
         selectMatches.SizeChanged += (_, _) => Resize();
         showSelected.SizeChanged += (_, _) => Resize();
+        showMods.SizeChanged += (_, _) => Resize();
+        void SyncMods() => showMods.Checked = _showModdedWeapons;
+        WeaponModFilterChanged += SyncMods;
+        row.Disposed += (_, _) => WeaponModFilterChanged -= SyncMods;
         return (row, Update, Wire);
 
-        void Wire(Action select, Action toggleView, Action clearSelection)
+        void Wire(Action select, Action toggleView, Action clearSelection, Action filterChanged)
         {
+            showMods.CheckedChanged += (_, _) =>
+            {
+                ShowModdedWeapons(showMods.Checked);
+                filterChanged();
+            };
             selectMatches.Click += (_, _) => select();
             showSelected.Click += (_, _) => toggleView();
             clear.LinkClicked += (_, _) => clearSelection();
@@ -1659,8 +1708,8 @@ internal sealed partial class MainForm
         void Resize()
         {
             WarehouseLayoutProbe.Count(WarehouseLayoutProbe.Counter.MatchToolbar);
-            if (controls.Width == 0) return;
-            var height = Math.Max(minimumHeight, controls.GetPreferredSize(new Size(controls.Width, 0)).Height);
+            if (row.ClientSize.Width == 0) return;
+            var height = Math.Max(minimumHeight, controls.GetPreferredSize(new Size(row.ClientSize.Width, 0)).Height);
             if (row.Height != height) row.Height = height;
         }
         void Update(int matches, int selected, bool selectedOnly)
@@ -1793,6 +1842,9 @@ internal sealed partial class MainForm
                             label.BackColor = surface;
                             label.ForeColor = label.Tag is true ? UndoMutedText : HelpTextColor;
                             break;
+                        case WeatherCheckBox filter when filter.Name.StartsWith("WeaponShowMods:", StringComparison.Ordinal):
+                            filter.BackColor = surface;
+                            break;
                         case CheckBox check when check.Name.StartsWith("WarehouseReviewedWeapon:", StringComparison.Ordinal):
                             check.BackColor = SystemInformation.HighContrast ? SystemColors.Highlight : SelectionBackground;
                             check.ForeColor = SystemInformation.HighContrast ? SystemColors.HighlightText : SelectionText;
@@ -1924,22 +1976,22 @@ internal sealed partial class MainForm
         EquipmentChecklists.Add(grid, checklist);
         grid.RowPostPaint += PaintOptionsRowMarker;
 
-        var searchInput = new TextBox
+        var searchInput = new ConfigSearchSurface.CueTextBox
         {
             Name = "EquipmentSearch:" + table.Key,
             AccessibleName = weapons ? ManagerLocalization.Translate("Search weapons") : ManagerLocalization.Translate("Search aircraft"),
-            PlaceholderText = weapons ? ManagerLocalization.Translate("Search by weapon, aircraft, or DCS ID")
+            CueText = weapons ? ManagerLocalization.Translate("Search by weapon, aircraft, or DCS ID")
                 : ManagerLocalization.Translate("Search by aircraft name or DCS ID"),
             Text = savedFilter.Text ?? string.Empty
         };
         var typeFilter = weapons ? MakeEquipmentWeaponTypeFilter("EquipmentType:" + table.Key) : null;
         if (typeFilter is not null && savedFilter.Text is not null) typeFilter.SelectedIndex = savedFilter.TypeIndex;
 
-        var customId = new TextBox
+        var customId = new ConfigSearchSurface.CueTextBox
         {
             Name = "EquipmentCustomId:" + table.Key,
             AccessibleName = weapons ? ManagerLocalization.Translate("Custom DCS weapon ID") : ManagerLocalization.Translate("Custom DCS aircraft ID"),
-            PlaceholderText = weapons ? ManagerLocalization.Translate("Exact DCS weapon ID") : ManagerLocalization.Translate("Exact DCS aircraft ID")
+            CueText = weapons ? ManagerLocalization.Translate("Exact DCS weapon ID") : ManagerLocalization.Translate("Exact DCS aircraft ID")
         };
         var customFrame = new ConfigSearchSurface(customId, isSearch: false)
         {
@@ -1982,7 +2034,8 @@ internal sealed partial class MainForm
         if (weapons)
         {
             var (toolbar, update, wire) = MakeWeaponSelectionToolbar(table.Key);
-            wire(checklist.SelectAllMatches, checklist.ToggleSelectedView, checklist.ClearWeaponSelection);
+            wire(checklist.SelectAllMatches, checklist.ToggleSelectedView, checklist.ClearWeaponSelection,
+                () => Filter(remember: false));
             var apply = MakeWarehouseActionButton(ManagerLocalization.Lookup("Ui.Common.ApplyRules"), ApplySelectedWeapons,
                 equipmentAction: inAircraftWeapons);
             apply.Name = "WeaponApplySelection:" + table.Key;
@@ -2095,7 +2148,7 @@ internal sealed partial class MainForm
         }, checkboxOnly: true);
 
         BindManagedStringListRefresh(table, group, values => RefreshStringListGrids(active, grid, table, values));
-        if (savedFilter.Text is not null) Filter(remember: false);
+        if (weapons || savedFilter.Text is not null) Filter(remember: false);
         RefreshStringListGrids(active, grid, table);
         return group;
 
@@ -2179,7 +2232,8 @@ internal sealed partial class MainForm
                 if (text.Length == 0 && typeIndex == 0) _restrictionFilters.Remove(table.Key);
                 else _restrictionFilters[table.Key] = (text, typeIndex);
             }
-            checklist.Filter(new EquipmentSearchQuery(text, typeFilter is null ? null : WarehouseWeaponTypes[typeIndex].Prefix));
+            checklist.Filter(new EquipmentSearchQuery(text, typeFilter is null ? null : WarehouseWeaponTypes[typeIndex].Prefix,
+                hideMods: weapons && !_showModdedWeapons));
         }
 
         void AddCustom()
@@ -2316,6 +2370,7 @@ internal sealed partial class MainForm
         private StringListBucketItem[] _visible = [];
         private EquipmentSearchQuery _query = new("", null);
         private StringListBucketItem[] _selected = [];
+        private StringListBucketItem[] _activeRows = [];
         private EquipmentSearch<int>? _activeIndex;
         private int[] _hits = [];
         private int _hit;
@@ -2330,8 +2385,11 @@ internal sealed partial class MainForm
         {
             get
             {
-                var catalog = WarehouseWeaponCatalog.Value.Entries;
                 var count = _weaponDraft!.Count;
+                if (_query.HideMods && _query.IsEmpty && _weaponMatches.Length > 0 &&
+                    count >= _weaponMatches.Length && _weaponMatches.All(item => _weaponDraft.Contains(item.Value)))
+                    return true;
+                var catalog = WarehouseWeaponCatalog.Value.Entries;
                 return count >= catalog.Count - _selected.Length &&
                     count == catalog.Count + _availableCustomWeapons.Length - _selected.Count(item => catalog.ContainsKey(item.Value));
             }
@@ -2362,7 +2420,7 @@ internal sealed partial class MainForm
 
         internal StringListBucketItem? ItemAt(DataGridView grid, int index)
         {
-            var rows = ReferenceEquals(grid, _active) ? _selected : _visible;
+            var rows = ReferenceEquals(grid, _active) ? _activeRows : _visible;
             return (uint)index < (uint)rows.Length ? rows[index] : null;
         }
 
@@ -2450,7 +2508,7 @@ internal sealed partial class MainForm
                 _index = new EquipmentSearch<StringListBucketItem>(sorted.Where(item => !item.IsActive), item => item.Value, weapons: false);
             }
             var currentMatch = _hits.Length == 0 ? null : _selected[_hits[_hit]].Value;
-            UpdateGrid(_active, ref _selected, selected);
+            _selected = selected;
             _activeIndex = new EquipmentSearch<int>(Enumerable.Range(0, selected.Length),
                 row => selected[row].Value, _weapons);
             RefreshRows(queryChanged: false, currentMatch);
@@ -2494,7 +2552,8 @@ internal sealed partial class MainForm
             if (queryChanged && !_query.IsEmpty) RestoreFirstDisplayedRowIndex(_grid, 0);
 
             var previous = _hits.Length == 0 ? -1 : _hits[_hit];
-            _hits = _query.IsEmpty ? [] : _activeIndex!.Filter(_query);
+            var filtered = _activeIndex!.Filter(_query);
+            _hits = _query.IsEmpty ? [] : filtered;
             if (currentMatch is null)
                 _hit = Math.Max(0, Array.BinarySearch(_hits, previous));
             else
@@ -2503,6 +2562,9 @@ internal sealed partial class MainForm
                 var index = Array.FindIndex(_hits, row => _selected[row].Value == currentMatch);
                 _hit = index >= 0 ? index : Math.Max(0, Math.Min(_hit, _hits.Length - 1));
             }
+            // Hits index the full selection. The grid and its input handlers use visible rows.
+            UpdateGrid(_active, ref _activeRows, filtered.Length == _selected.Length ? _selected : Array.ConvertAll(filtered, row => _selected[row]),
+                preserveScroll: !queryChanged);
             ShowActiveMatches(reveal: queryChanged);
             if (_query.IsEmpty && _savedScroll is { } scroll)
             {
@@ -2514,8 +2576,8 @@ internal sealed partial class MainForm
                 : _hits.Length > 0 ? "→ " + EquipmentMatchCount(_hits.Length) : ManagerLocalization.Translate("No matches");
         }
 
-        internal bool IsActiveHit(DataGridView grid, int row) => ReferenceEquals(grid, _active) && Array.BinarySearch(_hits, row) >= 0;
-        internal bool IsCurrentHit(int row) => _hits.Length > 0 && _hits[_hit] == row;
+        internal bool IsActiveHit(DataGridView grid, int row) => ReferenceEquals(grid, _active) && (uint)row < (uint)_hits.Length;
+        internal bool IsCurrentHit(int row) => _hits.Length > 0 && _hit == row;
 
         internal void StepHit(int delta)
         {
@@ -2527,7 +2589,8 @@ internal sealed partial class MainForm
         private void ShowActiveMatches(bool reveal)
         {
             var count = _hits.Length;
-            _activeCount.Text = _query.IsEmpty ? _selected.Length.ToString()
+            _activeCount.Text = _query.IsEmpty
+                ? (_activeRows.Length == _selected.Length ? _selected.Length.ToString() : $"{_activeRows.Length} / {_selected.Length}")
                 : _selected.Length + " · " + (count > 1 ? $"{_hit + 1} / {count}" : EquipmentMatchCount(count));
             NavigationChanged?.Invoke(count > 1);
             if (reveal) RevealHit();
@@ -2539,7 +2602,7 @@ internal sealed partial class MainForm
             if (_hits.Length == 0 || !_active.IsHandleCreated || !_active.Visible) return;
             var first = GetFirstDisplayedRowIndex(_active);
             var shown = _active.DisplayedRowCount(false);
-            var row = _hits[_hit];
+            var row = _hit;
             if (row < first || row >= first + shown)
                 RestoreFirstDisplayedRowIndex(_active, Math.Max(0, row - shown / 2));
         }
@@ -2574,8 +2637,9 @@ internal sealed partial class MainForm
 
     private readonly record struct EquipmentSearchQuery
     {
-        internal EquipmentSearchQuery(string text, string? prefix)
+        internal EquipmentSearchQuery(string text, string? prefix, bool hideMods = false)
         {
+            HideMods = hideMods;
             Term = text.Trim();
             Normalized = NormalizeEquipmentSearch(Term);
             Prefix = prefix;
@@ -2610,15 +2674,17 @@ internal sealed partial class MainForm
         internal string? Prefix { get; }
         internal string? Family { get; }
         internal string? Qualifier { get; }
+        internal bool HideMods { get; }
         internal bool IsEmpty => Term.Length == 0 && Prefix is null;
     }
 
     private sealed class EquipmentSearch<T>
     {
-        private readonly record struct IndexedItem(T Item, string Id, EquipmentSearchEntry Entry);
+        private readonly record struct IndexedItem(T Item, string Id, EquipmentSearchEntry Entry, bool IsMod);
 
         private readonly T[] _items;
         private readonly IndexedItem[] _index;
+        private T[]? _stockItems;
         private readonly bool _weapons;
         private readonly WeaponPickerCatalog? _catalog;
         private EquipmentSearchQuery? _lastQuery;
@@ -2631,19 +2697,21 @@ internal sealed partial class MainForm
             _weapons = weapons;
             _catalog = weapons ? WarehouseWeaponCatalog.Value : null;
             var catalog = _catalog?.Entries;
+            var mods = weapons ? ModWeaponIds.Value : null;
             for (var i = 0; i < _items.Length; i++)
             {
                 var id = getId(_items[i]);
                 var entry = catalog?.GetValueOrDefault(id)
                     ?? new EquipmentSearchEntry(weapons ? WarehouseWeaponName(id) : id, NormalizeEquipmentSearch(id),
                         weapons ? "" : string.Join("|", AircraftSearchTerms(id).Select(NormalizeEquipmentSearch)));
-                _index[i] = new IndexedItem(_items[i], id, entry);
+                _index[i] = new IndexedItem(_items[i], id, entry, mods?.Contains(id) == true);
             }
         }
 
         internal T[] Filter(EquipmentSearchQuery query)
         {
-            if (query.IsEmpty) return _items;
+            if (query.IsEmpty)
+                return query.HideMods ? (_stockItems ??= _index.Where(item => !item.IsMod).Select(item => item.Item).ToArray()) : _items;
             if (_lastQuery == query) return _lastResult!;
 
             var roleAlias = !_weapons ? null : query.Normalized switch
@@ -2693,6 +2761,7 @@ internal sealed partial class MainForm
             var result = new List<T>();
             foreach (var item in _index)
             {
+                if (query.HideMods && item.IsMod) continue;
                 if (query.Prefix is not null && !item.Id.StartsWith(query.Prefix, StringComparison.OrdinalIgnoreCase)) continue;
                 if (_weapons && store is null && storeFamily is { } family)
                 {

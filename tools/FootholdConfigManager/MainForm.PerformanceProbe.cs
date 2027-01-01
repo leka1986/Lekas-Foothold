@@ -141,15 +141,21 @@ internal sealed partial class MainForm
                 RenderSelectedCategory();
             }
 
-            if (_categoryPanelCache.Count > CategoryPanelCacheCapacity ||
-                _searchBox.Width <= 0 ||
+            var expectedPanels = _categoryList.Items.Cast<object>().Select(GetCategoryItemName)
+                .Where(ShouldCacheCategoryPanel).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (!expectedPanels.SetEquals(_categoryPanelCache.Keys))
+            {
+                return "Zoom " + zoomPercent + " did not cache the expected categories. Expected " +
+                       expectedPanels.Count + ", cached " + _categoryPanelCache.Count + ".";
+            }
+
+            if (_searchBox.Width <= 0 ||
                 _searchBox.Height <= 0 ||
                 _categoryList.Width <= 0 ||
                 _formHost.Width <= 0)
             {
-                return "Zoom " + zoomPercent + " produced invalid hidden-form dimensions or exceeded the cache cap: " +
-                       "cache=" + _categoryPanelCache.Count +
-                       ", search=" + _searchBox.Size +
+                return "Zoom " + zoomPercent + " produced invalid hidden-form dimensions. " +
+                       "Search=" + _searchBox.Size +
                        ", categories=" + _categoryList.Size +
                        ", host=" + _formHost.Size + ".";
             }

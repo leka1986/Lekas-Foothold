@@ -6,22 +6,23 @@ internal sealed partial class MainForm
     private bool _deferCategoryPresentation;
     internal Control? LoadingForegroundSurface => _updatesPanel is { Visible: true } ? _updatesPanel : null;
 
-    private async Task RunConfigLoadingAsync(Func<IProgress<LoadingProgress>, CancellationToken, Task> work, CancellationToken cancellationToken, string? stage = null, bool finishCommittedPreparation = false, string? errorTitle = null)
+    private async Task RunConfigLoadingAsync(Func<IProgress<LoadingProgress>, CancellationToken, Task> work, CancellationToken cancellationToken, string? stage = null, bool finishCommittedPreparation = false, string? errorTitle = null, bool prepareAllViews = true)
     {
         if (_configLoadingOperation) return;
         var document = _document;
         Func<IProgress<LoadingProgress>, CancellationToken, Task> admittedWork = finishCommittedPreparation ? CompleteCommittedWorkAsync : work;
         _configLoadingOperation = true;
         RefreshManagerUpdateNotice();
-        _deferCategoryPresentation = _loadingScreen is not null;
+        var loadingScreen = prepareAllViews ? _loadingScreen : null;
+        _deferCategoryPresentation = loadingScreen is not null;
         try
         {
-            if (_loadingScreen is null)
+            if (loadingScreen is null)
             {
                 await admittedWork(new Progress<LoadingProgress>(), cancellationToken);
                 return;
             }
-            await _loadingScreen.RunAsync(this, stage ?? ManagerLocalization.Translate("Updating configuration…"), async (progress, token) =>
+            await loadingScreen.RunAsync(this, stage ?? ManagerLocalization.Translate("Updating configuration…"), async (progress, token) =>
             {
                 await admittedWork(progress, token);
                 // Only a committed reload needs new views; picker/preview cancellation stays cheap.
@@ -46,7 +47,7 @@ internal sealed partial class MainForm
             _deferCategoryPresentation = false;
             _configLoadingOperation = false;
             _singleInstance?.SetStartupPresentation(null);
-            if (!IsDisposed && !Disposing && _loadingScreen is not null)
+            if (!IsDisposed && !Disposing && loadingScreen is not null)
                 CompleteCategoryPresentation(GetSelectedCategoryName());
             if (_updatesPanel is { Visible: true } && _updatesContent is { Visible: true })
                 RefreshUpdatesPresentation();

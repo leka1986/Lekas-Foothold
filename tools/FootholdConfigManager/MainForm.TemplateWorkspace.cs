@@ -29,15 +29,19 @@ internal sealed partial class MainForm
             {
                 group.RowStyles[0].Height = height;
                 EditorSection.RunLayoutPass(group.PerformLayout);
-                if (group.IsHandleCreated)
+                if (!_buildingCategory && group.IsHandleCreated)
                     group.BeginInvoke((Action)(() => { if (!group.IsDisposed && group.FindForm() is not null) EditorSection.RunLayoutPass(group.PerformLayout); }));
             }
         }
         SizeHeaderRow();
-        group.HandleCreated += (_, _) => group.BeginInvoke((Action)(() =>
+        group.HandleCreated += (_, _) =>
         {
-            if (!group.IsDisposed && group.FindForm() is not null) EditorSection.RunLayoutPass(group.PerformLayout);
-        }));
+            if (_buildingCategory) return;
+            group.BeginInvoke((Action)(() =>
+            {
+                if (!group.IsDisposed && group.FindForm() is not null) EditorSection.RunLayoutPass(group.PerformLayout);
+            }));
+        };
         void SizeHeading()
         {
             var width = Math.Max(180, header.ClientSize.Width - header.Padding.Horizontal - heading.Margin.Horizontal);

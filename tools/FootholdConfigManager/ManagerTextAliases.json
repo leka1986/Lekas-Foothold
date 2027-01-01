@@ -697,6 +697,7 @@
   "Ui.Common.ShowSelected0": "Show selected ({0})",
   "Ui.Common.ShowMatches": "Show matches",
   "Ui.Common.ClearSelection": "Clear selection",
+  "Ui.Common.ShowModdedWeapons": "Show modded weapons",
   "Ui.Common.Add1Rule": "Add 1 rule",
   "Ui.Common.Add0Rules": "Add {0} rules",
   "Ui.Common.Update1Rule": "Update 1 rule",
