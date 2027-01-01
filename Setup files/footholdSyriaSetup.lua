@@ -6362,12 +6362,12 @@ if Era ~= 'Vietnam' or (AvailableShopItems and AvailableShopItems.zpat) then
 end
 
 -- National paid radar templates.
-if GlobalSettings.pvpEnabled == true then
+do
 	for _, radar in ipairs({
 		{source='Blue EWR', name='Blue EWR Upgrade', side=2},
 		{source='Red EWR Fixed', name='Red EWR Upgrade', side=1},
 	}) do
-		local source = _DATABASE.Templates.Groups[radar.source]
+		local source = (radar.side == 2 or GlobalSettings.pvpEnabled == true) and _DATABASE.Templates.Groups[radar.source]
 		if source then
 			assert(source.CoalitionID == radar.side, "EWR seed must match its national owner")
 			local template = UTILS.DeepCopy(source.Template)
@@ -6405,13 +6405,18 @@ if GlobalSettings.pvpEnabled == true then
 		end
 	end
 end
-if GlobalSettings.pvpEnabled == true and hasGroupTemplate('Blue EWR Upgrade') then
+if hasGroupTemplate('Blue EWR Upgrade') then
 	bc:registerShopItem('zewr','EWR',ShopPrices.zgci,samItem.action,samItem.altAction)
 	local item = bc.shopItems['zewr']
 	item.upgradeSide = 2
 	item.upgradeTemplate = 'Blue EWR Upgrade'
 	item.upgradeLabel = 'EWR'
-	item.groupZoneSelector = samItem.groupZoneSelector
+	if GlobalSettings.pvpEnabled == true then
+		item.groupZoneSelector = samItem.groupZoneSelector
+	else
+		item.groupZoneSelector = UTILS.DeepCopy(samItem.groupZoneSelector)
+		item.groupZoneSelector.refreshTags = { 'friendly_targets', 'zhawk' }
+	end
 	bc:addShopItem(2,'zewr',-1,12.5,ShopRankRequirements.zgci,ShopCats.ZoneUpgrades)
 end
 -- End national paid radar templates.

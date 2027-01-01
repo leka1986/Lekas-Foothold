@@ -102,7 +102,7 @@ end
 CTLD_Logging = false
 CTLD_Logging_DEEP = false
 
-Foothold_ctld = CTLD:New(coalition.side.BLUE,{"CH.47","Ka.50.III","SA342L", "UH.1H", "Hercules", "Mi.8MT","Ми.8МТВ2","Ми.24П", "Bronco.OV", "UH.60L", "Mi.24P", "OH.58D", "KA.50", "AH.64D", "UH.60.DAP","C.130J.30","MH.60R","MV.22B","OSPREY"},"Lufttransportbrigade I")
+Foothold_ctld = CTLD:New(coalition.side.BLUE,{"CH.47","Ka.50.III","SA342L", "UH.1H", "Hercules", "Mi.8MT","Ми.8МТВ2","Ми.24П", "Bronco.OV", "UH.60L", "Mi.24P", "OH.58D", "KA.50", "AH.64D", "UH.60.DAP","C.130J.30","C.17A","MH.60R","MV.22B","OSPREY"},"Lufttransportbrigade I")
 if GlobalSettings.pvpEnabled == true then
     local injectTroops = Foothold_ctld.InjectTroops
     function Foothold_ctld:InjectTroops(Zone, Cargo, ...)
@@ -149,6 +149,8 @@ Foothold_ctld.maximumHoverHeight = 20
 Foothold_ctld.minimumHoverHeight = 3
 Foothold_ctld.smokedistance = 8000
 Foothold_ctld.enableFixedWing = true
+Foothold_ctld:AddAllowedFixedWingType("C-17A_GM")
+Foothold_ctld.C130JTypes = { ["C-130J-30"] = true, ["C-17A_GM"] = true }
 Foothold_ctld.FixedMinAngels = 100 -- for troop/cargo drop via chute in meters, ca 470 ft
 Foothold_ctld.FixedMaxSpeed = 200 -- 77mps or 270kph or 150kn
 Foothold_ctld.dropAsCargoCrate = true
@@ -455,7 +457,7 @@ Foothold_ctld.RegisterActivationCargo(Foothold_ctld)
 
 local function addStaticFromType(name, typeName, mass, subCategory, unitTypes, displayName) return Foothold_ctld:AddStaticsCargoFromType(name, typeName, mass, nil, subCategory, true, nil, unitTypes, nil, nil, nil, displayName) end
 
-addStaticFromType("Zone supplies C-130J", "iso_container_small", 4000, "Zone supplies", {"C-130J-30"}, "Zone supplies")
+addStaticFromType("Zone supplies C-130J", "iso_container_small", 4000, "Zone supplies", {"C-130J-30","C-17A_GM"}, "Zone supplies")
 addStaticFromType("Zone supplies CH-47", "cds_crate", 3500, "Zone supplies", {"CH-47Fbl1"}, "Zone supplies")
 addStaticFromType("Zone supplies MV-22B", "cds_crate", 2000, "Zone supplies", {"MV-22B"}, "Zone supplies")
 addStaticFromType("Zone supplies UH-1H", "ammo_cargo", 500, "Zone supplies", {"UH-1H"}, "Zone supplies")
@@ -475,22 +477,22 @@ addStaticFromType("15 A/G Rockets", "ammo_cargo", 500, "Warehouse", {"CH-47Fbl1"
 addStaticFromType("15 A/G Bombs", "ammo_cargo", 1000, "Warehouse", {"CH-47Fbl1","UH-1H","Mi-8MT","Mi-24P","UH-60L_DAP","UH-60L"}, "15 A/G Bombs")
 addStaticFromType("15 (Plane fuel tanks) and pylons", "ammo_cargo", 500, "Warehouse", {"CH-47Fbl1","UH-1H","Mi-8MT","Mi-24P","UH-60L_DAP","UH-60L"}, "15 (Plane fuel tanks) and pylons")
 
-addStaticFromType("50 of everything", "iso_container", 8000, "Warehouse", {"C-130J-30"}, "50 of everything")
-addStaticFromType("50 A/A Missiles", "iso_container_small", 2000, "Warehouse", {"C-130J-30"}, "50 A/A Missiles")
-addStaticFromType("50 A/G Missiles", "iso_container_small", 2000, "Warehouse", {"C-130J-30"}, "50 A/G Missiles")
-addStaticFromType("50 A/G Rockets", "iso_container_small", 2000, "Warehouse", {"C-130J-30"}, "50 A/G Rockets")
-addStaticFromType("50 A/G Bombs", "iso_container_small", 2000, "Warehouse", {"C-130J-30"}, "50 A/G Bombs")
-addStaticFromType("50 Plane fuel-tanks and pylons", "iso_container_small", 2000, "Warehouse", {"C-130J-30"}, "50 Plane fuel-tanks and pylons")
-addStaticFromType("25 of everything", "iso_container_small", 4000, "Warehouse", {"C-130J-30"}, "25 of everything")
-addStaticFromType("25 A/A Missiles", "cds_crate", 1000, "Warehouse", {"C-130J-30","MV-22B"}, "25 A/A Missiles")
-addStaticFromType("25 A/G Missiles", "cds_crate", 1000, "Warehouse", {"C-130J-30","MV-22B"}, "25 A/G Missiles")
-addStaticFromType("25 A/G Rockets", "cds_crate", 1000, "Warehouse", {"C-130J-30","MV-22B"}, "25 A/G Rockets")
-addStaticFromType("25 A/G Bombs", "cds_crate", 1000, "Warehouse", {"C-130J-30","MV-22B"}, "25 A/G Bombs")
-addStaticFromType("25 Plane fuel-tanks and pylons", "cds_crate", 1000, "Warehouse", {"C-130J-30","MV-22B"}, "25 Plane fuel-tanks and pylons")
+addStaticFromType("50 of everything", "iso_container", 8000, "Warehouse", {"C-130J-30","C-17A_GM"}, "50 of everything")
+addStaticFromType("50 A/A Missiles", "iso_container_small", 2000, "Warehouse", {"C-130J-30","C-17A_GM"}, "50 A/A Missiles")
+addStaticFromType("50 A/G Missiles", "iso_container_small", 2000, "Warehouse", {"C-130J-30","C-17A_GM"}, "50 A/G Missiles")
+addStaticFromType("50 A/G Rockets", "iso_container_small", 2000, "Warehouse", {"C-130J-30","C-17A_GM"}, "50 A/G Rockets")
+addStaticFromType("50 A/G Bombs", "iso_container_small", 2000, "Warehouse", {"C-130J-30","C-17A_GM"}, "50 A/G Bombs")
+addStaticFromType("50 Plane fuel-tanks and pylons", "iso_container_small", 2000, "Warehouse", {"C-130J-30","C-17A_GM"}, "50 Plane fuel-tanks and pylons")
+addStaticFromType("25 of everything", "iso_container_small", 4000, "Warehouse", {"C-130J-30","C-17A_GM"}, "25 of everything")
+addStaticFromType("25 A/A Missiles", "cds_crate", 1000, "Warehouse", {"C-130J-30","MV-22B","C-17A_GM"}, "25 A/A Missiles")
+addStaticFromType("25 A/G Missiles", "cds_crate", 1000, "Warehouse", {"C-130J-30","MV-22B","C-17A_GM"}, "25 A/G Missiles")
+addStaticFromType("25 A/G Rockets", "cds_crate", 1000, "Warehouse", {"C-130J-30","MV-22B","C-17A_GM"}, "25 A/G Rockets")
+addStaticFromType("25 A/G Bombs", "cds_crate", 1000, "Warehouse", {"C-130J-30","MV-22B","C-17A_GM"}, "25 A/G Bombs")
+addStaticFromType("25 Plane fuel-tanks and pylons", "cds_crate", 1000, "Warehouse", {"C-130J-30","MV-22B","C-17A_GM"}, "25 Plane fuel-tanks and pylons")
 
 if AllowMods and Era == "Modern" then
-addStaticFromType("25 Modded weapons", "cds_crate", 1000, "Warehouse", {"C-130J-30","MV-22B"}, "25 Modded weapons")
-addStaticFromType("50 Modded weapons", "iso_container_small", 2000, "Warehouse", {"C-130J-30"}, "50 Modded weapons")
+addStaticFromType("25 Modded weapons", "cds_crate", 1000, "Warehouse", {"C-130J-30","MV-22B","C-17A_GM"}, "25 Modded weapons")
+addStaticFromType("50 Modded weapons", "iso_container_small", 2000, "Warehouse", {"C-130J-30","C-17A_GM"}, "50 Modded weapons")
 addStaticFromType("15 Modded weapons", "ammo_cargo", 500, "Warehouse", {"CH-47Fbl1","UH-1H","Mi-8MT","Mi-24P","UH-60L_DAP","UH-60L"}, "15 Modded weapons")
 end
 ---------------------------------------------------------------------------
@@ -601,6 +603,7 @@ CTLDUnitCapabilities = CTLDUnitCapabilities or {
 }
 
 CTLDUnitCapabilities["MV-22B"] = CTLDUnitCapabilities["MV-22B"] or { true, true, 4, 24, 20, 9000 }
+CTLDUnitCapabilities["C-17A_GM"] = CTLDUnitCapabilities["C-17A_GM"] or { true, true, 18, 102, 53, 77500 }
 for unitType, v in pairs(CTLDUnitCapabilities) do
     local slots = v[3]
     if unitType == "SA342L" and AirbaseActivation.enabled() and slots == 0 then slots = 1 end
@@ -1402,10 +1405,10 @@ local function samMergeExtractUnitTemplateForRole(profile, groupTemplate, role)
   local fallback = nil
   for _, unit in ipairs(groupTemplate.units) do
     if not fallback and unit then
-      fallback = UTILS.DeepCopy(unit)
+      fallback = unit
     end
     if wantedType and unit and unit.type == wantedType then
-      return UTILS.DeepCopy(unit)
+      return unit
     end
   end
   return fallback
@@ -1728,6 +1731,7 @@ local ZONE_SUPPLY_C130_ONESHOT_MOVE_EPS2 = 0.25
 local ZONE_SUPPLY_AIRCRAFT_DIMENSIONS = {
   ["CH-47Fbl1"] = { width = 4, height = 6, length = 11, ropelength = 30 },
   ["MV-22B"] = DYNAMICCARGO.AircraftDimensions["MV-22B"],
+  ["C-17A_GM"] = DYNAMICCARGO.AircraftDimensions["C-17A_GM"],
   ["Mi-8MTV2"] = { width = 6, height = 6, length = 15, ropelength = 30 },
   ["Mi-8MT"] = { width = 6, height = 6, length = 15, ropelength = 30 },
   ["UH-1H"] = { width = 4, height = 4, length = 9, ropelength = 25 },
@@ -2119,13 +2123,14 @@ function Demolition.PlantPoint(fromPoint, targetPoint)
   }
 end
 
-function Demolition.OrderNearest(originPoint, targetRows)
+function Demolition.OrderNearest(originPoint, targetRows, limit)
+  if limit == 0 then return {} end
   local remaining, ordered = {}, {}
   for _, row in ipairs(targetRows or {}) do
     remaining[#remaining + 1] = row
   end
   local cursor = originPoint
-  while #remaining > 0 do
+  while #remaining > 0 and (not limit or #ordered < limit) do
     local bestIndex, bestDistance = 1, math.huge
     for index, row in ipairs(remaining) do
       local distance = Demolition.DistanceSquared(cursor, row.point)
@@ -2831,7 +2836,7 @@ function Demolition.Start(entry)
     return true
   end
 
-  local provisional = Demolition.OrderNearest(entry.Group:GetCoordinate():GetVec3(), candidate.targets)[1]
+  local provisional = Demolition.OrderNearest(entry.Group:GetCoordinate():GetVec3(), candidate.targets, 1)[1]
   return Demolition.RouteReserve(entry, provisional)
 end
 
@@ -2897,7 +2902,7 @@ function Demolition.RebalanceZone(zoneName)
     end
 
     local needed = math.max(0, quotas[index] - #assignments)
-    local nearest = Demolition.OrderNearest(origin, remaining)
+    local nearest = Demolition.OrderNearest(origin, remaining, needed)
     for nearestIndex = 1, math.min(needed, #nearest) do
       local chosen = nearest[nearestIndex]
       assignments[#assignments + 1] = chosen
@@ -3013,7 +3018,7 @@ end
 
 local c130AutoBuildClientSet = SET_CLIENT:New():FilterAlive():FilterFunction(function(client)
   local t = client:GetTypeName()
-  return t == "C-130J-30"
+  return t == "C-130J-30" or (t == "C-17A_GM" and client:GetCoalition() == coalition.side.BLUE)
 end):FilterStart()
 
 local function resolveC130AutoBuildOwner(setId, vec3)
@@ -3745,7 +3750,7 @@ local function BuildTrackedZoneSupplyEntry(CargoItem, StaticObject, PickupZoneNa
   local CarrierExists = CarrierUnitObject and CarrierUnitObject.isExist and CarrierUnitObject:isExist()
   local CarrierType = CarrierExists and CarrierUnitObject:getTypeName()
   local UnitDimensions = CarrierType and ZONE_SUPPLY_AIRCRAFT_DIMENSIONS[CarrierType] or nil
-  local IsC130 = CarrierExists and CarrierType == "C-130J-30"
+  local IsC130 = CarrierExists and Foothold_ctld.C130JTypes[CarrierType] == true
 
   local EntryData = {
     cargo = CargoItem,
@@ -3895,10 +3900,6 @@ local function EnforceMaxAtSpawnForTrackedUnits(TrackedUnits, MaxAtSpawnMap, Res
     table.sort(GroupedEntries, function(EntryA, EntryB) return EntryA.Timestamp > EntryB.Timestamp end)
     local MaxAllowed = MaxAtSpawnMap[NormalizedName] or MAX_AT_SPAWN[NormalizedName] or 0
     local TotalEntries = #GroupedEntries
-    local ExcessEntries = TotalEntries - MaxAllowed
-    for EntryIndex, EntryData in ipairs(GroupedEntries) do
-      local Action = EntryIndex <= MaxAllowed and "KEEP" or "DELETE"
-    end
     for ListIndex = TotalEntries, MaxAllowed + 1, -1 do
       local OldEntry = GroupedEntries[ListIndex]
       local ExistingGroup = GROUP:FindByName(OldEntry.groupName)
@@ -3931,9 +3932,9 @@ local function processC130AutoBuild()
   if not next(c130AutoBuildSets) then return end
 
 for key, entry in pairs(c130AutoBuildCrates) do
+  local set = c130AutoBuildSets[entry.setId]
   local onboard = false
   if GlobalSettings.pvpEnabled == true and entry.onboard then
-    local set = c130AutoBuildSets[entry.setId]
     local carrierUnit = ResolveTrackedCarrierUnit(entry, true)
     if set and set.ctld.Loaded_Cargo[entry.unitName] == entry.onboard
       and carrierUnit and carrierUnit:isExist() and carrierUnit:getCoalition() == set.ctld.coalition then
@@ -3943,24 +3944,23 @@ for key, entry in pairs(c130AutoBuildCrates) do
     end
   end
   if not onboard then
-  local staticObj = (entry.cargo and entry.cargo.GetPositionable and entry.cargo:GetPositionable()) or entry.static
-  if staticObj then
-    entry.static = staticObj
-    entry._missingCount = 0
-  end
-  if not staticObj or not staticObj:IsAlive() then
-    entry._missingCount = (entry._missingCount or 0) + 1
-    if entry._missingCount >= 2 then
-      c130AutoBuildCrates[key] = nil
-      local set = c130AutoBuildSets[entry.setId]
-      if set and not set.completed and not set.handoffStarted then
-        set.failed = true
-      end
+    -- A pickup may keep the ground static wrapper after its DCS object is gone.
+    local staticObj = (entry.cargo and entry.cargo.GetPositionable and entry.cargo:GetPositionable()) or entry.static
+    if staticObj then
+      entry.static = staticObj
+      entry._missingCount = 0
     end
-  else
+    if not staticObj or not staticObj:IsAlive() then
+      entry._missingCount = (entry._missingCount or 0) + 1
+      if entry._missingCount >= 2 then
+        c130AutoBuildCrates[key] = nil
+        if set and not set.completed and not set.handoffStarted then
+          set.failed = true
+        end
+      end
+    else
       local vec3 = staticObj:GetVec3()
       if vec3 then
-        local set = c130AutoBuildSets[entry.setId]
         if set and not set.ownerResolved then
           if not entry.spawnVec3 then
             entry.spawnVec3 = vec3
@@ -4023,7 +4023,6 @@ for key, entry in pairs(c130AutoBuildCrates) do
             if entry.pickupZone and zoneName == entry.pickupZone then
               if not entry.warnedPickup and entry.playerName then
                 entry.warnedPickup = true
-                local set = entry.setId and c130AutoBuildSets[entry.setId] or nil
                 if set then
                   notifyC130Auto(set, "CTLD_MOVE_CARGO_BEFORE_HERCULES_AUTOBUILD", entry.cargoName or "cargo", entry.pickupZone)
                 elseif GlobalSettings.pvpEnabled ~= true then
@@ -4060,13 +4059,13 @@ for key, entry in pairs(c130AutoBuildCrates) do
     end
     c130AutoBuildSets[setId] = nil
     elseif not set.completed and (GlobalSettings.pvpEnabled ~= true or not bc._persistenceResetPending) then
-      local landedCount = 0
-      local vecs = {}
+      local landedCount, sumX, sumZ = 0, 0, 0
       for _, key in ipairs(set.crates) do
         local entry = c130AutoBuildCrates[key]
         if entry and entry.landed and entry.vec3 then
           landedCount = landedCount + 1
-          vecs[#vecs + 1] = entry.vec3
+          sumX = sumX + entry.vec3.x
+          sumZ = sumZ + entry.vec3.z
         end
       end
       if landedCount == set.required and landedCount > 0 then
@@ -4078,13 +4077,7 @@ for key, entry in pairs(c130AutoBuildCrates) do
           end
           c130AutoBuildSets[setId] = nil
         else
-          local avg = { x = 0, z = 0 }
-          for _, v in ipairs(vecs) do
-            avg.x = avg.x + v.x
-            avg.z = avg.z + v.z
-          end
-          avg.x = avg.x / landedCount
-          avg.z = avg.z / landedCount
+          local avg = { x = sumX / landedCount, z = sumZ / landedCount }
 
           local buildCtld = GlobalSettings.pvpEnabled == true and set.ctld or nil
           local helperName
@@ -4472,6 +4465,7 @@ local function isZoneSupplyCargoName(cargoName)
   if type(cargoName) ~= "string" then return false end
   if cargoName == "Zone supplies" then return true end
   if ZONE_SUPPLY_TYPES[cargoName] == true then return true end
+  if not cargoName:find("-", 1, true) then return false end
 
   for zoneSupplyName, _ in pairs(ZONE_SUPPLY_TYPES) do
     if cargoName:sub(1, #zoneSupplyName + 1) == zoneSupplyName .. "-" then
@@ -4482,38 +4476,21 @@ local function isZoneSupplyCargoName(cargoName)
   return false
 end
 
-local function addLoadedCargoName(names, name)
-  if type(name) == "string" and name ~= "" then
-    names[#names + 1] = name
-  end
-end
-
-local function getLoadedCargoNames(cargoItem)
-  local names = {}
-  if not cargoItem then return names end
-
-  if cargoItem.GetName then addLoadedCargoName(names, cargoItem:GetName()) end
-  if cargoItem.StaticName then addLoadedCargoName(names, cargoItem.StaticName) end
-  if cargoItem.GetCargoDisplayName then addLoadedCargoName(names, cargoItem:GetCargoDisplayName()) end
-  addLoadedCargoName(names, cargoItem.Name)
-  if cargoItem.GetDisplayName then addLoadedCargoName(names, cargoItem:GetDisplayName()) end
-  addLoadedCargoName(names, cargoItem.DisplayName)
-
-  return names
+local function isZoneSupplyCargoItem(cargoItem, cargoName)
+  if not cargoItem then return false end
+  if cargoName == nil and cargoItem.GetName then cargoName = cargoItem:GetName() end
+  if isZoneSupplyCargoName(cargoName) or isZoneSupplyCargoName(cargoItem.StaticName) then return true end
+  if cargoItem.GetCargoDisplayName and isZoneSupplyCargoName(cargoItem:GetCargoDisplayName()) then return true end
+  if isZoneSupplyCargoName(cargoItem.Name) then return true end
+  if cargoItem.GetDisplayName and isZoneSupplyCargoName(cargoItem:GetDisplayName()) then return true end
+  return isZoneSupplyCargoName(cargoItem.DisplayName)
 end
 
 local function isLoadedZoneActionCargo(cargoItem)
   local cargoType = cargoItem and cargoItem.GetType and cargoItem:GetType() or nil
   if cargoType == CTLD_CARGO.Enum.TROOPS then return true end
   if CaptureZoneWithEngineer and cargoType == CTLD_CARGO.Enum.ENGINEERS then return true end
-
-  for _, cargoName in ipairs(getLoadedCargoNames(cargoItem)) do
-    if isZoneSupplyCargoName(cargoName) then
-      return true
-    end
-  end
-
-  return false
+  return isZoneSupplyCargoItem(cargoItem)
 end
 
 function Foothold_ctld:BuildZoneSupplyCarrierTypeCache()
@@ -4590,16 +4567,6 @@ function Foothold_ctld:HasZoneActionCargoOnboard(groupId, unitName)
   end
 
   return self:HasLoadedZoneActionCargo(unitName)
-end
-
-local function isZoneSupplyCargoItem(cargoItem)
-  for _, cargoName in ipairs(getLoadedCargoNames(cargoItem)) do
-    if isZoneSupplyCargoName(cargoName) then
-      return true
-    end
-  end
-
-  return false
 end
 
 getZoneSupplyStaticKey = function(staticObj)
@@ -4756,6 +4723,7 @@ local zoneSupplyApplyOne
 local zoneSupplyProcessReadyQueue
 local zoneSupplyProcessRunning = false
 local zoneSupplyProcessQueued = false
+local zoneSupplyRetryScheduled = {} -- Keep distinct retry times when cargo scans run at different intervals.
 
 local function zoneSupplyC130OneShotConfirm(arg, time)
   local key = arg and arg.key
@@ -6106,7 +6074,9 @@ local function getGroundCrewSupplyCarriers(side, carriers)
   carriers = carriers or {}
   local players = coalition.getPlayers(side)
   for _, unit in ipairs(players) do
-    if unit:getCategoryEx() == Unit.Category.HELICOPTER or unit:getTypeName() == "C-130J-30" then
+    local isHelo = unit:getCategoryEx() == Unit.Category.HELICOPTER
+    local planeType = not isHelo and unit:getTypeName()
+    if isHelo or planeType == "C-130J-30" or (side == coalition.side.BLUE and planeType == "C-17A_GM") then
       for _, object in ipairs(unit:getCargosOnBoard() or {}) do
         local id = StaticObject.getID(object)
         if id then carriers[id] = unit end
@@ -6543,7 +6513,7 @@ do (function()
   addKit("HiMars", "HIMARS", artillery, "zhimars")
 
   local function canCarry(kit, unitType, ctld)
-    return unitType == "C-130J-30" or
+    return unitType == "C-130J-30" or (kit.heavy and ctld == Foothold_ctld and ctld.C130JTypes[unitType]) or
       (not kit.heavy and ctld:CanUnitTypeCarryZoneSupplies(unitType))
   end
 
@@ -6557,7 +6527,7 @@ do (function()
     local ref=run.objects[i]
     local entry=BuildTrackedZoneSupplyEntry(ref.cargo,ref.static,run.source.zone,nil,nil,nil,nil,
       ref.cargo:GetName(),run.specialDelivery and "specialDelivery" or "transfer")
-    entry._isC130=run.order.carrierType==nil or run.order.carrierType=="C-130J-30"
+    entry._isC130=run.order.carrierType==nil or Foothold_ctld.C130JTypes[run.order.carrierType]==true
     entry.transferIndex=i
     if run.specialDelivery then entry.specialDeliveryRun=run else entry.transferRun=run end
     ref.entry=entry
@@ -6706,7 +6676,7 @@ do (function()
     if not available or (CTLDCost and price~=0) then return false end
     local crateType,mass="iso_container_small",3000
     local crateCount=kit.count
-    if carrierType~="C-130J-30" then
+    if carrierType~="C-130J-30" and not kit.heavy then
       local supply
       for _,cargo in pairs(ctld.Cargo_Statics) do
         if cargo.Subcategory=="Zone supplies" and cargo:UnitCanCarry(unit) then supply=cargo; break end
@@ -7334,17 +7304,17 @@ do
     end
 
     function S.issue(groupId, native, offer)
-      if not S.canRequest(offer) or native:getCoalition() ~= side or native:getTypeName() ~= typeName
+      local carrierType = native:getTypeName()
+      if not S.canRequest(offer) or native:getCoalition() ~= side or not Foothold_ctld.C130JTypes[carrierType]
         or native:inAir() or not inZone(offer.source,native:getPoint()) then
         trigger.action.outTextForGroup(groupId,getFootholdLocalization():GetForGroup(groupId,"SPECIAL_DELIVERY_UNAVAILABLE"),10)
         return
       end
-      local unit = UNIT:Find(native)
-      local story = offer.story
+      local unit, story = UNIT:Find(native), offer.story
       local cargo = cargoTypes[story.cargo]
       local run = {source=offer.source, target=offer.target, story=story, offer=offer,
         ctld=Foothold_ctld, kit=kit, objects={},
-        specialDelivery=true, order={side=side, carrierType=typeName, crateType=cargo.shape, crateMass=cargo.mass}}
+        specialDelivery=true, order={side=side, carrierType=carrierType, crateType=cargo.shape, crateMass=cargo.mass}}
       local pieces = T.spawnTrackedCrates(run,unit:GetGroup(),unit,cargo.shape,cargo.mass,story.count)
       if not pieces then
         trigger.action.outTextForGroup(groupId,getFootholdLocalization():GetForGroup(groupId,"SPECIAL_DELIVERY_UNAVAILABLE"),10)
@@ -7530,7 +7500,7 @@ do
     end
 
     function S.notify(unit,delay)
-      if not next(offersByOrigin) or unit:getCoalition() ~= side or unit:getTypeName() ~= typeName or unit:inAir() then return end
+      if not next(offersByOrigin) or unit:getCoalition() ~= side or not Foothold_ctld.C130JTypes[unit:getTypeName()] or unit:inAir() then return end
       local point = unit:getPoint()
       local selected
       for _,slot in ipairs(slots) do
@@ -7858,7 +7828,7 @@ processZoneSupplyDeliveries = function(c130Only)
               if not captureCarriers then
                 captureCarriers = {}
                 for _, client in pairs(c130AutoBuildClientSet:GetAliveSet()) do
-                  local unit = client:GetDCSObject()
+                  local unit = client:GetTypeName() == "C-130J-30" and client:GetDCSObject()
                   if unit and unit:isExist() then
                     local playerName = unit:getPlayerName()
                     if playerName then
@@ -7892,7 +7862,7 @@ processZoneSupplyDeliveries = function(c130Only)
             end
             if entry.transferRun and groundCrewCarrier and (groundCrewCarrier:getCoalition()~=entry.transferRun.order.side
               or not Foothold_ctld.upgradeTransfers.canCarryEntry(entry,groundCrewCarrier:getTypeName())) then groundCrewCarrier=nil end
-            if specialRun and groundCrewCarrier and groundCrewCarrier:getTypeName() ~= "C-130J-30" then groundCrewCarrier=nil end
+            if specialRun and groundCrewCarrier and not Foothold_ctld.C130JTypes[groundCrewCarrier:getTypeName()] then groundCrewCarrier=nil end
             if groundCrewCarrier then
               if entry._zoneSupplyCarrierId ~= groundCrewCarrier:getID() or entry.detached or entry._wasUnloaded
                 or entry.playerName ~= groundCrewCarrier:getPlayerName()
@@ -8778,7 +8748,7 @@ zoneSupplyProcessReadyQueue = function()
             bestKey, bestPrio = key, prio
           end
         else
-          if not isNeutralZoneForWarehouse(entry) then
+          if bestPrio ~= 1 and not isNeutralZoneForWarehouse(entry) then
             local prio = 2
             if (not bestPrio) or prio < bestPrio or (prio == bestPrio and tostring(key) < tostring(bestKey)) then
               bestKey, bestPrio = key, prio
@@ -8805,7 +8775,14 @@ zoneSupplyProcessReadyQueue = function()
 
       Foothold_ctld.FirePendingZoneSupplyLandings(zoneSupplyLandingOnce, coalition.side.BLUE)
       if hadAnyReady then
-        timer.scheduleFunction(function() zoneSupplyProcessReadyQueue() end, {}, timer.getTime() + 3)
+        local due = timer.getTime() + 3
+        if not zoneSupplyRetryScheduled[due] then
+          zoneSupplyRetryScheduled[due] = true
+          timer.scheduleFunction(function(when)
+            zoneSupplyRetryScheduled[when] = nil
+            zoneSupplyProcessReadyQueue()
+          end, due, due)
+        end
         return
       end
 
@@ -9665,7 +9642,7 @@ function Foothold_ctld:OnAfterCratesBuild(From, Event, To, Group, Unit, Vehicle,
           end
           if playerName and bc.playerRewardsOn then
             if not pvpEnabled then builderUnit = Unit and Unit:GetDCSObject() end
-            if builderUnit and (builderUnit:getTypeName() == "C-130J-30" or builderUnit:getCategoryEx() == _G.Unit.Category.HELICOPTER) and not Utils.isInAir(builderUnit) then
+            if builderUnit and (Foothold_ctld.C130JTypes[builderUnit:getTypeName()] or builderUnit:getCategoryEx() == _G.Unit.Category.HELICOPTER) and not Utils.isInAir(builderUnit) then
               farpBuild.landingUnit = builderUnit
               farpBuild.landingPlayerName = playerName
               farpBuild.landingGroupId = Group:GetID()
@@ -9700,7 +9677,7 @@ function Foothold_ctld:OnAfterCratesBuild(From, Event, To, Group, Unit, Vehicle,
           end
           if playerName and bc.playerRewardsOn then
             if not pvpEnabled then builderUnit = Unit and Unit:GetDCSObject() end
-            if builderUnit and (builderUnit:getTypeName() == "C-130J-30" or builderUnit:getCategoryEx() == _G.Unit.Category.HELICOPTER) and not Utils.isInAir(builderUnit) then
+            if builderUnit and (Foothold_ctld.C130JTypes[builderUnit:getTypeName()] or builderUnit:getCategoryEx() == _G.Unit.Category.HELICOPTER) and not Utils.isInAir(builderUnit) then
               farpBuild.landingUnit = builderUnit
               farpBuild.landingPlayerName = playerName
               farpBuild.landingGroupId = Group:GetID()
@@ -10681,7 +10658,8 @@ function Foothold_ctld:OnAfterGetCrates(From, Event, To, Group, Unit, Cargo)
   end
 
   local firstCargo = cargoItems[1]
-  if firstCargo:GetName() == "Airbase capture" or firstCargo:GetName() == "Airbase Activation Kit" then
+  local firstName = firstCargo:GetName()
+  if firstName == "Airbase capture" or firstName == "Airbase Activation Kit" then
     Foothold_ctld.RegisterAirbaseCaptureKit(self, cargoItems)
     return
   end
@@ -10729,26 +10707,31 @@ function Foothold_ctld:OnAfterGetCrates(From, Event, To, Group, Unit, Cargo)
     groupId = dcsGroup and dcsGroup:getID() or nil
   end
   local playerName = Unit and Unit.GetPlayerName and Unit:GetPlayerName() or "nil"
-  local names = {}
-  local sawZoneSupplies = false
-  local sawWarehouse = false
+  local names = CTLD_Logging and {}
+  local sawZoneSupplies, sawWarehouse = false, false
+  local carrierUnitObject, carrierResolved
   local c130Items = self.UseC130LoadAndUnload and Unit and self:IsC130J(Unit) and {} or nil
 
-  for _, cargoItem in ipairs(cargoItems) do
-    local rawName = cargoItem.GetName and cargoItem:GetName() or nil
+  for index, cargoItem in ipairs(cargoItems) do
+    local rawName = firstName
+    if index ~= 1 then rawName = cargoItem.GetName and cargoItem:GetName() or nil end
     local cname = rawName or "unknown"
-    names[#names + 1] = cname
+    if names then names[#names + 1] = cname end
 
-    if isZoneSupplyCargoItem(cargoItem) then
-      sawZoneSupplies = true
-      local carrierUnitObject = Unit and Unit:GetDCSObject() or nil
-      RegisterTrackedSupplyCargo(cargoItem, pickupZone, groupName, groupId, playerName, unitName, cname, "zone", nil, carrierUnitObject)
-
-    elseif WAREHOUSE_SUPPLY_TYPES[cname] then
-      sawWarehouse = true
-      local meta = WAREHOUSE_SUPPLY_TYPES[cname]
-      local carrierUnitObject = Unit and Unit:GetDCSObject() or nil
-      RegisterTrackedSupplyCargo(cargoItem, pickupZone, groupName, groupId, playerName, unitName, cname, "warehouse", meta, carrierUnitObject)
+    local isZone = isZoneSupplyCargoItem(cargoItem, rawName)
+    local meta = WAREHOUSE_SUPPLY_TYPES[cname]
+    if isZone or meta then
+      if not carrierResolved then
+        carrierUnitObject = Unit and Unit:GetDCSObject() or nil
+        carrierResolved = true
+      end
+      if isZone then
+        sawZoneSupplies = true
+        RegisterTrackedSupplyCargo(cargoItem, pickupZone, groupName, groupId, playerName, unitName, cname, "zone", nil, carrierUnitObject)
+      else
+        sawWarehouse = true
+        RegisterTrackedSupplyCargo(cargoItem, pickupZone, groupName, groupId, playerName, unitName, cname, "warehouse", meta, carrierUnitObject)
+      end
     elseif c130Items and rawName then
       local crateObj = self:_FindCratesCargoObject(rawName)
       if crateObj and (GlobalSettings.pvpEnabled ~= true or not c130AutoBuildCrates[cargoItem]) then
@@ -10757,23 +10740,24 @@ function Foothold_ctld:OnAfterGetCrates(From, Event, To, Group, Unit, Cargo)
     end
   end
 
-  local kind = (sawZoneSupplies and sawWarehouse) and "mixed" or (sawWarehouse and "warehouse") or (sawZoneSupplies and "zone-supply") or "other"
-  local msg = string.format(
-    "[CTLD] GetCrates by %s (player=%s) pickupZone=%s kind=%s cargo=%s",
-    groupName,
-    playerName,
-    tostring(pickupZone),
-    tostring(kind),
-    table.concat(names, ", ")
-  )
-  if CTLD_Logging then
+  if names then
+    local kind = (sawZoneSupplies and sawWarehouse) and "mixed" or (sawWarehouse and "warehouse") or (sawZoneSupplies and "zone-supply") or "other"
+    local msg = string.format(
+      "[CTLD] GetCrates by %s (player=%s) pickupZone=%s kind=%s cargo=%s",
+      groupName,
+      playerName,
+      tostring(pickupZone),
+      tostring(kind),
+      table.concat(names, ", ")
+    )
     env.info(msg)
     trigger.action.outText(msg, 10)
   end
 
   if c130Items and #c130Items > 0 then
     if GlobalSettings.pvpEnabled == true then
-      registerC130AutoBuildSet(groupName, playerName, unitName, pickupZone, c130Items, self, Unit:GetDCSObject() or false)
+      if not carrierResolved then carrierUnitObject = Unit:GetDCSObject() end
+      registerC130AutoBuildSet(groupName, playerName, unitName, pickupZone, c130Items, self, carrierUnitObject or false)
     else
       registerC130AutoBuildSet(groupName, playerName, unitName, pickupZone, c130Items)
     end
@@ -10827,7 +10811,7 @@ function Foothold_ctld:OnAfterCratesPickedUp(From, Event, To, Group, Unit, Cargo
       end
     end
     local cargoName = cargoItem.GetName and cargoItem:GetName() or nil
-    if isZoneSupplyCargoItem(cargoItem) or (cargoName and WAREHOUSE_SUPPLY_TYPES[cargoName]) then
+    if isZoneSupplyCargoItem(cargoItem, cargoName) or (cargoName and WAREHOUSE_SUPPLY_TYPES[cargoName]) then
       local trackingKey = getZoneSupplyCargoTrackingKey(cargoItem)
       if trackingKey and not zoneSupplyCrates[trackingKey] then
         untracked[#untracked + 1] = cargoItem
@@ -10843,7 +10827,7 @@ function Foothold_ctld:OnAfterCratesPickedUp(From, Event, To, Group, Unit, Cargo
   for _, cargoItem in ipairs(cargoItems) do
     local trackingKey = not cargoItem._airbaseCaptureEntry and getZoneSupplyCargoTrackingKey(cargoItem)
     local entry = trackingKey and zoneSupplyCrates[trackingKey] or nil
-    if entry and (not entry.specialDeliveryRun or (Unit:GetCoalition()==coalition.side.BLUE and Unit:GetTypeName()=="C-130J-30"))
+    if entry and (not entry.specialDeliveryRun or (Unit:GetCoalition()==coalition.side.BLUE and Foothold_ctld.C130JTypes[Unit:GetTypeName()]))
       and (not entry.transferRun or (Unit:GetCoalition()==entry.transferRun.order.side and Foothold_ctld.upgradeTransfers.canCarryEntry(entry,Unit:GetTypeName()))) then
       if not carrierResolved then
         carrierResolved = true
@@ -10869,7 +10853,7 @@ function Foothold_ctld:OnAfterCratesPickedUp(From, Event, To, Group, Unit, Cargo
         entry._uncollectedReturn = nil
       end
       entry._ready, entry._zoneName = nil, nil
-      entry._isC130 = carrierType == "C-130J-30"
+      entry._isC130 = carrierType == "C-130J-30" or (self == Foothold_ctld and carrierType == "C-17A_GM")
       if entry.deliveryType == "zone" or entry.transferRun or entry.specialDeliveryRun or entry._airdropGroundPickup then
         entry._zoneSupplyCarrierId = carrierUnit and carrierUnit:getID()
       end
@@ -12268,31 +12252,23 @@ function Foothold_ctld:OnAfterTroopsDeployed(From, Event, To, Group, Unit, Troop
             end
         end
         local maxTimestamp = 0
-        if not restored then
+        local existing
         for _, group in ipairs(TroopUnits) do
             if group.CargoName == cargoName and (not pvpEnabled or (group.ownerSide or 2) == ownerSide) then
-                if group.Timestamp > maxTimestamp then
-                    maxTimestamp = group.Timestamp
-                end
+                if not restored and group.Timestamp > maxTimestamp then maxTimestamp = group.Timestamp end
+                group.Stock = stock
             end
-        end
+            if not existing and group.groupName == troopGroupName then existing = group end
         end
         local newTimestamp = restored and currentTime or (maxTimestamp > 0 and (maxTimestamp + 1) or currentTime)
-
-        local groupExists = false
-        for _, group in ipairs(TroopUnits) do
-            if group.groupName == troopGroupName then
-                group.Timestamp = newTimestamp
-                group.Stock = stock
-                group.Group = troopGroup
-                group.CargoName = cargoName
-                group.PlayerName = careerPlayerName
-                if pvpEnabled then group.ownerSide = ownerSide end
-                groupExists = true
-                break
-            end
-        end
-        if not groupExists then
+        if existing then
+            existing.Timestamp = newTimestamp
+            existing.Stock = stock
+            existing.Group = troopGroup
+            existing.CargoName = cargoName
+            existing.PlayerName = careerPlayerName
+            if pvpEnabled then existing.ownerSide = ownerSide end
+        else
             table.insert(TroopUnits, {
                 groupName = troopGroupName,
                 Timestamp = newTimestamp,
@@ -12302,11 +12278,6 @@ function Foothold_ctld:OnAfterTroopsDeployed(From, Event, To, Group, Unit, Troop
                 PlayerName = careerPlayerName,
                 ownerSide = pvpEnabled and ownerSide or nil
             })
-        end
-        for _, g in ipairs(TroopUnits) do
-            if g.CargoName == cargoName and (not pvpEnabled or (g.ownerSide or 2) == ownerSide) then
-                g.Stock = stock
-            end
         end
         if pvpEnabled then
             self:RegisterPlayerCtldRewardGroup(troopGroup, cargoName, careerPlayerName, nativeTroopGroup)
@@ -12738,7 +12709,6 @@ local function processQueuedCaptures()
                     for _, playerUnit in ipairs(ownPlayers) do
                         if playerUnit:getPlayerName() == pname then
                             if not Utils.isInAir(playerUnit) then
-                                local didLand = false
                                 for _, zoneData in ipairs(zones) do
                                     if zoneData.side == ownerSide and Utils.isInZone(playerUnit, zoneData.zone) then
                                         if not landedThisRun[pname] then
@@ -12759,7 +12729,6 @@ local function processQueuedCaptures()
                                             end,{},5,0)
                                             landedThisRun[pname] = true
                                         end
-                                        didLand = true
                                         if pvpEnabled then anyLanded[ownerSide] = true else anyLanded = true end
                                         break
                                     end

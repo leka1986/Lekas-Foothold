@@ -1445,6 +1445,7 @@ AllowedToCarrySupplies = {
     ["Bronco-OV-10A"] = true,
     ["OH-6A"]         = true,
     ["C-130J-30"]     = true,
+    ["C-17A_GM"]      = true,
 }
 
 -- If false, the "Supplies not loaded" warning sound is disabled.
@@ -1459,6 +1460,7 @@ ZoneSupplyTakeoffWarningTypes = {
     ["AH-64D_BLK_II"] = true,  -- This is for the legacy warehouse logistics or if you use troops to capture, with engineer.
     ["Bronco-OV-10A"] = true,  -- legacy mode
     ["C-130J-30"]     = true,
+    ["C-17A_GM"]      = true,
     ["CH-47Fbl1"]     = true,
     ["Ka-50_3"]       = true,  -- legacy mode
     ["MH-60R"]        = true,  -- legacy mode
@@ -2283,6 +2285,7 @@ CTLDUnitCapabilities = {
     ["Mi-24P"] = { true, true, 2, 8, 15, 1000 },
     ["Mi-24V"] = { true, true, 2, 8, 15, 1000 },
     ["C-130J-30"] = { true, true, 7, 64, 35, 21500 },
+    ["C-17A_GM"]  = { true, true, 18, 102, 53, 77500 },
     ["UH-60L"] = { true, true, 2, 20, 16, 3500 },
     ["UH-60L_DAP"] = { true, true, 2, 20, 16, 3500 },
     ["AH-64D_BLK_II"] = { false, false, 0, 0, 15, 400 },
@@ -2523,7 +2526,7 @@ phaseCycleTimerIdle = 0.5      -- Relaxed cadence when idle. Raise to 0.8-1.0 if
 allowedPlanesModern = {
     "F-104G",
     "A-10A",
-    "F-111C",
+    "F111C",
     "A-10C",
     "A-10C_2",
     "AV8BNA",
@@ -2591,7 +2594,6 @@ allowedPlanesModern = {
     --"EA-18G",
     --"Eurofighter",
     --"EurofighterT",
-    --"F111C",
     --"F15EX",
     --"F16A",
     --"F16A_AA",
@@ -2625,7 +2627,7 @@ allowedPlanesModern = {
 allowedPlanesRedModern = {
     "F-104G",
     "MiG-29A",
-    "F-111C",
+    "F111C",
     "MiG-29S",
     "MiG-29 Fulcrum",
     "Su-27",
@@ -2694,7 +2696,6 @@ allowedPlanesRedModern = {
     --"EA-18G",
     --"Eurofighter",
     --"EurofighterT",
-    --"F111C",
     --"F15EX",
     --"F16A",
     --"F16A_AA",
@@ -2727,7 +2728,7 @@ allowedPlanesRedModern = {
 allowedPlanes = {
     "F-104G",
     "A-10A",
-    "F-111C",
+    "F111C",
     "A-10C",
     --"A-10C_2",
     "A-4E-C",
@@ -2793,7 +2794,7 @@ allowedPlanes = {
 allowedPlanesSharedColdwarPvP = {
     "F-104G",
     "A-10A",
-    "F-111C",
+    "F111C",
     "A-10C",
     "A-4E-C",
     "AH-6J",
@@ -2866,7 +2867,7 @@ allowedPlanesSharedColdwarPvP = {
 -- @gui requiredSets="AircraftRequirements09|AircraftRequirements10" requiredWhen="Era:Coldwar|Gulfwar;PvP:true;PvPSeparateAircraftLists:true"
 allowedPlanesBlueColdwarPvP = {
     "F-104G",
-    "F-111C",
+    "F111C",
     "A-10A",
     "A-10C",
     --"A-10C_2",
@@ -2933,7 +2934,7 @@ allowedPlanesBlueColdwarPvP = {
 allowedPlanesRed = {
     "F-104G",
     "A-10A",
-    "F-111C",
+    "F111C",
     "A-10C",
     "A-4E-C",
     "AH-64D_BLK_II",
@@ -3000,7 +3001,7 @@ allowedPlanesRed = {
 allowedPlanesRedColdwarPvP = {
     "F-104G",
     "A-10A",
-    "F-111C",
+    "F111C",
     "A-10C",
     "A-4E-C",
     "AH-64D_BLK_II",
@@ -3071,7 +3072,7 @@ allowedPlanesRedColdwarPvP = {
 allowedPlanesVietnam = {
     "F-104G",
     "A-4E-C",
-    "F-111C",
+    "F111C",
     "Bronco-OV-10A",
     "CH-47Fbl1",
     --"MV-22B",
@@ -3106,7 +3107,7 @@ allowedPlanesVietnam = {
 allowedPlanesSharedVietnamPvP = {
     "F-104G",
     "A-4E-C",
-    "F-111C",
+    "F111C",
     "Bronco-OV-10A",
     "CH-47Fbl1",
     --"MV-22B",
@@ -3158,7 +3159,7 @@ allowedPlanesSharedVietnamPvP = {
 allowedPlanesBlueVietnamPvP = {
     "F-104G",
     "A-4E-C",
-    "F-111C",
+    "F111C",
     "Bronco-OV-10A",
     "CH-47Fbl1",
     --"MV-22B",
@@ -3257,7 +3258,7 @@ allowedPlanesRedVietnamPvP = {
     --"Su-27",
     --"Su-33",
     "L-39C",
-    "F-111C",
+    "F111C",
     --"Su-25",
     --"F-16C_50",
     --"FA-18C_hornet",
@@ -3267,7 +3268,6 @@ allowedPlanesRedVietnamPvP = {
 -- @gui label="Mods aircraft list" installPolicy="mergeRows" editor="bucket" visibleWhen="AllowMods:true;Era:Modern" activeLabel="Allowed aircraft"
 restockAircraft = {
     "A-29B",
-    "F-111C",
     "A-4E-C",
     "AH-6L",
     "Bronco-OV-10A",
@@ -3285,6 +3285,7 @@ restockAircraft = {
     "FA-18F",
     "FA-18FT",
     "Hercules",
+    "C-17A_GM",
     "JAS39Gripen",
     "JAS39Gripen_AG",
     "JAS39Gripen_BVR",

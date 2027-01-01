@@ -1049,8 +1049,8 @@ end
 
 function IsSuspensionPersistentRadarTemplateName(name)
   local templateName = NormalizeSpawnTemplateName(name)
-  return templateName == "BlueGCI" or (GlobalSettings.pvpEnabled == true
-    and (templateName == "RedGCI" or templateName == "Blue EWR Upgrade" or templateName == "Red EWR Upgrade"))
+  return templateName == "BlueGCI" or templateName == "Blue EWR Upgrade"
+    or (GlobalSettings.pvpEnabled == true and (templateName == "RedGCI" or templateName == "Red EWR Upgrade"))
 end
 
 local function CopySpawnSubZonePlacement(raw)
@@ -4555,22 +4555,26 @@ do
 		return grname and (grname:find("Red SAM") or grname:find("blueHAWK") or grname:find("bluePD") or grname:find("bluePATRIOT") or grname:find("Blue SAM"))
 	end
 
-	local function zoneNameContainsToken(zoneName, token)
+	local function zoneNameContainsToken(zoneText, token)
 		if not token or token == "" then return false end
-		local zoneText = tostring(zoneName or "")
-		if zoneText == "" then return false end
-		local tokenText = tostring(token)
-		if string.find(zoneText, tokenText, 1, true) then return true end
-		return string.find(string.lower(zoneText), string.lower(tokenText), 1, true) ~= nil
+		return string.find(zoneText, string.lower(tostring(token)), 1, true) ~= nil
+	end
+
+	local IS_NORMANDY_MAP = tostring(map or ""):lower():find("normandy", 1, true) ~= nil
+
+	function isNormandyMap()
+		return IS_NORMANDY_MAP
 	end
 
 	function isCarrierZoneName(zoneName)
-		if zoneNameContainsToken(zoneName, "carrier") then return true end
-		if tostring(map or ""):lower():find("normandy", 1, true) and zoneNameContainsToken(zoneName, "naval") then return true end
+		local zoneText = string.lower(tostring(zoneName or ""))
+		if zoneText == "" then return false end
+		if string.find(zoneText, "carrier", 1, true) then return true end
+		if IS_NORMANDY_MAP and string.find(zoneText, "naval", 1, true) then return true end
 		local extraCarrierZoneNames = GlobalSettings.carrierZoneNames
 		if type(extraCarrierZoneNames) == "table" then
 			for _, token in ipairs(extraCarrierZoneNames) do
-				if zoneNameContainsToken(zoneName, token) then
+				if zoneNameContainsToken(zoneText, token) then
 					return true
 				end
 			end
@@ -10570,6 +10574,7 @@ function RepositionAwacsToFront()
 	end
 end
 
+local awacsOrbitPushed = {}
 function setAwacsRacetrack(side, coord, heading, leg, zoneName, stationAltitude)
     local cfgSide = (side == 3) and 2 or (side == 4 and 1 or side)
     local cfg = AWACS_CFG[cfgSide] or {}
@@ -10644,10 +10649,13 @@ function setAwacsRacetrack(side, coord, heading, leg, zoneName, stationAltitude)
         orbitTask.params.pattern = AI.Task.OrbitPattern.RACE_TRACK
         orbitTask.params.point2 = p2
     end
-    local lead = fg:getUnit(1)
-    if not lead then return end
-    local leadPos = lead:getPoint()
-    if not leadPos then return end
+    local leadPos
+    if not params then
+        local lead = fg:getUnit(1)
+        if not lead then return end
+        leadPos = lead:getPoint()
+        if not leadPos then return end
+    end
 
     local controller = fg:getController()
     if not controller then return end
@@ -10655,50 +10663,54 @@ function setAwacsRacetrack(side, coord, heading, leg, zoneName, stationAltitude)
     if pvpEnabled then
         controller:setOption(AI.Option.Air.id.REACTION_ON_THREAT, AI.Option.Air.val.REACTION_ON_THREAT.NO_REACTION)
     end
-    controller:setTask({
-        id = 'Mission',
-        params = {
-            airborne = true,
-            route = {
-                points = {
-                    {
-                        x = leadPos.x,
-                        y = leadPos.z,
-                        alt = leadPos.y,
-                        alt_type = 'BARO',
-                        type = 'Turning Point',
-                        action = 'Turning Point',
-                        ETA = 0,
-                        ETA_locked = false,
-                        speed = routeSpeed,
-                        speed_locked = true,
-                        task = { id = 'ComboTask', params = { tasks = {} } },
-                    },
-                    {
-                        x = pBase.x,
-                        y = pBase.y,
-                        alt = altitude,
-                        alt_type = 'BARO',
-                        type = 'Turning Point',
-                        action = 'Turning Point',
-                        ETA = 0,
-                        ETA_locked = false,
-                        speed = routeSpeed,
-                        speed_locked = true,
-                        task = {
-                            id = 'ComboTask',
-                            params = {
-                                tasks = {
-                                    { id = 'AWACS', params = {} },
-                                    orbitTask,
-                                },
-                            },
+    if params then
+        -- Replace only our previous orbit, leaving the AWACS service active.
+        if awacsOrbitPushed[side] then controller:popTask() end
+        controller:pushTask(orbitTask)
+        awacsOrbitPushed[side] = true
+    else
+        local mission = {
+            id = 'Mission',
+            params = {
+                airborne = true,
+                route = {
+                    points = {
+                        {
+                            x = leadPos.x,
+                            y = leadPos.z,
+                            alt = leadPos.y,
+                            alt_type = 'BARO',
+                            type = 'Turning Point',
+                            action = 'Turning Point',
+                            ETA = 0,
+                            ETA_locked = false,
+                            speed = routeSpeed,
+                            speed_locked = true,
+                            task = { id = 'ComboTask', params = { tasks = {} } },
+                        },
+                        {
+                            x = pBase.x,
+                            y = pBase.y,
+                            alt = altitude,
+                            alt_type = 'BARO',
+                            type = 'Turning Point',
+                            action = 'Turning Point',
+                            ETA = 0,
+                            ETA_locked = false,
+                            speed = routeSpeed,
+                            speed_locked = true,
+                            task = { id = 'ComboTask', params = { tasks = { orbitTask } } },
                         },
                     },
                 },
             },
-        },
-    })
+        }
+        controller:setTask({
+            id = 'ComboTask',
+            params = { tasks = { { id = 'AWACS', params = {} }, mission } },
+        })
+        awacsOrbitPushed[side] = nil
+    end
 
     _awacsZone[side] = zoneName or _awacsZone[side]
     _awacsMissionParams[side] = {
@@ -11248,14 +11260,6 @@ NAVAL_ROUTE_DEBUG_LOGGING = false
 function navalRouteLog(message)
 	if NAVAL_ROUTE_DEBUG_LOGGING then
 		env.info(message)
-	end
-end
-
-do
-	local IS_NORMANDY_MAP = tostring(map or ""):lower():find("normandy", 1, true) ~= nil
-
-	function isNormandyMap()
-		return IS_NORMANDY_MAP
 	end
 end
 
@@ -57912,45 +57916,46 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 		for _, zoneCommander in ipairs(self.zones) do
 			for _, groupCommander in ipairs(zoneCommander.groups or {}) do
 				local permit = groupCommander._regularSupplyPermit
-				local activeDelivery = groupCommander.mission == 'supply'
-					and groupCommander.targetzone
-					and (groupCommander.state == 'takeoff'
-						or groupCommander.state == 'inair'
-						or groupCommander.state == 'landed'
-						or groupCommander.state == 'enroute'
-						or groupCommander.state == 'atdestination')
-				if activeDelivery then
-					local byTarget = snapshot.active[groupCommander.side]
-					byTarget[groupCommander.targetzone] = (byTarget[groupCommander.targetzone] or 0) + 1
-				end
-				local regularSource = permit and permit.sourceZone or groupCommander._regularSupplySortieOrigin
-				if not regularSource and activeDelivery
-					and groupCommander.ShopLaunchOnly ~= true
-					and groupCommander._paidSupplyParallelLaunch ~= true
-				then
-					regularSource = zoneCommander.zone
-				end
-				local regularTarget = permit and permit.targetZone or groupCommander.targetzone
-				if regularSource and regularTarget
-					and (permit or (groupCommander.state ~= 'inhangar' and groupCommander.state ~= 'dead'))
-				then
-					local byTarget = snapshot.regularBySourceTarget[regularSource]
-					if not byTarget then
-						byTarget = {}
-						snapshot.regularBySourceTarget[regularSource] = byTarget
+				local state = groupCommander.state
+				if permit or (state ~= 'inhangar' and state ~= 'dead') then
+					local targetZone = groupCommander.targetzone
+					local supplyTarget = groupCommander.mission == 'supply' and targetZone
+					local activeDelivery = supplyTarget
+						and (state == 'takeoff'
+							or state == 'inair'
+							or state == 'landed'
+							or state == 'enroute'
+							or state == 'atdestination')
+					if activeDelivery then
+						local byTarget = snapshot.active[groupCommander.side]
+						byTarget[targetZone] = (byTarget[targetZone] or 0) + 1
 					end
-					byTarget[regularTarget] = (byTarget[regularTarget] or 0) + 1
-				end
-				if groupCommander.mission == 'supply'
-					and groupCommander.targetzone
-					and groupCommander.state == 'preparing'
-					and (groupCommander._shopLaunchRequested == true
-						or (groupCommander._regularSupplySortieOrigin and not permit))
-					and groupCommander._supplyReturnHome ~= true
-					and not self:_dynamicHybridIsRetiredGroup(groupCommander)
-				then
-					local byTarget = snapshot.preparing[groupCommander.side]
-					byTarget[groupCommander.targetzone] = (byTarget[groupCommander.targetzone] or 0) + 1
+					local regularSource = permit and permit.sourceZone or groupCommander._regularSupplySortieOrigin
+					if not regularSource and activeDelivery
+						and groupCommander.ShopLaunchOnly ~= true
+						and groupCommander._paidSupplyParallelLaunch ~= true
+					then
+						regularSource = zoneCommander.zone
+					end
+					local regularTarget = permit and permit.targetZone or targetZone
+					if regularSource and regularTarget then
+						local byTarget = snapshot.regularBySourceTarget[regularSource]
+						if not byTarget then
+							byTarget = {}
+							snapshot.regularBySourceTarget[regularSource] = byTarget
+						end
+						byTarget[regularTarget] = (byTarget[regularTarget] or 0) + 1
+					end
+					if supplyTarget
+						and state == 'preparing'
+						and (groupCommander._shopLaunchRequested == true
+							or (regularSource and not permit))
+						and groupCommander._supplyReturnHome ~= true
+						and not self:_dynamicHybridIsRetiredGroup(groupCommander)
+					then
+						local byTarget = snapshot.preparing[groupCommander.side]
+						byTarget[targetZone] = (byTarget[targetZone] or 0) + 1
+					end
 				end
 			end
 		end
@@ -59392,6 +59397,7 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 		local groupWeak = gr:getCategory() ~= Group.Category.SHIP
 		local groupHasShip = not groupWeak
 		if not allObservedUnitsDead then
+			local hasMissionTargets = not combatSurrenderProtected and next(MissionTargets) ~= nil
 			for uidx, u in ipairs(repairObservedUnits or gr:getUnits() or {}) do
 				local life = repairObservedUnitLife and repairObservedUnitLife[uidx]
 					or (u and u:isExist() and u.getLife and u:getLife()) or 0
@@ -59414,7 +59420,7 @@ function ZoneCommander:weedOutRemainingUnits(opts)
 							end
 						end
 					end
-					if not combatSurrenderProtected then
+					if not combatSurrenderProtected and (hasMissionTargets or not matchingCasSlots or matchingCasSlots[1]) then
 						local protected
 						protected, matchingCasSlots = self:_isSurrenderProtectedUnit(u:getName(), matchingCasSlots)
 						if protected then combatSurrenderProtected = true end
@@ -69900,7 +69906,7 @@ function GroupCommander:_shouldSkipDormantFsmUpdate(now)
 	end
 	local st = self.state
 	if st ~= 'inhangar' and st ~= 'dead' then
-		self:_clearDormantFsmDelay()
+		if self._nextDormantFsmCheckAt ~= nil or self._dormantFsmReason ~= nil then self:_clearDormantFsmDelay() end
 		return false
 	end
 	local stockHoldBypass
@@ -72376,6 +72382,13 @@ end
 			self:_enterHangar(false)
 			return
 		end
+		-- The saved lead can be on its wheels while a wingman is still airborne.
+		-- Check its original position before CAS or supply routing moves it.
+		if self.unitCategory == plane and (not positionAltitudeProvided or py - land.getHeight({ x = px, y = pz }) <= 3) then
+			env.info("[AirPersistence] restore skipped grounded fixed-wing lead group="..tostring(self.name))
+			self:_enterHangar(false)
+			return
+		end
 		if self.MissionType == 'CAS' then
 			px, pz = self:_getRestoreCasSpawnPoint(px, pz, restoreOriginZone)
 		elseif self.mission == 'supply' and self.unitCategory == heli then
@@ -72408,9 +72421,8 @@ end
 
 		local headingDeg = tonumber(restoreData.headingDeg) or 0
 		if headingDeg < 0 then headingDeg = headingDeg + 360 end
-		local groundY = land.getHeight({ x = px, y = pz })
-		py = py or groundY
 		if self.unitCategory == heli then
+			local groundY = land.getHeight({ x = px, y = pz })
 			if positionAltitudeProvided then
 				local minAgl = 60
 				local maxAgl = 300
@@ -83919,27 +83931,32 @@ do
 		maximumHops = maximumHops or 6
 		if maximumHops <= 0 then return nil end
 		local connectionMap = self:_operationalConnectionMap()
+		local neighbors = connectionMap[fromZoneName]
+		if not neighbors then return nil end
+		if neighbors[toZoneName] ~= nil then return 1 end
+		if maximumHops <= 1 then return nil end
 		local commander = self.battleCommander
-		local queue = { fromZoneName }
-		local visited = { [fromZoneName] = 0 }
-		local index = 1
+		-- Each queued list has already been checked for a direct link to the destination.
+		local queue = { neighbors }
+		local visited = { [fromZoneName] = true }
+		local index, hops = 1, 1
 		while index <= #queue do
-			local zoneName = queue[index]
-			index = index + 1
-			local nextHops = visited[zoneName] + 1
-			local neighbors = connectionMap[zoneName]
-			if neighbors then
-				for neighborName in pairs(neighbors) do
-					if neighborName == toZoneName then return nextHops end
-					if nextHops < maximumHops and not visited[neighborName] then
+			local last = #queue
+			hops = hops + 1
+			for i = index, last do
+				for neighborName in pairs(queue[i]) do
+					if not visited[neighborName] then
 						local neighbor = commander:getZoneByName(neighborName)
 						if neighbor and neighbor.active and not neighbor.isHidden then
-							visited[neighborName] = nextHops
-							queue[#queue + 1] = neighborName
+							visited[neighborName] = true
+							local onward = connectionMap[neighborName]
+							if onward and onward[toZoneName] ~= nil then return hops end
+							if onward and hops < maximumHops then queue[#queue + 1] = onward end
 						end
 					end
 				end
 			end
+			index = last + 1
 		end
 		return nil
 	end
@@ -103459,7 +103476,7 @@ function SelfJtac:printTarget(makeitlast)
 
             local viabletgts = {}
             for i, v in pairs(targets) do
-				local meta = self:getTargetMeta(v)
+				local meta = self:getTargetMeta(v, nil, i)
 				if meta and i ~= playerUnitName and not (self.ignoreStructures and meta.category==Object.Category.STATIC) then
 					local targetPoint = v:getPoint()
 					local bearing = SelfJtac.getBearing(ppos, targetPoint)
@@ -103741,6 +103758,7 @@ do
 		LogisticCommander.allowedTypes['Bronco-OV-10A'] = true
 		LogisticCommander.allowedTypes['OH-6A'] = true
 		LogisticCommander.allowedTypes['C-130J-30'] = true
+		LogisticCommander.allowedTypes['C-17A_GM'] = true
 		LogisticCommander.allowedTypes['MH-6J'] = true
 		LogisticCommander.allowedTypes['AH-6J'] = true
 		LogisticCommander.allowedTypes['AH-6L'] = true
@@ -103772,6 +103790,7 @@ LogisticCommander.AllowedToCarrySupplies = AllowedToCarrySupplies or {
 	['MH-60R'] = true,
 	['AH-6L'] = true,
 }
+if LogisticCommander.AllowedToCarrySupplies['C-17A_GM'] == nil then LogisticCommander.AllowedToCarrySupplies['C-17A_GM'] = true end
 WarningNoSupplies = WarningNoSupplies or false
 
 LogisticCommander.ZoneSupplyTakeoffWarningTypes = ZoneSupplyTakeoffWarningTypes or {
@@ -103797,6 +103816,8 @@ LogisticCommander.ZoneSupplyTakeoffWarningTypes = ZoneSupplyTakeoffWarningTypes 
 	['AH-6J'] = false,
 	['MH-60R'] = true,
 }
+
+if LogisticCommander.ZoneSupplyTakeoffWarningTypes['C-17A_GM'] == nil then LogisticCommander.ZoneSupplyTakeoffWarningTypes['C-17A_GM'] = true end
 
 LogisticCommander.AllowedCsar = AllowedCsar or {
     ['Ka-50'] = 1,
@@ -103860,6 +103881,7 @@ LogisticCommander.AllowedFlightTimeReward = AllowedFlightTimeReward or {
 	LogisticCommander.trippleSupplyTypes = {}
 	LogisticCommander.trippleSupplyTypes['Hercules'] = true
 	LogisticCommander.trippleSupplyTypes['C-130J-30'] = true
+	LogisticCommander.trippleSupplyTypes['C-17A_GM'] = true
 
 	function LogisticCommander:getSupplyCapacity(unitType)
 		if self.trippleSupplyTypes and self.trippleSupplyTypes[unitType] then return 3 end
@@ -108475,7 +108497,7 @@ function LogisticCommander:_handleBirth(event, un, player, unitName, groupObj, g
 				local delivery = Foothold_ctld and Foothold_ctld.specialDelivery
 				if delivery and playerCoalition == coalition.side.BLUE then
 					delivery.addMenu(groupid,groupname,missionsRoot)
-					if unitType == "C-130J-30" and not unitInAir then delivery.notify(un,20) end
+					if Foothold_ctld.C130JTypes[unitType] and not unitInAir then delivery.notify(un,20) end
 				end
 				
 				--SCHEDULER:New(nil, function()
@@ -108485,7 +108507,7 @@ function LogisticCommander:_handleBirth(event, un, player, unitName, groupObj, g
 				--end, {}, 1)
 
 
-				if self.allowedTypes[unitType] then
+				if self.allowedTypes[unitType] and (unitType ~= 'C-17A_GM' or playerCoalition == coalition.side.BLUE) then
 					if not LogisticCommander.mooseLogisticsMenus[groupid] and not self.groupMenus[groupid] then
 						self.carriedCargo[groupid] = 0
 
@@ -108570,7 +108592,7 @@ function LogisticCommander:_handleBirth(event, un, player, unitName, groupObj, g
 
 						local pvpRedStatics = GlobalSettings.pvpEnabled == true and playerCoalition == coalition.side.RED
                         local staticCtld = playerCoalition == coalition.side.BLUE and Foothold_ctld or (pvpRedStatics and Foothold_redCtld)
-                        if playerCoalition == coalition.side.BLUE and unitType == "C-130J-30" and staticCtld and staticCtld.specialDelivery then
+                        if playerCoalition == coalition.side.BLUE and staticCtld and staticCtld.specialDelivery and staticCtld.C130JTypes[unitType] then
                             staticCtld.specialDelivery.addMenu(groupid,groupname,nil,cargomenu)
                         end
                         local airbaseKit = staticCtld and staticCtld.airbaseKitByType and staticCtld.airbaseKitByType[unitType]
@@ -109404,12 +109426,46 @@ do
 		return false
 	end
 
-	local function chooseLaunch(rescue, battle, justLaunchedFrom)
+	local planeBlockSq, heloBlockSq = (15*1852)^2, (5*1852)^2
+	local function launchThreat(battle, zone, point, players, now)
+		if zone then
+			if zone.BlueIsNear or zone.BluePlaneIsNear then return true end
+			local pressure = battle._redReactivePressureUntil and battle._redReactivePressureUntil >= now
+				and battle._redReactivePressureByZone
+			if pressure and (pressure[zone.zone] or 0) >= battle.redReactive.config.minPressureHard then return true end
+			local attack = battle._activeBlueAirCombatByTargetzone[zone.zone]
+			if attack and attack._all > 0 then return true end
+		end
+		-- The zone flags only cover connected bases. Include rear bases and dynamic FARPs.
+		for _, player in ipairs(players) do
+			local limitSq = player.isAirplane and planeBlockSq or player.isHelicopter and heloBlockSq
+			if limitSq and player.point and distanceSq(player.point,point) <= limitSq then return true end
+		end
+		return false
+	end
+
+	local function chooseLaunch(rescue, battle, justLaunchedFrom, now)
+		local snapshot = battle._playerSnapshotsBySide and battle._playerSnapshotsBySide[coalition.side.BLUE]
+		if not snapshot or not battle._activeBlueAirCombatByTargetzone then return end
 		local best, home, homeAirbaseName, shortest
-		local function consider(pilot, point, name)
+		local function consider(pilot, point, name, zone)
 			if justLaunchedFrom and distanceSq(point,justLaunchedFrom) < 70^2 then return end
 			local d = distanceSq(point,pilot.point)
 			if d <= maxRange^2 and (not shortest or d < shortest) then
+				-- Share one decision across the base's pads, pilots and both slots this tick.
+				local source = zone or point
+				local check = rescue.launchChecks[source]
+				if not check then
+					check = {}
+					rescue.launchChecks[source] = check
+				end
+				if check.blockedUntil and now < check.blockedUntil then return end
+				if check.at ~= now then
+					check.at = now
+					local center = zone and zone._cz and zone._cz.point or point
+					check.blockedUntil = launchThreat(battle, zone, center, snapshot.rows, now) and now + 300 or nil
+					if check.blockedUntil then return end
+				end
 				local base = Airbase.getByName(name)
 				if base and base:getCoalition() == coalition.side.RED and openSpot(point) then
 					best,home,homeAirbaseName,shortest = pilot,point,name,d
@@ -109419,7 +109475,7 @@ do
 		for _, pilot in pairs(rescue.pilots) do
 			if eligible(pilot) and not nearFlight(pilot, rescue.slots) then
 				for _, origin in ipairs(pilot.origins) do
-					if origin.zone.active and origin.zone.side == coalition.side.RED then consider(pilot,origin.point,origin.name) end
+					if origin.zone.active and origin.zone.side == coalition.side.RED then consider(pilot,origin.point,origin.name,origin.zone) end
 				end
 				local farps = battle.dynamicFarpsBySide and battle.dynamicFarpsBySide[coalition.side.RED]
 				if farps then
@@ -109620,7 +109676,7 @@ do
 					timer.scheduleFunction(confirm,{self,slot,slot.generation},now+10)
 				end
 			elseif not noLaunchCandidate and now >= slot.readyAt and next(rescue.pilots) then
-				local pilot, home, homeAirbaseName = chooseLaunch(rescue,self.battleCommander,justLaunchedFrom)
+				local pilot, home, homeAirbaseName = chooseLaunch(rescue,self.battleCommander,justLaunchedFrom,now)
 				if pilot then
 					launch(rescue,slot,pilot,home,homeAirbaseName,now)
 					if slot.group then justLaunchedFrom = home end
@@ -109635,7 +109691,7 @@ do
 		for _, name in ipairs(HeloSupplyTemplate or {}) do
 			local tpl = _DATABASE.Templates.Groups[name]
 			if tpl and tpl.CoalitionID == coalition.side.RED and tpl.Template.units[1].type == "Mi-8MT" then
-				local rescue = {pilots={},slots={},template=tpl}
+				local rescue = {pilots={},slots={},template=tpl,launchChecks=setmetatable({}, {__mode="k"})}
 				for i=1,2 do
 					rescue.slots[i] = {index=i,generation=0,readyAt=0}
 				end
@@ -119904,6 +119960,8 @@ and (not name or name == '' or not tonumber(cols[4])) then invalidBases[ab] = tr
 		local repaired = 0
 		if GlobalSettings.pvpEnabled ~= true and WEAPONSLIST and WEAPONSLIST.GetAllItems then
 			local repairItems = WEAPONSLIST.GetAllItems() or {}
+			local restrictedEra = Era == 'Coldwar' or Era == 'Vietnam'
+			local forbidden
 			for ab, z in pairs(suspendedBlueZoneByAirbase) do
 				if not WarehousePersistence._suspendedWarehouseHandled[ab] and not _shouldSkip(ab) then
 					local st = STORAGE:FindByName(ab)
@@ -119923,14 +119981,13 @@ and (not name or name == '' or not tonumber(cols[4])) then invalidBases[ab] = tr
 						local avg = (countQty > 0) and (sumQty / countQty) or 0
 						if not hasUnlimited and (not policy or countQty > 0) and avg < SUSPENDED_WAREHOUSE_REPAIR_THRESHOLD then
 							local grant = policy and WarehouseWeaponLocationPolicy.OpenGrant(policy, ab, st)
-							local forbidden
-							if bc.warehousePairs and bc.warehousePairs[ab] then
+							if not forbidden then
 								forbidden = {}
 								for _, item in ipairs(ForbiddWeaponsInAllEra or {}) do forbidden[item] = true end
 							end
 							for _, item in ipairs(repairItems) do
-								if (not policy or not WarehouseWeaponLocationPolicy.IsDenied(policy, ab, item))
-									and (not forbidden or (not forbidden[item] and not ((Era == "Coldwar" or Era == "Vietnam") and WEAPONSLIST.IsRestricted(item))))
+								if not forbidden[item] and not (restrictedEra and WEAPONSLIST.IsRestricted(item))
+									and (not policy or not WarehouseWeaponLocationPolicy.IsDenied(policy, ab, item))
 									and (not grant or WarehouseWeaponLocationPolicy.ForGrant(grant, item, SUSPENDED_WAREHOUSE_REFILL_AMOUNT)) then
 									st:AddItem(_getWarehouseItemKey(item), SUSPENDED_WAREHOUSE_REFILL_AMOUNT)
 								end
@@ -120076,8 +120133,6 @@ end
 WEAPONSLIST.Items = {
 [WEAPONSLIST.ItemCategory.AA_MISSILES] = {
     -- AA MISSILES
-		'weapons.missiles.A7E_SW_AIM_9D',
-		'weapons.missiles.A7E_SW_AIM_9G',
          'weapons.missiles.AIM-7E',
          'weapons.missiles.AIM-7E-2',
          'weapons.missiles.AIM-7F',
@@ -120111,7 +120166,6 @@ WEAPONSLIST.Items = {
          'weapons.missiles.Matra Super 530D',
          'weapons.missiles.Mistral',
          'weapons.missiles.OH58D_FIM_92',
-         'weapons.missiles.OH_6_FIM_92',
          'weapons.missiles.PL-12',
          'weapons.missiles.PL-5EII',
          'weapons.missiles.PL-8A',
@@ -120145,6 +120199,40 @@ WEAPONSLIST.Items = {
          'weapons.missiles.SD-10',
          'weapons.missiles.Super_530D',
          'weapons.missiles.Super_530F',
+		"weapons.missiles.9M317",
+		"weapons.missiles.FIM_92C",
+		"weapons.missiles.HAWK_RAKETA",
+		"weapons.missiles.HHQ-9",
+		"weapons.missiles.HQ-16",
+		"weapons.missiles.HQ-7B",
+		"weapons.missiles.MIM_104",
+		"weapons.missiles.MIM_72G",
+		"weapons.missiles.Rapier",
+		"weapons.missiles.RIM_116A",
+		"weapons.missiles.ROLAND_R",
+		"weapons.missiles.SA2V755",
+		"weapons.missiles.SA3M9M",
+		"weapons.missiles.SA48H6E2",
+		"weapons.missiles.SA57E6",
+		"weapons.missiles.SA5B27",
+		"weapons.missiles.SA5B55",
+		"weapons.missiles.SA5V28",
+		"weapons.missiles.SA9M31",
+		"weapons.missiles.SA9M33",
+		"weapons.missiles.SA9M330",
+		"weapons.missiles.SA9M333",
+		"weapons.missiles.SA9M338K",
+		"weapons.missiles.SA9M38M1",
+		"weapons.missiles.SA_IRIS_T_SL",
+		"weapons.missiles.Sea_Cat",
+		"weapons.missiles.Sea_Dart",
+		"weapons.missiles.Sea_Wolf",
+		"weapons.missiles.SeaSparrow",
+		"weapons.missiles.SM_1",
+		"weapons.missiles.SM_2",
+		"weapons.missiles.SM_2ER",
+		"weapons.missiles.SM_6",
+		'weapons.missiles.OH_6_FIM_92', -- @mod
     },
 
 [WEAPONSLIST.ItemCategory.AG_MISSILES] = {
@@ -120162,20 +120250,10 @@ WEAPONSLIST.Items = {
         'weapons.missiles.AGM_154',
         'weapons.missiles.AGM_154A',
         'weapons.missiles.AGM_154B',
-		'weapons.missiles.POBIT_F16V_AGM154C',
-        'weapons.missiles.POBIT_F16V_AGM84H',
-        'weapons.missiles.POBIT_F16V_AGM84K',
-        'weapons.missiles.POBIT_F16V_APKWS_M151_ROUND',
-        'weapons.missiles.POBIT_F16V_APKWS_M282_ROUND',
-        'weapons.missiles.POBIT_F16V_AGM88F',
         'weapons.missiles.AGM_45A',
         'weapons.missiles.AGM_45B',
         'weapons.missiles.AGM_65A',
         'weapons.missiles.AGM_65B',
-        'weapons.missiles.F111C_AGM12B_VIKHR_TEST',
-        'weapons.missiles.f111_agm_65b',
-        'weapons.missiles.f111_agm_65d',
-        'weapons.missiles.f111c_agm_130',
         'weapons.missiles.AGM_65D',
         'weapons.missiles.AGM_65E',
         'weapons.missiles.AGM_65F',
@@ -120235,9 +120313,6 @@ WEAPONSLIST.Items = {
         'weapons.missiles.RB75T',
         'weapons.missiles.Rb 04E',
         'weapons.missiles.Rb 04E (for A.I.)',
-        'weapons.missiles.POBIT_F16V_AGM158',
-        'weapons.missiles.POBIT_F16V_AGM88E',
-        'weapons.missiles.POBIT_F16V_SIAW',
         'weapons.missiles.Rb 05A',
         'weapons.missiles.Rb 15F',
         'weapons.missiles.Rb 15F (for A.I.)',
@@ -120271,12 +120346,38 @@ WEAPONSLIST.Items = {
         'weapons.missiles.X_65',
         'weapons.missiles.YJ-12',
         'weapons.missiles.YJ-83K',
-		'weapons.missiles.AGM_114N',
 		'weapons.missiles.AM39',
 		'weapons.missiles.CHAP_AIM92',
-		'weapons.missiles.F16V_GBU53',
-		'weapons.missiles.F16V_GBU39',
-		{4,4,8,477},
+		"weapons.missiles.9M723",
+		"weapons.missiles.9M723_HE",
+		"weapons.missiles.AGM_84S",
+		"weapons.missiles.BGM_109B",
+		"weapons.missiles.HOT2",
+		"weapons.missiles.HY-2",
+		"weapons.missiles.KONKURS",
+		"weapons.missiles.M30",
+		"weapons.missiles.M31",
+		"weapons.missiles.M39A1",
+		"weapons.missiles.M48",
+		"weapons.missiles.MALUTKA",
+		"weapons.missiles.P_500",
+		"weapons.missiles.P_700",
+		"weapons.missiles.P_9M117",
+		"weapons.missiles.P_9M133",
+		"weapons.missiles.REFLEX",
+		"weapons.missiles.SA9M311",
+		"weapons.missiles.SCUD_RAKETA",
+		"weapons.missiles.SPIKE_ERA",
+		"weapons.missiles.SVIR",
+		"weapons.missiles.TOW2",
+		"weapons.missiles.X_29TE",
+		"weapons.missiles.YJ-62",
+		"weapons.missiles.YJ-82",
+		"weapons.missiles.YJ-83",
+		'weapons.missiles.F111C_AGM12B_VIKHR_TEST', -- @mod
+		'weapons.missiles.f111_agm_65b', -- @mod
+		'weapons.missiles.f111_agm_65d', -- @mod
+		'weapons.missiles.f111c_agm_130', -- @mod
 		{4,4,8,522},
     },
 
@@ -120325,8 +120426,6 @@ WEAPONSLIST.Items = {
        'weapons.nurs.HYDRA_70_MK61',
        'weapons.nurs.HYDRA_70_WTU1B',
        'weapons.nurs.M8rocket',
-       'weapons.nurs.Mi28NE_BL13L',
-       'weapons.nurs.OH6Rocket FFAR',
        'weapons.nurs.R4M',
        'weapons.nurs.RS-82',
        'weapons.nurs.Rkt_90-1_HE',
@@ -120360,6 +120459,20 @@ WEAPONSLIST.Items = {
        'weapons.nurs.Tiny Tim',
        'weapons.nurs.WGr21',
        'weapons.nurs.Zuni_127',
+		"weapons.nurs.AGR_20_M151_unguided",
+		"weapons.nurs.AGR_20_M282_unguided",
+		"weapons.nurs.BRM1_90MM_UG",
+		"weapons.nurs.GRAD_9M22U",
+		"weapons.nurs.M26",
+		"weapons.nurs.M26HE",
+		"weapons.nurs.MO_10104M",
+		"weapons.nurs.PG_16V",
+		"weapons.nurs.PG_9V",
+		"weapons.nurs.SMERCH_9M55F",
+		"weapons.nurs.SMERCH_9M55K",
+		"weapons.nurs.URAGAN_9M27F",
+		'weapons.nurs.Mi28NE_BL13L', -- @mod
+		'weapons.nurs.OH6Rocket FFAR', -- @mod
     },
 
 [WEAPONSLIST.ItemCategory.AG_BOMBS] = {
@@ -120376,9 +120489,6 @@ WEAPONSLIST.Items = {
         'weapons.bombs.AN_M64',
         'weapons.bombs.AN_M65',
         'weapons.bombs.AN_M66',
-        'weapons.bombs.AN-M66A2',
-        'weapons.bombs.AN-M81',
-        'weapons.bombs.AN-M88',
         'weapons.bombs.BAP-100',
         'weapons.bombs.BAP_100',
         'weapons.bombs.BAT-120',
@@ -120501,6 +120611,19 @@ WEAPONSLIST.Items = {
 		'weapons.bombs.BLU-49/B',
 		'weapons.bombs.BLU-4B_R_GROUP_R',
 		'weapons.bombs.BOLT-117',
+		"weapons.bombs.AO_2_5RT",
+		"weapons.bombs.LYSBOMB_CANDLE",
+		"weapons.bombs.M257_FLARE",
+		"weapons.bombs.M485_FLARE",
+		"weapons.bombs.RBK_250S",
+		"weapons.bombs.RBK_500SOAB",
+		"weapons.bombs.RBK_500U_BETAB_M",
+		"weapons.bombs.S_8OM_FLARE",
+		"weapons.bombs.SAB_100_FLARE",
+		"weapons.bombs.SAB_250_FLARE",
+		'weapons.bombs.AN-M66A2', -- @mod
+		'weapons.bombs.AN-M81', -- @mod
+		'weapons.bombs.AN-M88', -- @mod
 		{4,5,32,3003},
 		{4,5,32,3005},
 		{4,5,32,3189},
@@ -120512,16 +120635,9 @@ WEAPONSLIST.Items = {
         'weapons.bombs.AGM_62_I',
         'weapons.bombs.BDU_45LGB',
         'weapons.bombs.BDU_50LGB',
-        'weapons.bombs.F16V_GBU39',
-        'weapons.bombs.F16V_GBU53',
-        'weapons.bombs.POBIT_F16V_AGM154C',
-        'weapons.bombs.POBIT_F16V_GBU54',
-        'weapons.bombs.POBIT_F16V_LJDAM_ER',
         'weapons.bombs.GBU_10',
         'weapons.bombs.GBU_12',
         'weapons.bombs.GBU_15_V_1_B',
-        'weapons.bombs.f111_gbu-28',
-        'weapons.bombs.f111c_gbu_15_v1b',
         'weapons.bombs.GBU_15_V_31_B',
         'weapons.bombs.GBU_16',
         'weapons.bombs.GBU_24',
@@ -120545,16 +120661,17 @@ WEAPONSLIST.Items = {
         'weapons.bombs.KAB_500KrOD',
         'weapons.bombs.KAB_500S',
         'weapons.bombs.LS_6_100',
-		'weapons.bombs.MK-81SE',
-		'weapons.bombs.MK77mod0-WPN',
-		'weapons.bombs.MK77mod1-WPN',
-		'weapons.bombs.OH6_FRAG',
-		'weapons.bombs.OH6_SMOKE_BLUE',
-		'weapons.bombs.OH6_SMOKE_GREEN',
-		'weapons.bombs.OH6_SMOKE_RED',
-		'weapons.bombs.OH6_SMOKE_YELLOW',
-		'weapons.bombs.SONOBUOY',
 		'weapons.bombs.AO_25SL',
+		'weapons.bombs.f111_gbu-28', -- @mod
+		'weapons.bombs.f111c_gbu_15_v1b', -- @mod
+		'weapons.bombs.MK-81SE', -- @mod
+		'weapons.bombs.MK77mod0-WPN', -- @mod
+		'weapons.bombs.MK77mod1-WPN', -- @mod
+		'weapons.bombs.OH6_FRAG', -- @mod
+		'weapons.bombs.OH6_SMOKE_BLUE', -- @mod
+		'weapons.bombs.OH6_SMOKE_GREEN', -- @mod
+		'weapons.bombs.OH6_SMOKE_RED', -- @mod
+		'weapons.bombs.OH6_SMOKE_YELLOW', -- @mod
 		{4,4,8,472},
 
     },
@@ -120563,28 +120680,20 @@ WEAPONSLIST.Items = {
     -- FUEL TANKS
         {1,3,43,3201},
         {1,3,43,3202},
-        {1,3,43,3203},
         'weapons.droptanks.1100L Tank',
         'weapons.droptanks.1100L Tank Empty',
         'weapons.droptanks.800L Tank',
         'weapons.droptanks.800L Tank Empty',
-        'weapons.droptanks.AH-6Lempty',
         'weapons.droptanks.AV8BNA_AERO1D',
         'weapons.droptanks.AV8BNA_AERO1D_EMPTY',
-        'weapons.droptanks.Bidon',
         'weapons.droptanks.C130J_Ext_Tank_L',
         'weapons.droptanks.C130J_Ext_Tank_R',
-        'weapons.droptanks.DFT_150_GAL_A4E',
-        'weapons.droptanks.DFT_300_GAL_A4E',
-        'weapons.droptanks.DFT_300_GAL_A4E_LR',
-        'weapons.droptanks.DFT_400_GAL_A4E',
         'weapons.droptanks.Drop tank 75gal',
         'weapons.droptanks.Drop_Tank_300_Liter',
         'weapons.droptanks.F-15E_Drop_Tank',
         'weapons.droptanks.F-15E_Drop_Tank_Empty',
         'weapons.droptanks.F-16-PTB-N2',
         'weapons.droptanks.F15-PTB',
-        'weapons.droptanks.F16V_cft_tank',
         'weapons.droptanks.F4-BAK-C',
         'weapons.droptanks.F4-BAK-L',
         'weapons.droptanks.F4U-1D_Drop_Tank_Aux',
@@ -120659,21 +120768,21 @@ WEAPONSLIST.Items = {
         'weapons.droptanks.fuel_tank_230',
         'weapons.droptanks.fuel_tank_300gal',
         'weapons.droptanks.fuel_tank_370gal',
-        'weapons.droptanks.fueltank200',
-        'weapons.droptanks.fueltank230',
-        'weapons.droptanks.fueltank450',
         'weapons.droptanks.i16_eft',
         'weapons.droptanks.oiltank',
-        'weapons.droptanks.uh60l_iafts',
         'weapons.droptanks.{IAFS_ComboPak_100}',
 		'weapons.droptanks.CHAP_TigerUHT_fueltank',
-		'weapons.droptanks.mh_tank',
 		'weapons.droptanks.GD_F100_TANK_200',
 		'weapons.droptanks.GD_F100_TANK_275_L',
 		'weapons.droptanks.GD_F100_TANK_275_R',
 		'weapons.droptanks.GD_F100_TANK_335_L',
 		'weapons.droptanks.GD_F100_TANK_335_R',
 		'weapons.droptanks.GD_F100_TANK_450',
+		'weapons.droptanks.DFT_150_GAL_A4E', -- @mod
+		'weapons.droptanks.DFT_300_GAL_A4E', -- @mod
+		'weapons.droptanks.DFT_300_GAL_A4E_LR', -- @mod
+		'weapons.droptanks.DFT_400_GAL_A4E', -- @mod
+		'weapons.droptanks.uh60l_iafts', -- @mod
 
     },
 
@@ -120684,7 +120793,6 @@ WEAPONSLIST.Items = {
 		{4,15,46,3109},
 		{4,15,47,3095},
 		{4,15,46,3215},
-		{4,15,46,3207},
 		{4,15,46,3208},
 		{4,15,46,3214},
 		{4,15,46,3224},
@@ -120695,85 +120803,23 @@ WEAPONSLIST.Items = {
 		{4,15,44,3203},
 		{4,15,44,3204},
 		{4,15,46,3206},
-		"weapons.containers.MV22_ALE47",
 		"weapons.containers.HB_F-4E_AIM-7E_Inert",
 		"weapons.containers.F-104_ZELL_ROCKET",
-		"weapons.containers.AN_AAQ16D",
-		"weapons.containers.AN/AXQ-14",
-		"weapons.containers.F-111C Ground Service Equipment",
-		"weapons.containers.F16V_aaq13_pod_5L",
-		"weapons.containers.F16V_aux_pod",
-		"weapons.containers.POBIT_F16V_AWW13",
-		"weapons.containers.POBIT_F16V_AUX_Type2",
-		"weapons.containers.POBIT_F16V_AUX_Type3",
-		"weapons.containers.F16V_pids_plus_POBIT_F16V_PIDS_FIT_0001",
-		'weapons.containers.{A7E_EMPTY_LAUNCH_RAIL}',
-		'weapons.containers.{A7E_EMPTY_PYLON}',
         -- new
 		-- A-4E-C / OH-6A / Bronco warehouse support
 		'weapons.adapters.',
-		'weapons.adapters.A4E_SUU-7',
 		'weapons.adapters.aero-3b',
 		'weapons.adapters.BRU_42A',
-		'weapons.adapters.modernf15e_bru61',
 		'weapons.adapters.HB_F-4E_LAU-34',
 		'weapons.adapters.LAU-10',
 		'weapons.adapters.LAU-3',
 		'weapons.adapters.LAU-61',
 		'weapons.adapters.LAU-68',
-		'weapons.adapters.Lau_33_A',
 		'weapons.adapters.M260',
-		'weapons.adapters.mer_a4e',
-		'weapons.adapters.OH-6_XM158',
 		'weapons.adapters.XM158',
 		"weapons.adapters.M299",
 		"weapons.adapters.M299_AGM114",
-		"weapons.adapters.F16V_gbu_sdb_BRU61",
-		'weapons.containers.A4E_SUU-7',
-		'weapons.containers.aero-3b',
-		'weapons.containers.BRU_42A',
-		'weapons.containers.{C_A4E_CBU-1A}',
-		'weapons.containers.{C_A4E_CBU-2A}',
-		'weapons.containers.{C_A4E_CBU-2BA}',
-		'weapons.containers.{Mk4 HIPEG}',
-		'weapons.shells.20x110mm AP-I',
-		'weapons.shells.20x110mm AP-T',
-		'weapons.shells.20x110mm HE-I',
-		'weapons.shells.7.62x51mm',
-		'weapons.shells.OH-6 7.62x51mm HE-I',
-		'weapons.shells.OH-6 7.62x51mm M61',
-		'weapons.shells.OH-6 7.62x51mm M62',
-		'weapons.shells.OH-6 7.62x51mm M80',
-		'weapons.gunmounts.M_60',
-		'weapons.gunmounts.Mk11mod0',
-		"weapons.bombs.AH6_SMOKE_BLUE",
-		"weapons.bombs.AH6_SMOKE_GREEN",
-		"weapons.bombs.AH6_SMOKE_RED",
-		"weapons.bombs.AH6_SMOKE_YELLOW",
-		"weapons.containers.{5d5aa063-a002-4de8-8a89-6eda1e80ee7b}",
-		"weapons.containers.{MH60_GAU-21}",
-		"weapons.containers.{MH60_M240}",
 		"weapons.containers.{CHAP_HMP400LC}",
-		"weapons.containers.{AH-6_Door}",
-		"weapons.containers.{AH-6_DOORS}",
-		"weapons.containers.{AH-6_FN_HMP400}",
-		"weapons.containers.{AH-6_Gunners}",
-		"weapons.containers.{AH6_M134L}",
-		"weapons.containers.{AH6_M134R}",
-		"weapons.containers.AH6LMX15D_Chin",
-		"weapons.containers.{AH6LGAU-19}",
-		"weapons.containers.{AH6L_FN_HMP400_100}",
-		"weapons.containers.{AH6L_FN_HMP400_200}",
-		"weapons.containers.{AH6L_FN_HMP400}",
-		"weapons.containers.{AH6L_GIAT_M621_AP}",
-		"weapons.containers.{AH6L_GIAT_M621_APHE}",
-		"weapons.containers.{AH6L_GIAT_M621_HEAP}",
-		"weapons.containers.{AH6L_GIAT_M621_HE}",
-		"weapons.containers.{AH6L_GIAT_M621_SAPHEI}",
-		"weapons.containers.{AH6L_M134}",
-		"weapons.droptanks.ah6_auxtank",
-		"weapons.droptanks.F16V_cft_aux_cft_03",
-        'weapons.adapters.ACH_47F_GL',
         'weapons.adapters.B-8V20A',
         'weapons.adapters.KMGU-2',
         'weapons.adapters.MBD-3-LAU-61',
@@ -120793,9 +120839,6 @@ WEAPONSLIST.Items = {
         'weapons.containers.',
         'weapons.containers.16c_hts_pod',
         'weapons.containers.AAQ-28_LITENING',
-        'weapons.containers.ACH_47F_GL',
-        'weapons.containers.ACH_47F_Left',
-        'weapons.containers.ACH_47F_Right',
         'weapons.containers.AIM-9S',
         'weapons.containers.ALQ-131',
         'weapons.containers.ALQ-184',
@@ -120865,7 +120908,6 @@ WEAPONSLIST.Items = {
         'weapons.containers.OH58D_M3P_L300',
         'weapons.containers.OH58D_M3P_L400',
         'weapons.containers.OH58D_M3P_L500',
-        'weapons.containers.OV-10A_Paratrooper',
         'weapons.containers.PAVETACK',
         'weapons.containers.PKT_7_62',
         'weapons.containers.R-73U',
@@ -120885,20 +120927,14 @@ WEAPONSLIST.Items = {
         'weapons.containers.ais-pod-t50',
         'weapons.containers.alq-184long',
         'weapons.containers.dlpod_akg',
-        'weapons.containers.fullCargoSeats',
         'weapons.containers.hvar_SmokeGenerator',
         'weapons.containers.kg600',
         'weapons.containers.lau-105',
-        'weapons.containers.leftSeat',
         'weapons.containers.oh-58-brauning',
-        'weapons.containers.rearCargoSeats',
-        'weapons.containers.rightSeat',
         'weapons.containers.sa342_dipole_antenna',
         'weapons.containers.smoke_pod',
         'weapons.containers.wmd7',
         'weapons.containers.{05544F1A-C39C-466b-BC37-5BD1D52E57BB}',
-        'weapons.containers.{ACH_47_M230_Combat_Mix}',
-        'weapons.containers.{ACH_47_M230_NoTracers}',
         'weapons.containers.{ADEN_GUNPOD}',
         'weapons.containers.{AKAN_NO_TRC}',
         'weapons.containers.{AKAN}',
@@ -120955,65 +120991,28 @@ WEAPONSLIST.Items = {
         'weapons.containers.{MB339_DEFA553_R}',
         'weapons.containers.{MIG21_SMOKE_RED}',
         'weapons.containers.{MIG21_SMOKE_WHITE}',
-        'weapons.containers.{MK4_Mod0_OV10}',
-        'weapons.containers.{OH-6_M134_Door}',
-        'weapons.containers.{OH-6_M134_Minigun10}',
-        'weapons.containers.{OH-6_M134_Minigun11}',
-        'weapons.containers.{OH-6_M134_Minigun12}',
-        'weapons.containers.{OH-6_M134_Minigun13}',
-        'weapons.containers.{OH-6_M134_Minigun14}',
-        'weapons.containers.{OH-6_M134_Minigun1}',
-        'weapons.containers.{OH-6_M134_Minigun2}',
-        'weapons.containers.{OH-6_M134_Minigun3}',
-        'weapons.containers.{OH-6_M134_Minigun4}',
-        'weapons.containers.{OH-6_M134_Minigun5}',
-        'weapons.containers.{OH-6_M134_Minigun6}',
-        'weapons.containers.{OH-6_M134_Minigun7}',
-        'weapons.containers.{OH-6_M134_Minigun8}',
-        'weapons.containers.{OH-6_M134_Minigun9}',
-        'weapons.containers.{OH-6_M60_Door}',
-        'weapons.containers.{OV10_SMOKE}',
         'weapons.containers.{PK-3}',
         'weapons.containers.{RKL609_L}',
         'weapons.containers.{RKL609_R}',
         'weapons.containers.{SA342_M134_SIDE_R}',
         'weapons.containers.{SMOKE_WHITE}',
         'weapons.containers.{SUU_23_POD}',
-        'weapons.containers.{UH60L_M134_GUNNER}',
-        'weapons.containers.{UH60L_M60_GUNNER}',
-        'weapons.containers.{UH60L_M2_GUNNER}',
-        'weapons.containers.{UH60_GAU19_LEFT}',
-        'weapons.containers.{UH60_GAU19_RIGHT}',
-        'weapons.containers.{UH60_M134_LEFT}',
-        'weapons.containers.{UH60_M134_RIGHT}',
-        'weapons.containers.{UH60_M230_LEFT}',
-        'weapons.containers.{UH60_M230_RIGHT}',
         'weapons.containers.{US_M10_SMOKE_TANK_BLUE}',
         'weapons.containers.{US_M10_SMOKE_TANK_GREEN}',
         'weapons.containers.{US_M10_SMOKE_TANK_ORANGE}',
         'weapons.containers.{US_M10_SMOKE_TANK_RED}',
         'weapons.containers.{US_M10_SMOKE_TANK_WHITE}',
         'weapons.containers.{US_M10_SMOKE_TANK_YELLOW}',
-        'weapons.containers.F16V_cft_aux_aux_02',
-		'weapons.containers.BMP-3',
 		'weapons.containers.F100_CAMERA_KA71A',
 		'weapons.containers.F100_CAMERA_P2',
 		'weapons.containers.GD_F100_STRIKE_CAMERA',
 		'weapons.containers.GD_F100_SUU-13',
-		'weapons.containers.Gepard',
 		'weapons.containers.HB_ORD_SUU_7',
-		'weapons.containers.M1126',
-		'weapons.containers.Otokar_Cobra',
 		'weapons.containers.ZellRocket',
 		'weapons.containers.apu-73',
-		'weapons.containers.lav-25',
-		'weapons.containers.m-113',
-		'weapons.containers.uaz-469',
 		'weapons.containers.{GPU_5_POD}',
         'weapons.gunmounts.A20_TopTurret_M2_L',
         'weapons.gunmounts.A20_TopTurret_M2_R',
-        'weapons.gunmounts.ACH_47_M230',
-        'weapons.gunmounts.ACH_47_M230_NT',
         'weapons.gunmounts.AKAN',
         'weapons.gunmounts.AKAN_NO_TRC',
         'weapons.gunmounts.B17_BallTurret_M2_L',
@@ -121057,7 +121056,6 @@ WEAPONSLIST.Items = {
         'weapons.gunmounts.M134_R',
         'weapons.gunmounts.M134_SIDE_L',
         'weapons.gunmounts.M134_SIDE_R',
-        'weapons.gunmounts.M230',
         'weapons.gunmounts.M60_SIDE_L',
         'weapons.gunmounts.M60_SIDE_R',
         'weapons.gunmounts.MG_131',
@@ -121067,9 +121065,6 @@ WEAPONSLIST.Items = {
         'weapons.gunmounts.N-37',
         'weapons.gunmounts.NR-23',
         'weapons.gunmounts.NR-30',
-        'weapons.gunmounts.OH-6_M134',
-        'weapons.gunmounts.OH-6_M134_Door',
-        'weapons.gunmounts.OH-6_M60_Door',
         'weapons.gunmounts.OH58D_M3P',
         'weapons.gunmounts.OH58D_M3P_L100',
         'weapons.gunmounts.OH58D_M3P_L200',
@@ -121080,14 +121075,9 @@ WEAPONSLIST.Items = {
         'weapons.gunmounts.PKT_7_62',
         'weapons.gunmounts.SHKAS_GUN',
         'weapons.gunmounts.SPPU_22',
-        'weapons.gunmounts.UH-60L GAU-19',
-        'weapons.gunmounts.UH60L_M134',
-        'weapons.gunmounts.UH60_M134',
         'weapons.gunmounts.UPK_23_25',
         'weapons.gunmounts.defa_553',
         'weapons.gunmounts.m3_browning',
-        'weapons.gunmounts.{ACH_47_M230_Combat_Mix}',
-        'weapons.gunmounts.{ACH_47_M230_NoTracers}',
         'weapons.gunmounts.{ADEN_GUNPOD}',
         'weapons.gunmounts.{AKAN_NO_TRC}',
         'weapons.gunmounts.{AKAN}',
@@ -121120,35 +121110,9 @@ WEAPONSLIST.Items = {
         'weapons.gunmounts.{MB339_ANM3_R}',
         'weapons.gunmounts.{MB339_DEFA553_L}',
         'weapons.gunmounts.{MB339_DEFA553_R}',
-        'weapons.gunmounts.{MK4_Mod0_OV10}',
-        'weapons.gunmounts.{OH-6_M134_Door}',
-        'weapons.gunmounts.{OH-6_M134_Minigun10}',
-        'weapons.gunmounts.{OH-6_M134_Minigun11}',
-        'weapons.gunmounts.{OH-6_M134_Minigun12}',
-        'weapons.gunmounts.{OH-6_M134_Minigun13}',
-        'weapons.gunmounts.{OH-6_M134_Minigun14}',
-        'weapons.gunmounts.{OH-6_M134_Minigun1}',
-        'weapons.gunmounts.{OH-6_M134_Minigun2}',
-        'weapons.gunmounts.{OH-6_M134_Minigun3}',
-        'weapons.gunmounts.{OH-6_M134_Minigun4}',
-        'weapons.gunmounts.{OH-6_M134_Minigun5}',
-        'weapons.gunmounts.{OH-6_M134_Minigun6}',
-        'weapons.gunmounts.{OH-6_M134_Minigun7}',
-        'weapons.gunmounts.{OH-6_M134_Minigun8}',
-        'weapons.gunmounts.{OH-6_M134_Minigun9}',
-        'weapons.gunmounts.{OH-6_M60_Door}',
         'weapons.gunmounts.{PK-3}',
         'weapons.gunmounts.{SA342_M134_SIDE_R}',
         'weapons.gunmounts.{SUU_23_POD}',
-        'weapons.gunmounts.{UH60L_M134_GUNNER}',
-        'weapons.gunmounts.{UH60L_M2_GUNNER}',
-        'weapons.gunmounts.{UH60L_M60_GUNNER}',
-        'weapons.gunmounts.{UH60_GAU19_LEFT}',
-        'weapons.gunmounts.{UH60_GAU19_RIGHT}',
-        'weapons.gunmounts.{UH60_M134_LEFT}',
-        'weapons.gunmounts.{UH60_M134_RIGHT}',
-        'weapons.gunmounts.{UH60_M230_LEFT}',
-        'weapons.gunmounts.{UH60_M230_RIGHT}',
         'weapons.shells.120_EXPL_F1_120mm_HE',
         'weapons.shells.20MM_M242_HEI-T',
         'weapons.shells.20mm_M220_Tracer',
@@ -121435,9 +121399,237 @@ WEAPONSLIST.Items = {
         'weapons.torpedoes.Mark_46',
         'weapons.torpedoes.YU-6',
         'weapons.torpedoes.mk46torp_name',
-		'weapons.torpedoes.MK54 Torpedo',
-		'weapons.torpedoes.MK54 REXTORP',
 
+		"weapons.bombs.GBU_11",
+		"weapons.bombs.GBU_17",
+		"weapons.bombs.GBU_29",
+		"weapons.bombs.GBU_30",
+		"weapons.bombs.LUU_19",
+		"weapons.bombs.LUU_2AB",
+		"weapons.bombs.LUU_2BB",
+		"weapons.adapters.14-3-M2",
+		"weapons.adapters.30-6-M2",
+		"weapons.adapters.9K114_Shturm",
+		"weapons.adapters.9k121",
+		"weapons.adapters.9M114-PILON",
+		"weapons.adapters.9m114-pilon",
+		"weapons.adapters.9M114-PYLON_EMPTY",
+		"weapons.adapters.9m114_pylon2",
+		"weapons.adapters.9m120",
+		"weapons.adapters.9M120_pylon",
+		"weapons.adapters.9M120_pylon2",
+		"weapons.adapters.9m120m",
+		"weapons.adapters.adapter_df4a",
+		"weapons.adapters.adapter_df4b",
+		"weapons.adapters.adapter_gdj_kd63",
+		"weapons.adapters.adapter_gdj_yj83k",
+		"weapons.adapters.AKU-58",
+		"weapons.adapters.ao-2_5rt_block1",
+		"weapons.adapters.APU-12-40",
+		"weapons.adapters.apu-13mt",
+		"weapons.adapters.apu-13u-2",
+		"weapons.adapters.APU-170",
+		"weapons.adapters.apu-6",
+		"weapons.adapters.APU-60-1",
+		"weapons.adapters.apu-60-2_L",
+		"weapons.adapters.apu-60-2_R",
+		"weapons.adapters.APU-68",
+		"weapons.adapters.apu-68m3",
+		"weapons.adapters.apu-68um3",
+		"weapons.adapters.apu-7",
+		"weapons.adapters.APU-73",
+		"weapons.adapters.ARAKM70B",
+		"weapons.adapters.AUF2_RACK",
+		"weapons.adapters.B-1B_10-store_Conventional_Bomb_Module",
+		"weapons.adapters.B-1B_28-store_Conventional_Bomb_Module",
+		"weapons.adapters.B-1B_Conventional_Rotary_Launcher",
+		"weapons.adapters.B-20",
+		"weapons.adapters.b-20",
+		"weapons.adapters.b-52_CRL_mod1",
+		"weapons.adapters.b-52_CSRL_ALCM",
+		"weapons.adapters.b-52_HSAB",
+		"weapons.adapters.b-52_suu67",
+		"weapons.adapters.b52-mbd_agm86",
+		"weapons.adapters.b52-mbd_m117",
+		"weapons.adapters.b52-mbd_mk84",
+		"weapons.adapters.boz-100",
+		"weapons.adapters.BR21-Gerat",
+		"weapons.adapters.BRD-4-250",
+		"weapons.adapters.BRU-42_HS",
+		"weapons.adapters.BRU-42_LS",
+		"weapons.adapters.BRU-42_LS_(LAU-131)",
+		"weapons.adapters.BRU-42_LS_(LAU-68)",
+		"weapons.adapters.BRU-42_LS_(SUU-25)",
+		"weapons.adapters.BRU_33A",
+		"weapons.adapters.BRU_41A",
+		"weapons.adapters.BRU_55",
+		"weapons.adapters.BRU_57",
+		"weapons.adapters.C-25PU",
+		"weapons.adapters.c-25pu",
+		"weapons.adapters.Carrier_N-1_EM_EF",
+		"weapons.adapters.CBLS-200",
+		"weapons.adapters.CHAP_Mi28N_ataka",
+		"weapons.adapters.CHAP_Mi28N_igla",
+		"weapons.adapters.CHAP_Tu95MS_rotary_launcher",
+		"weapons.adapters.CLB_30",
+		"weapons.adapters.CLB_4",
+		"weapons.adapters.ER4_Rack",
+		"weapons.adapters.F-15E_LAU-117",
+		"weapons.adapters.F-15E_LAU-88",
+		"weapons.adapters.F4-PILON",
+		"weapons.adapters.f4-pilon",
+		"weapons.adapters.F4E_dual_LAU7",
+		"weapons.adapters.gdj-iv1",
+		"weapons.adapters.hb_a-6e_lau7_adu299",
+		"weapons.adapters.HB_F-4E_BRU-42",
+		"weapons.adapters.HB_F-4E_ORD_LAU_77",
+		"weapons.adapters.HB_F14_EXT_BRU34",
+		"weapons.adapters.HB_F14_EXT_BRU42",
+		"weapons.adapters.HB_F14_EXT_LAU-7",
+		"weapons.adapters.HB_F14_EXT_SHOULDER_PHX_L",
+		"weapons.adapters.HB_F14_EXT_SHOULDER_PHX_R",
+		"weapons.adapters.HB_F14_EXT_SPARROW_PYLON",
+		"weapons.adapters.HB_F4E_LAU117",
+		"weapons.adapters.HB_ORD_LAU-88",
+		"weapons.adapters.HB_ORD_MER",
+		"weapons.adapters.HB_ORD_Missile_Well_Adapter",
+		"weapons.adapters.HB_ORD_SUU_7",
+		"weapons.adapters.hf20_pod",
+		"weapons.adapters.hj12-launcher-tube",
+		"weapons.adapters.J-11A_twinpylon_l",
+		"weapons.adapters.J-11A_twinpylon_r",
+		"weapons.adapters.JF-17_GDJ-II19L",
+		"weapons.adapters.JF-17_GDJ-II19R",
+		"weapons.adapters.JF-17_PF12_twin",
+		"weapons.adapters.LAU-105",
+		"weapons.adapters.lau-105",
+		"weapons.adapters.LAU-115C",
+		"weapons.adapters.LAU-115C+2_LAU127",
+		"weapons.adapters.LAU-117",
+		"weapons.adapters.lau-117",
+		"weapons.adapters.lau-118a",
+		"weapons.adapters.LAU-131",
+		"weapons.adapters.LAU_127",
+		"weapons.adapters.LR-25",
+		"weapons.adapters.M-2000C_AUF2",
+		"weapons.adapters.M-2000c_BAP_Rack",
+		"weapons.adapters.M-2000C_LRF4",
+		"weapons.adapters.M-2000C_LRF4.edm",
+		"weapons.adapters.M261",
+		"weapons.adapters.M272_AGM114",
+		"weapons.adapters.m559",
+		"weapons.adapters.MAK-79_VAR_1",
+		"weapons.adapters.MAK-79_VAR_2",
+		"weapons.adapters.MAK-79_VAR_3",
+		"weapons.adapters.MAK-79_VAR_4",
+		"weapons.adapters.Matra-F1-Rocket",
+		"weapons.adapters.mbd",
+		"weapons.adapters.MBD-2-67",
+		"weapons.adapters.MBD-2-67U",
+		"weapons.adapters.mbd-3",
+		"weapons.adapters.mbd-4",
+		"weapons.adapters.mbd3-u6-68",
+		"weapons.adapters.MER-5E",
+		"weapons.adapters.mer2",
+		"weapons.adapters.OH58D_HRACK_L",
+		"weapons.adapters.OH58D_HRACK_R",
+		"weapons.adapters.OH58D_M260",
+		"weapons.adapters.OH58D_SRACK_L",
+		"weapons.adapters.OH58D_SRACK_R",
+		"weapons.adapters.oro-57k.edm",
+		"weapons.adapters.ptab-2_5ko_block1",
+		"weapons.adapters.PU_9S846_STRELEC",
+		"weapons.adapters.PylonM71",
+		"weapons.adapters.rb04pylon",
+		"weapons.adapters.rb05pylon",
+		"weapons.adapters.RB15pylon",
+		"weapons.adapters.Rocket_Launcher_4_5inch",
+		"weapons.adapters.sa342_ATAM_Tube_2x",
+		"weapons.adapters.SA342_LAU_HOT3_1x",
+		"weapons.adapters.SA342_LAU_HOT3_2x",
+		"weapons.adapters.SA342_Telson8",
+		"weapons.adapters.Schloss_500XIIC",
+		"weapons.adapters.Spitfire_pilon1",
+		"weapons.adapters.Spitfire_pilon2L",
+		"weapons.adapters.Spitfire_pilon2R",
+		"weapons.adapters.su-27-twinpylon",
+		"weapons.adapters.suu-25",
+		"weapons.adapters.TER-9A",
+		"weapons.adapters.tow-pilon",
+		"weapons.adapters.tu-22m3-mbd",
+		"weapons.adapters.UB-13",
+		"weapons.adapters.UB-16",
+		"weapons.adapters.UB-16-57UMP",
+		"weapons.adapters.UB-32",
+		"weapons.adapters.UB_32A",
+		"weapons.adapters.UB_32A_24",
+		"weapons.shells.M39_20_TP_T",
+		"weapons.containers.MV22_ALE47", -- @mod
+		"weapons.containers.AN/AXQ-14", -- @mod
+		"weapons.containers.F-111C Ground Service Equipment", -- @mod
+		'weapons.adapters.A4E_SUU-7', -- @mod
+		'weapons.adapters.mer_a4e', -- @mod
+		'weapons.adapters.OH-6_XM158', -- @mod
+		'weapons.containers.A4E_SUU-7', -- @mod
+		'weapons.containers.aero-3b', -- @mod
+		'weapons.containers.BRU_42A', -- @mod
+		'weapons.containers.{C_A4E_CBU-1A}', -- @mod
+		'weapons.containers.{C_A4E_CBU-2A}', -- @mod
+		'weapons.containers.{C_A4E_CBU-2BA}', -- @mod
+		'weapons.containers.{Mk4 HIPEG}', -- @mod
+		'weapons.containers.OV-10A_Paratrooper', -- @mod
+		'weapons.containers.{MK4_Mod0_OV10}', -- @mod
+		'weapons.containers.{OH-6_M134_Door}', -- @mod
+		'weapons.containers.{OH-6_M134_Minigun10}', -- @mod
+		'weapons.containers.{OH-6_M134_Minigun11}', -- @mod
+		'weapons.containers.{OH-6_M134_Minigun12}', -- @mod
+		'weapons.containers.{OH-6_M134_Minigun13}', -- @mod
+		'weapons.containers.{OH-6_M134_Minigun14}', -- @mod
+		'weapons.containers.{OH-6_M134_Minigun1}', -- @mod
+		'weapons.containers.{OH-6_M134_Minigun2}', -- @mod
+		'weapons.containers.{OH-6_M134_Minigun3}', -- @mod
+		'weapons.containers.{OH-6_M134_Minigun4}', -- @mod
+		'weapons.containers.{OH-6_M134_Minigun5}', -- @mod
+		'weapons.containers.{OH-6_M134_Minigun6}', -- @mod
+		'weapons.containers.{OH-6_M134_Minigun7}', -- @mod
+		'weapons.containers.{OH-6_M134_Minigun8}', -- @mod
+		'weapons.containers.{OH-6_M134_Minigun9}', -- @mod
+		'weapons.containers.{OH-6_M60_Door}', -- @mod
+		'weapons.containers.{UH60L_M134_GUNNER}', -- @mod
+		'weapons.containers.{UH60L_M60_GUNNER}', -- @mod
+		'weapons.containers.{UH60L_M2_GUNNER}', -- @mod
+		'weapons.shells.20x110mm AP-I', -- @mod
+		'weapons.shells.20x110mm AP-T', -- @mod
+		'weapons.shells.20x110mm HE-I', -- @mod
+		'weapons.shells.OH-6 7.62x51mm HE-I', -- @mod
+		'weapons.shells.OH-6 7.62x51mm M61', -- @mod
+		'weapons.shells.OH-6 7.62x51mm M62', -- @mod
+		'weapons.shells.OH-6 7.62x51mm M80', -- @mod
+		'weapons.gunmounts.Mk11mod0', -- @mod
+		'weapons.gunmounts.OH-6_M134', -- @mod
+		'weapons.gunmounts.OH-6_M134_Door', -- @mod
+		'weapons.gunmounts.OH-6_M60_Door', -- @mod
+		'weapons.gunmounts.UH60L_M134', -- @mod
+		'weapons.gunmounts.{MK4_Mod0_OV10}', -- @mod
+		'weapons.gunmounts.{OH-6_M134_Door}', -- @mod
+		'weapons.gunmounts.{OH-6_M134_Minigun10}', -- @mod
+		'weapons.gunmounts.{OH-6_M134_Minigun11}', -- @mod
+		'weapons.gunmounts.{OH-6_M134_Minigun12}', -- @mod
+		'weapons.gunmounts.{OH-6_M134_Minigun13}', -- @mod
+		'weapons.gunmounts.{OH-6_M134_Minigun14}', -- @mod
+		'weapons.gunmounts.{OH-6_M134_Minigun1}', -- @mod
+		'weapons.gunmounts.{OH-6_M134_Minigun2}', -- @mod
+		'weapons.gunmounts.{OH-6_M134_Minigun3}', -- @mod
+		'weapons.gunmounts.{OH-6_M134_Minigun4}', -- @mod
+		'weapons.gunmounts.{OH-6_M134_Minigun5}', -- @mod
+		'weapons.gunmounts.{OH-6_M134_Minigun6}', -- @mod
+		'weapons.gunmounts.{OH-6_M134_Minigun7}', -- @mod
+		'weapons.gunmounts.{OH-6_M134_Minigun8}', -- @mod
+		'weapons.gunmounts.{OH-6_M134_Minigun9}', -- @mod
+		'weapons.gunmounts.{OH-6_M60_Door}', -- @mod
+		'weapons.gunmounts.{UH60L_M134_GUNNER}', -- @mod
+		'weapons.gunmounts.{UH60L_M2_GUNNER}', -- @mod
+		'weapons.gunmounts.{UH60L_M60_GUNNER}', -- @mod
 		 {4,4,8,11212},
 		 {4,4,8,11210},
 		 {4,4,8,11211},
@@ -121448,9 +121640,6 @@ WEAPONSLIST.Items = {
 
 local WEAPONSLIST_MODS_ITEMS = {
 
-		"weapons.missiles.9M317",
-		"weapons.missiles.9M723",
-		"weapons.missiles.9M723_HE",
 		"weapons.missiles.A-Darter IR AAM",
 		"weapons.missiles.A_29B_APKWS_M282",
 		"weapons.missiles.adarter_AA",
@@ -121461,7 +121650,6 @@ local WEAPONSLIST_MODS_ITEMS = {
 		"weapons.missiles.AGM-88F HCSM",
 		"weapons.missiles.AGM-88G AARGM-ER",
 		"weapons.missiles.AGM_131C_SRAM",
-		"weapons.missiles.AGM_84S",
 		"weapons.missiles.AGM_88G_ARM",
 		"weapons.missiles.AGM_88G_N_ARM",
 		"weapons.missiles.AGR_20_M282_REDUX",
@@ -121518,7 +121706,6 @@ local WEAPONSLIST_MODS_ITEMS = {
 		"weapons.missiles.B61_11_D",
 		"weapons.missiles.Barrel",
 		"weapons.missiles.Beer",
-		"weapons.missiles.BGM_109B",
 		"weapons.missiles.Brimstone Laser Guided Missile",
 		"weapons.missiles.CATM-Python-5",
 		"weapons.missiles.CATM_120C",
@@ -121549,16 +121736,9 @@ local WEAPONSLIST_MODS_ITEMS = {
 		"weapons.missiles.EF2000_FPR",
 		"weapons.missiles.f111_agm_130",
 		"weapons.missiles.F111_AGM_84D",
-		"weapons.missiles.FIM_92C",
 		"weapons.missiles.Fuel",
 		"weapons.missiles.GBU32_JDAM",
 		"weapons.missiles.GBU_32",
-		"weapons.missiles.HAWK_RAKETA",
-		"weapons.missiles.HHQ-9",
-		"weapons.missiles.HOT2",
-		"weapons.missiles.HQ-16",
-		"weapons.missiles.HQ-7B",
-		"weapons.missiles.HY-2",
 		"weapons.missiles.I-Derby ER BVRAAM Active Rdr AAM",
 		"weapons.missiles.IRIS-T IR AAM",
 		"weapons.missiles.IrisT",
@@ -121570,17 +121750,11 @@ local WEAPONSLIST_MODS_ITEMS = {
 		"weapons.missiles.jas_dws39_arm",
 		"weapons.missiles.jas_dws39_tv",
 		"weapons.missiles.KH-31P (AS-17 Krypton)",
-		"weapons.missiles.KONKURS",
 		"weapons.missiles.m2000d_aasm_250",
-		"weapons.missiles.M30",
-		"weapons.missiles.M31",
-		"weapons.missiles.M39A1",
-		"weapons.missiles.M48",
 		"weapons.missiles.MAKO_A2A_C",
 		"weapons.missiles.MAKO_A2A_N",
 		"weapons.missiles.MAKO_A2G_C",
 		"weapons.missiles.MAKO_A2G_N",
-		"weapons.missiles.MALUTKA",
 		"weapons.missiles.mar1",
 		"weapons.missiles.Meteor",
 		"weapons.missiles.Meteor BVRAAM Active Rdr AAM",
@@ -121593,14 +121767,8 @@ local WEAPONSLIST_MODS_ITEMS = {
 		"weapons.missiles.MICA IR AAM",
 		"weapons.missiles.MICA NG RF",
 		"weapons.missiles.MICA_IR",
-		"weapons.missiles.MIM_104",
-		"weapons.missiles.MIM_72G",
 		"weapons.missiles.MK83",
 		"weapons.missiles.OKC_RIM8_Talos",
-		"weapons.missiles.P_500",
-		"weapons.missiles.P_700",
-		"weapons.missiles.P_9M117",
-		"weapons.missiles.P_9M133",
 		"weapons.missiles.Personal",
 		"weapons.missiles.PYTHON 5 AAM",
 		"weapons.missiles.Python-5 IR AAM",
@@ -121611,37 +121779,9 @@ local WEAPONSLIST_MODS_ITEMS = {
 		"weapons.missiles.R-37M",
 		"weapons.missiles.R-73L",
 		"weapons.missiles.R-77M",
-		"weapons.missiles.Rapier",
 		"weapons.missiles.RBS-15 Mk4 AShM",
-		"weapons.missiles.REFLEX",
-		"weapons.missiles.RIM_116A",
-		"weapons.missiles.ROLAND_R",
 		"weapons.missiles.RVV-BD",
-		"weapons.missiles.SA2V755",
-		"weapons.missiles.SA3M9M",
-		"weapons.missiles.SA48H6E2",
-		"weapons.missiles.SA57E6",
-		"weapons.missiles.SA5B27",
-		"weapons.missiles.SA5B55",
-		"weapons.missiles.SA5V28",
-		"weapons.missiles.SA9M31",
-		"weapons.missiles.SA9M311",
-		"weapons.missiles.SA9M33",
-		"weapons.missiles.SA9M330",
-		"weapons.missiles.SA9M333",
-		"weapons.missiles.SA9M338K",
-		"weapons.missiles.SA9M38M1",
-		"weapons.missiles.SA_IRIS_T_SL",
 		"weapons.missiles.SCALP-EG",
-		"weapons.missiles.SCUD_RAKETA",
-		"weapons.missiles.Sea_Cat",
-		"weapons.missiles.Sea_Dart",
-		"weapons.missiles.Sea_Wolf",
-		"weapons.missiles.SeaSparrow",
-		"weapons.missiles.SM_1",
-		"weapons.missiles.SM_2",
-		"weapons.missiles.SM_2ER",
-		"weapons.missiles.SM_6",
 		"weapons.missiles.SP_AIM_120C7",
 		"weapons.missiles.SP_AIM_120C8",
 		"weapons.missiles.SP_AIM_120D3",
@@ -121649,7 +121789,6 @@ local WEAPONSLIST_MODS_ITEMS = {
 		"weapons.missiles.SP_MAKO_A2G_C",
 		"weapons.missiles.SPEAR-3 Anti-Radiation Missile",
 		"weapons.missiles.SPEAR-EW Decoy",
-		"weapons.missiles.SPIKE_ERA",
 		"weapons.missiles.Su30_BRAHMOS_S",
 		"weapons.missiles.Su30_BRAHMOS_SEAD",
 		"weapons.missiles.Su30_CMII",
@@ -121671,22 +121810,15 @@ local WEAPONSLIST_MODS_ITEMS = {
 		"weapons.missiles.Su30_KH_59MK2",
 		"weapons.missiles.Su30_Rudra-M1",
 		"weapons.missiles.Su30_SAAW",
-		"weapons.missiles.SVIR",
 		"weapons.missiles.SYN_ASRAAM",
 		"weapons.missiles.SYN_BRIMSTONE2",
 		"weapons.missiles.SYN_BRIMSTONE_L",
 		"weapons.missiles.SYN_IRIST",
 		"weapons.missiles.SYN_METEOR",
 		"weapons.missiles.SYN_STORM_SHADOW",
-		"weapons.missiles.TOW2",
 		"weapons.missiles.V1",
-		"weapons.missiles.X_29TE",
-		"weapons.missiles.YJ-62",
-		"weapons.missiles.YJ-82",
-		"weapons.missiles.YJ-83",
 		"weapons.missiles.AGM-154A",
 
-		"weapons.bombs.AO_2_5RT",
 		"weapons.bombs.BLU-3B_OLD",
 		"weapons.bombs.BLU-4B_OLD",
 		"weapons.bombs.BLU_3B_GROUP",
@@ -121699,10 +121831,6 @@ local WEAPONSLIST_MODS_ITEMS = {
 		"weapons.bombs.FLASH_CARTRIDGE",
 		"weapons.bombs.GBU-48",
 		"weapons.bombs.GBU-48I",
-		"weapons.bombs.GBU_11",
-		"weapons.bombs.GBU_17",
-		"weapons.bombs.GBU_29",
-		"weapons.bombs.GBU_30",
 		"weapons.bombs.jas39_gbu-10",
 		"weapons.bombs.jas39_gbu-12",
 		"weapons.bombs.jas39_gbu-16",
@@ -121714,31 +121842,19 @@ local WEAPONSLIST_MODS_ITEMS = {
 		"weapons.bombs.jas_sdb",
 		"weapons.bombs.KAB-1500LG",
 		"weapons.bombs.KAB-500S",
-		"weapons.bombs.LUU_19",
-		"weapons.bombs.LUU_2AB",
-		"weapons.bombs.LUU_2BB",
-		"weapons.bombs.LYSBOMB_CANDLE",
 		"weapons.bombs.m2000d_gbu-10",
 		"weapons.bombs.m2000d_gbu-12",
 		"weapons.bombs.m2000d_gbu-16",
 		"weapons.bombs.m2000d_gbu-24",
-		"weapons.bombs.M257_FLARE",
-		"weapons.bombs.M485_FLARE",
 		"weapons.bombs.M71HD",
 		"weapons.bombs.M71LD",
 		"weapons.bombs.Mk-82 500 lb GP Bomb",
 		"weapons.bombs.Mk-83 1000 lb GP Bomb",
 		"weapons.bombs.Mk-84 2000 lb GP Bomb",
 		"weapons.bombs.p4",
-		"weapons.bombs.RBK_250S",
-		"weapons.bombs.RBK_500SOAB",
-		"weapons.bombs.RBK_500U_BETAB_M",
-		"weapons.bombs.S_8OM_FLARE",
 		"weapons.bombs.S_8OM_FLARE_BLUE",
 		"weapons.bombs.S_8OM_FLARE_COPY",
 		"weapons.bombs.S_8OM_FLARE_RED",
-		"weapons.bombs.SAB_100_FLARE",
-		"weapons.bombs.SAB_250_FLARE",
 		"weapons.bombs.SU30-KAB-1500T",
 		"weapons.bombs.SU30_244N",
 		"weapons.bombs.Su30_FAB250M62",
@@ -121750,52 +121866,23 @@ local WEAPONSLIST_MODS_ITEMS = {
 		"weapons.bombs.SYN_BOMB_PROBE",
 		"weapons.bombs.SYN_PAVEWAY_IV",
 		"weapons.bombs.toilet_bomb",
-		"weapons.nurs.AGR_20_M151_unguided",
-		"weapons.nurs.AGR_20_M282_unguided",
 		"weapons.nurs.ANDR0ID_SONO_IL",
 		"weapons.nurs.ANDR0ID_SONO_IL2",
-		"weapons.nurs.BRM1_90MM_UG",
-		"weapons.nurs.GRAD_9M22U",
 		"weapons.nurs.jas_m70bap",
 		"weapons.nurs.jas_m70bhe",
 		"weapons.nurs.LWL_MPP",
 		"weapons.nurs.LWL_RP",
-		"weapons.nurs.M26",
-		"weapons.nurs.M26HE",
 		"weapons.nurs.M282_MPP_REDO",
 		"weapons.nurs.M49PSRAK145HEAT",
 		"weapons.nurs.M56ARAK135HE",
-		"weapons.nurs.MO_10104M",
-		"weapons.nurs.PG_16V",
-		"weapons.nurs.PG_9V",
-		"weapons.nurs.SMERCH_9M55F",
-		"weapons.nurs.SMERCH_9M55K",
-		"weapons.nurs.URAGAN_9M27F",
 
 		"weapons.adapters.jf39_bru_61",
-		"weapons.adapters.14-3-M2",
-		"weapons.adapters.30-6-M2",
-		"weapons.adapters.9K114_Shturm",
-		"weapons.adapters.9k121",
-		"weapons.adapters.9M114-PILON",
-		"weapons.adapters.9m114-pilon",
-		"weapons.adapters.9M114-PYLON_EMPTY",
-		"weapons.adapters.9m114_pylon2",
-		"weapons.adapters.9m120",
-		"weapons.adapters.9M120_pylon",
-		"weapons.adapters.9M120_pylon2",
-		"weapons.adapters.9m120m",
 		"weapons.adapters.ACH_47F_Left",
 		"weapons.adapters.ACH_47F_Left_ATAS",
 		"weapons.adapters.ACH_47F_Left_Outboard",
 		"weapons.adapters.ACH_47F_Right",
 		"weapons.adapters.ACH_47F_Right_ATAS",
 		"weapons.adapters.ACH_47F_Right_Outboard",
-		"weapons.adapters.adapter_df4a",
-		"weapons.adapters.adapter_df4b",
-		"weapons.adapters.adapter_gdj_kd63",
-		"weapons.adapters.adapter_gdj_yj83k",
-		"weapons.adapters.AKU-58",
 		"weapons.adapters.aku-58",
 		"weapons.adapters.AMBER",
 		"weapons.adapters.ANDR0ID_JAYHAWK",
@@ -121813,49 +121900,7 @@ local WEAPONSLIST_MODS_ITEMS = {
 		"weapons.adapters.ANDR0ID_SH60S_NOPYLON",
 		"weapons.adapters.ANDR0ID_SH60S_PYLON",
 		"weapons.adapters.ANDR0ID_STD_ESSS",
-		"weapons.adapters.ao-2_5rt_block1",
-		"weapons.adapters.APU-12-40",
-		"weapons.adapters.apu-13mt",
-		"weapons.adapters.apu-13u-2",
-		"weapons.adapters.APU-170",
-		"weapons.adapters.apu-6",
-		"weapons.adapters.APU-60-1",
-		"weapons.adapters.apu-60-2_L",
-		"weapons.adapters.apu-60-2_R",
-		"weapons.adapters.APU-68",
-		"weapons.adapters.apu-68m3",
-		"weapons.adapters.apu-68um3",
-		"weapons.adapters.apu-7",
-		"weapons.adapters.APU-73",
-		"weapons.adapters.ARAKM70B",
-		"weapons.adapters.AUF2_RACK",
-		"weapons.adapters.B-1B_10-store_Conventional_Bomb_Module",
-		"weapons.adapters.B-1B_28-store_Conventional_Bomb_Module",
-		"weapons.adapters.B-1B_Conventional_Rotary_Launcher",
-		"weapons.adapters.B-20",
-		"weapons.adapters.b-20",
-		"weapons.adapters.b-52_CRL_mod1",
-		"weapons.adapters.b-52_CSRL_ALCM",
-		"weapons.adapters.b-52_HSAB",
-		"weapons.adapters.b-52_suu67",
-		"weapons.adapters.b52-mbd_agm86",
-		"weapons.adapters.b52-mbd_m117",
-		"weapons.adapters.b52-mbd_mk84",
-		"weapons.adapters.boz-100",
-		"weapons.adapters.BR21-Gerat",
-		"weapons.adapters.BRD-4-250",
-		"weapons.adapters.BRU-42_HS",
-		"weapons.adapters.BRU-42_LS",
-		"weapons.adapters.BRU-42_LS_(LAU-131)",
-		"weapons.adapters.BRU-42_LS_(LAU-68)",
-		"weapons.adapters.BRU-42_LS_(SUU-25)",
-		"weapons.adapters.BRU_33A",
 		"weapons.adapters.BRU_33AA",
-		"weapons.adapters.BRU_41A",
-		"weapons.adapters.BRU_55",
-		"weapons.adapters.BRU_57",
-		"weapons.adapters.C-25PU",
-		"weapons.adapters.c-25pu",
 		"weapons.adapters.cargo_oh6_ammo",
 		"weapons.adapters.cargo_oh6_animals",
 		"weapons.adapters.cargo_oh6_fbi",
@@ -121863,98 +121908,28 @@ local WEAPONSLIST_MODS_ITEMS = {
 		"weapons.adapters.cargo_oh6_mixed",
 		"weapons.adapters.cargo_oh6_mre",
 		"weapons.adapters.cargo_oh6_pax",
-		"weapons.adapters.Carrier_N-1_EM_EF",
-		"weapons.adapters.CBLS-200",
-		"weapons.adapters.CHAP_Mi28N_ataka",
-		"weapons.adapters.CHAP_Mi28N_igla",
-		"weapons.adapters.CHAP_Tu95MS_rotary_launcher",
-		"weapons.adapters.CLB_30",
-		"weapons.adapters.CLB_4",
 		"weapons.adapters.DAGR_Launcher",
-		"weapons.adapters.ER4_Rack",
 		"weapons.adapters.EX_Pylon",
 		"weapons.adapters.EX_Pylon_Single",
-		"weapons.adapters.F-15E_LAU-117",
-		"weapons.adapters.F-15E_LAU-88",
 		"weapons.adapters.f-15ex_pylon1",
 		"weapons.adapters.F22_IRST",
-		"weapons.adapters.F4-PILON",
-		"weapons.adapters.f4-pilon",
-		"weapons.adapters.F4E_dual_LAU7",
-		"weapons.adapters.gdj-iv1",
-		"weapons.adapters.hb_a-6e_lau7_adu299",
-		"weapons.adapters.HB_F-4E_BRU-42",
-		"weapons.adapters.HB_F-4E_ORD_LAU_77",
-		"weapons.adapters.HB_F14_EXT_BRU34",
-		"weapons.adapters.HB_F14_EXT_BRU42",
-		"weapons.adapters.HB_F14_EXT_LAU-7",
-		"weapons.adapters.HB_F14_EXT_SHOULDER_PHX_L",
-		"weapons.adapters.HB_F14_EXT_SHOULDER_PHX_R",
-		"weapons.adapters.HB_F14_EXT_SPARROW_PYLON",
-		"weapons.adapters.HB_F4E_LAU117",
-		"weapons.adapters.HB_ORD_LAU-88",
-		"weapons.adapters.HB_ORD_MER",
-		"weapons.adapters.HB_ORD_Missile_Well_Adapter",
-		"weapons.adapters.HB_ORD_SUU_7",
-		"weapons.adapters.hf20_pod",
-		"weapons.adapters.hj12-launcher-tube",
-		"weapons.adapters.J-11A_twinpylon_l",
-		"weapons.adapters.J-11A_twinpylon_r",
 		"weapons.adapters.jas39_arakm70b",
 		"weapons.adapters.jas39_brimstone_triple_rack",
 		"weapons.adapters.jas39_bru_61",
 		"weapons.adapters.jas39_PylonM71",
 		"weapons.adapters.jas39_spear_triple_rack",
-		"weapons.adapters.JF-17_GDJ-II19L",
-		"weapons.adapters.JF-17_GDJ-II19R",
-		"weapons.adapters.JF-17_PF12_twin",
-		"weapons.adapters.LAU-105",
-		"weapons.adapters.lau-105",
-		"weapons.adapters.LAU-115C",
-		"weapons.adapters.LAU-115C+2_LAU127",
-		"weapons.adapters.LAU-117",
-		"weapons.adapters.lau-117",
-		"weapons.adapters.lau-118a",
-		"weapons.adapters.LAU-131",
 		"weapons.adapters.lau-131",
 		"weapons.adapters.lau-61",
 		"weapons.adapters.lau-68",
-		"weapons.adapters.LAU_127",
-		"weapons.adapters.LR-25",
 		"weapons.adapters.LWL_12",
-		"weapons.adapters.M-2000C_AUF2",
-		"weapons.adapters.M-2000c_BAP_Rack",
-		"weapons.adapters.M-2000C_LRF4",
-		"weapons.adapters.M-2000C_LRF4.edm",
-		"weapons.adapters.M261",
 		"weapons.adapters.M272",
-		"weapons.adapters.M272_AGM114",
 
-		"weapons.adapters.m559",
-		"weapons.adapters.MAK-79_VAR_1",
-		"weapons.adapters.MAK-79_VAR_2",
-		"weapons.adapters.MAK-79_VAR_3",
-		"weapons.adapters.MAK-79_VAR_4",
-		"weapons.adapters.Matra-F1-Rocket",
-		"weapons.adapters.mbd",
-		"weapons.adapters.MBD-2-67",
-		"weapons.adapters.MBD-2-67U",
-		"weapons.adapters.mbd-3",
-		"weapons.adapters.mbd-4",
-		"weapons.adapters.mbd3-u6-68",
-		"weapons.adapters.MER-5E",
-		"weapons.adapters.mer2",
 		"weapons.adapters.Mi28_9K114_Shturm",
 		"weapons.adapters.Mi28_9K114_Shturm_g",
 		"weapons.adapters.Mi28NE_305E_dual_pylon",
 		"weapons.adapters.Mi28NE_305E_pylon",
 		"weapons.adapters.Mi28NE_BL13L",
 		"weapons.adapters.null",
-		"weapons.adapters.OH58D_HRACK_L",
-		"weapons.adapters.OH58D_HRACK_R",
-		"weapons.adapters.OH58D_M260",
-		"weapons.adapters.OH58D_SRACK_L",
-		"weapons.adapters.OH58D_SRACK_R",
 		"weapons.adapters.oh6_cargo_ammo",
 		"weapons.adapters.oh6_cargo_animals",
 		"weapons.adapters.oh6_cargo_crates",
@@ -121963,47 +121938,20 @@ local WEAPONSLIST_MODS_ITEMS = {
 		"weapons.adapters.oh6_cargo_pax",
 		"weapons.adapters.oh6_cargo_pigs",
 		"weapons.adapters.oh6_cargo_soldiers",
-		"weapons.adapters.oro-57k.edm",
 		"weapons.adapters.PAMC",
 		"weapons.adapters.placeholder",
-		"weapons.adapters.ptab-2_5ko_block1",
-		"weapons.adapters.PU_9S846_STRELEC",
-		"weapons.adapters.PylonM71",
-		"weapons.adapters.rb04pylon",
-		"weapons.adapters.rb05pylon",
-		"weapons.adapters.RB15pylon",
-		"weapons.adapters.Rocket_Launcher_4_5inch",
-		"weapons.adapters.sa342_ATAM_Tube_2x",
-		"weapons.adapters.SA342_LAU_HOT3_1x",
-		"weapons.adapters.SA342_LAU_HOT3_2x",
-		"weapons.adapters.SA342_Telson8",
-		"weapons.adapters.Schloss_500XIIC",
-		"weapons.adapters.Spitfire_pilon1",
-		"weapons.adapters.Spitfire_pilon2L",
-		"weapons.adapters.Spitfire_pilon2R",
 		"weapons.adapters.STA02_SUU80+SUU79+SUU79_OFFSET_RACK",
 		"weapons.adapters.STA03_SUU80+SUU79+SUU79_OFFSET_RACK",
 		"weapons.adapters.STA09_SUU80+SUU79+SUU79_OFFSET_RACK",
 		"weapons.adapters.STA10_SUU80+SUU79+SUU79_OFFSET_RACK",
-		"weapons.adapters.su-27-twinpylon",
 		"weapons.adapters.Su30_Brahmos_pylon",
 		"weapons.adapters.Su30_DUAL_77",
 		"weapons.adapters.Su30_SAAW_POD",
-		"weapons.adapters.suu-25",
 		"weapons.adapters.SYN_BRIM_LAUNCHER",
 		"weapons.adapters.T45_PMBR",
-		"weapons.adapters.TER-9A",
 		"weapons.adapters.tinytim",
 		"weapons.adapters.TLAU_127",
-		"weapons.adapters.tow-pilon",
-		"weapons.adapters.tu-22m3-mbd",
 		"weapons.adapters.TWP_35",
-		"weapons.adapters.UB-13",
-		"weapons.adapters.UB-16",
-		"weapons.adapters.UB-16-57UMP",
-		"weapons.adapters.UB-32",
-		"weapons.adapters.UB_32A",
-		"weapons.adapters.UB_32A_24",
 		"weapons.adapters.uh60l_lwl12",
 		"weapons.adapters.vap_ammo_box_wood_small",
 		"weapons.adapters.WingLauncher",
@@ -122032,6 +121980,7 @@ local WEAPONSLIST_MODS_ITEMS = {
 		"weapons.containers.Bell47-Floats",
 		"weapons.containers.BLACK",
 		"weapons.containers.BLUE",
+		"weapons.containers.C17_TROOPS",
 		"weapons.containers.Damocles Targeting Pod",
 		"weapons.containers.ECLAIR-M Pod",
 		"weapons.containers.Elta EL/L 8222",
@@ -122145,7 +122094,6 @@ local WEAPONSLIST_MODS_ITEMS = {
 		"weapons.shells.BK_27_PELET",
 		"weapons.shells.DroneBombShell",
 		"weapons.shells.EB_US_5_56",
-		"weapons.shells.M39_20_TP_T",
 		"weapons.shells.Mauser7.92x57_S.m.K._L",
 		"weapons.shells.MG_20x64_APT",
 		"weapons.shells.MG_20x64_HEI",
@@ -122162,6 +122110,120 @@ local WEAPONSLIST_MODS_ITEMS = {
 		"weapons.gunmounts.{22_SPPU_reversed}",
 		"weapons.gunmounts.{22_SPPU}",
 		"weapons.gunmounts.{DroneBomb}",
+		'weapons.missiles.A7E_SW_AIM_9D',
+		'weapons.missiles.A7E_SW_AIM_9G',
+		'weapons.missiles.POBIT_F16V_AGM154C',
+        'weapons.missiles.POBIT_F16V_AGM84H',
+        'weapons.missiles.POBIT_F16V_AGM84K',
+        'weapons.missiles.POBIT_F16V_APKWS_M151_ROUND',
+        'weapons.missiles.POBIT_F16V_APKWS_M282_ROUND',
+        'weapons.missiles.POBIT_F16V_AGM88F',
+        'weapons.missiles.POBIT_F16V_AGM158',
+        'weapons.missiles.POBIT_F16V_AGM88E',
+        'weapons.missiles.POBIT_F16V_SIAW',
+		'weapons.missiles.AGM_114N',
+		'weapons.missiles.F16V_GBU53',
+		'weapons.missiles.F16V_GBU39',
+		{4,4,8,477},
+        'weapons.bombs.F16V_GBU39',
+        'weapons.bombs.F16V_GBU53',
+        'weapons.bombs.POBIT_F16V_AGM154C',
+        'weapons.bombs.POBIT_F16V_GBU54',
+        'weapons.bombs.POBIT_F16V_LJDAM_ER',
+		'weapons.bombs.SONOBUOY',
+        {1,3,43,3203},
+        'weapons.droptanks.AH-6Lempty',
+        'weapons.droptanks.Bidon',
+        'weapons.droptanks.F16V_cft_tank',
+        'weapons.droptanks.fueltank200',
+        'weapons.droptanks.fueltank230',
+        'weapons.droptanks.fueltank450',
+		'weapons.droptanks.mh_tank',
+		{4,15,46,3207},
+		"weapons.containers.AN_AAQ16D",
+		"weapons.containers.F16V_aaq13_pod_5L",
+		"weapons.containers.F16V_aux_pod",
+		"weapons.containers.POBIT_F16V_AWW13",
+		"weapons.containers.POBIT_F16V_AUX_Type2",
+		"weapons.containers.POBIT_F16V_AUX_Type3",
+		"weapons.containers.F16V_pids_plus_POBIT_F16V_PIDS_FIT_0001",
+		'weapons.containers.{A7E_EMPTY_LAUNCH_RAIL}',
+		'weapons.containers.{A7E_EMPTY_PYLON}',
+		'weapons.adapters.modernf15e_bru61',
+		'weapons.adapters.Lau_33_A',
+		"weapons.adapters.F16V_gbu_sdb_BRU61",
+		'weapons.shells.7.62x51mm',
+		'weapons.gunmounts.M_60',
+		"weapons.bombs.AH6_SMOKE_BLUE",
+		"weapons.bombs.AH6_SMOKE_GREEN",
+		"weapons.bombs.AH6_SMOKE_RED",
+		"weapons.bombs.AH6_SMOKE_YELLOW",
+		"weapons.containers.{5d5aa063-a002-4de8-8a89-6eda1e80ee7b}",
+		"weapons.containers.{MH60_GAU-21}",
+		"weapons.containers.{MH60_M240}",
+		"weapons.containers.{AH-6_Door}",
+		"weapons.containers.{AH-6_DOORS}",
+		"weapons.containers.{AH-6_FN_HMP400}",
+		"weapons.containers.{AH-6_Gunners}",
+		"weapons.containers.{AH6_M134L}",
+		"weapons.containers.{AH6_M134R}",
+		"weapons.containers.AH6LMX15D_Chin",
+		"weapons.containers.{AH6LGAU-19}",
+		"weapons.containers.{AH6L_FN_HMP400_100}",
+		"weapons.containers.{AH6L_FN_HMP400_200}",
+		"weapons.containers.{AH6L_FN_HMP400}",
+		"weapons.containers.{AH6L_GIAT_M621_AP}",
+		"weapons.containers.{AH6L_GIAT_M621_APHE}",
+		"weapons.containers.{AH6L_GIAT_M621_HEAP}",
+		"weapons.containers.{AH6L_GIAT_M621_HE}",
+		"weapons.containers.{AH6L_GIAT_M621_SAPHEI}",
+		"weapons.containers.{AH6L_M134}",
+		"weapons.droptanks.ah6_auxtank",
+		"weapons.droptanks.F16V_cft_aux_cft_03",
+        'weapons.adapters.ACH_47F_GL',
+        'weapons.containers.ACH_47F_GL',
+        'weapons.containers.ACH_47F_Left',
+        'weapons.containers.ACH_47F_Right',
+        'weapons.containers.fullCargoSeats',
+        'weapons.containers.leftSeat',
+        'weapons.containers.rearCargoSeats',
+        'weapons.containers.rightSeat',
+        'weapons.containers.{ACH_47_M230_Combat_Mix}',
+        'weapons.containers.{ACH_47_M230_NoTracers}',
+        'weapons.containers.{OV10_SMOKE}',
+        'weapons.containers.{UH60_GAU19_LEFT}',
+        'weapons.containers.{UH60_GAU19_RIGHT}',
+        'weapons.containers.{UH60_M134_LEFT}',
+        'weapons.containers.{UH60_M134_RIGHT}',
+        'weapons.containers.{UH60_M230_LEFT}',
+        'weapons.containers.{UH60_M230_RIGHT}',
+        'weapons.containers.F16V_cft_aux_aux_02',
+		'weapons.containers.BMP-3',
+		'weapons.containers.Gepard',
+		'weapons.containers.M1126',
+		'weapons.containers.Otokar_Cobra',
+		'weapons.containers.lav-25',
+		'weapons.containers.m-113',
+		'weapons.containers.uaz-469',
+        'weapons.gunmounts.ACH_47_M230',
+        'weapons.gunmounts.ACH_47_M230_NT',
+        'weapons.gunmounts.M230',
+        'weapons.gunmounts.UH-60L GAU-19',
+        'weapons.gunmounts.UH60_M134',
+        'weapons.gunmounts.{ACH_47_M230_Combat_Mix}',
+        'weapons.gunmounts.{ACH_47_M230_NoTracers}',
+        'weapons.gunmounts.{UH60_GAU19_LEFT}',
+        'weapons.gunmounts.{UH60_GAU19_RIGHT}',
+        'weapons.gunmounts.{UH60_M134_LEFT}',
+        'weapons.gunmounts.{UH60_M134_RIGHT}',
+        'weapons.gunmounts.{UH60_M230_LEFT}',
+        'weapons.gunmounts.{UH60_M230_RIGHT}',
+		'weapons.torpedoes.MK54 Torpedo',
+		'weapons.torpedoes.MK54 REXTORP',
+		"weapons.containers.{F111C_ELINT}",
+		"weapons.droptanks.MV22_MATS",
+		"weapons.gunmounts.coltMK12",
+		"weapons.gunmounts.{Mk4 HIPEG}",
 		{4,15,44,3201},
 		{4,15,46,3205},
 		{4,15,46,3222},
@@ -122676,7 +122738,7 @@ AllowedWW2RedPlanes = AllowedWW2RedPlanes or AllowedWW2Planes
 
 restockAircraft = restockAircraft or {
 "UH-60L_DAP","UH-60L","Bronco-OV-10A","Ka-50_3","Ka-50","SK-60","T-45","OH-6A","FA-18FT","EA-18G","F-22A","FA-18E","B-52H","FA-18F","FA-18ET","F15EX","A-29B","F-23A","Mi-28NE","SU22","AV8BNA","Su-30MKA","Su-30MKI","Su-30MKM","Su-30SM",
-"JAS39Gripen_AG","MiG-31BM","JAS39Gripen","Su-35S","Su-35","JAS39Gripen_BVR", "MH-6J","AH-6J","MH-60R","AH-6L","Hercules"}
+"JAS39Gripen_AG","MiG-31BM","JAS39Gripen","Su-35S","Su-35","JAS39Gripen_BVR", "MH-6J","AH-6J","MH-60R","AH-6L","Hercules","C-17A_GM"}
 
 restrictedWeaponsVietnam = restrictedWeaponsVietnam or restrictedWeapons
 
@@ -123087,7 +123149,7 @@ function checkWeaponsList(airbase, knownZone, knownSide, knownStorage)
 		local finiteWarehouse = zoneObj and zoneObj.warehouseFacility and zoneObj:_hasFiniteWarehouseStock()
 		if not finiteWarehouse and (WarehouseLogistics ~= true or (zoneObj and zoneObj.LogisticCenter == true) or bc:_isDynamicShopSupplyBlockedAirbaseName(airbaseName)) then
 			for name, _ in pairs(wp or {}) do
-				if not (restrictedWeaponSet and restrictedWeaponSet[name])
+				if not WEAPONSLIST._modItemSet[name] and not (restrictedWeaponSet and restrictedWeaponSet[name])
 					and (not policy or not WarehouseWeaponLocationPolicy.IsDenied(policy, airbaseName, name)) then
 					storage:SetItem(name, 1073741823)
 				end

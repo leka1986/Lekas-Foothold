@@ -3522,6 +3522,9 @@ if type_name=="Ka-50_3"and unit:getDrawArgumentValue(38)==1 then
 BASE:T(unit_name.." cockpit door is open")
 return true
 end
+if type_name=="C-17A_GM"then
+return unit:getDrawArgumentValue(24)>0.9 and unit:getDrawArgumentValue(86)>=0.47
+end
 if type_name=="C-130J-30"and(unit:getDrawArgumentValue(86)==1)then
 BASE:T(unit_name.." rear doors are open")
 return true
@@ -37197,6 +37200,7 @@ UNLOADED="UNLOADED",
 REMOVED="REMOVED",
 }
 DYNAMICCARGO.AircraftTypes={
+["C-17A_GM"]="C-17A_GM",
 ["MV-22B"]="MV-22B",
 ["CH-47Fbl1"]="CH-47Fbl1",
 ["Mi-8MTV2"]="Mi-8MTV2",
@@ -37208,6 +37212,14 @@ DYNAMICCARGO.AircraftTypes={
 ["C-130J-30"]="C-130J-30",
 }
 DYNAMICCARGO.AircraftDimensions={
+["C-17A_GM"]={
+["width"]=5.28,
+["height"]=16.79,
+["length"]=53.04,
+["ropelength"]=0,
+["attach"]=15,
+["detach"]=19,
+},
 ["MV-22B"]={
 ["width"]=5,
 ["height"]=7,
@@ -37421,7 +37433,7 @@ return self.StaticName
 end
 end
 function DYNAMICCARGO:_IsC130Type(TypeName)
-return TypeName=="C-130J-30"
+return TypeName=="C-130J-30"or TypeName=="C-17A_GM"
 end
 function DYNAMICCARGO:_GetAGL(Coord)
 if not Coord then return-1 end
@@ -37539,6 +37551,7 @@ local bestName=nil
 local best2D=math.huge
 local best3D=math.huge
 local bestOwnerMatch=false
+local bestType
 local max3D=Max3D or DYNAMICCARGO.C130OwnerResolveMax3D
 local preferredOwner=self.Owner
 if preferredOwner==""or preferredOwner=="None"then
@@ -37561,6 +37574,7 @@ bestClient=helo
 bestName=pname
 best2D=d2
 best3D=d3
+bestType=typename
 bestOwnerMatch=ownerMatch
 end
 end
@@ -37568,7 +37582,7 @@ end
 end
 end
 end
-return bestClient,bestName,best2D,best3D
+return bestClient,bestName,best2D,best3D,bestType
 end
 function DYNAMICCARGO:_ResolveC130Owner(Pos)
 if not Pos or not self._spawnVec3 then return nil end
@@ -37623,15 +37637,24 @@ local stableEps=DYNAMICCARGO.C130StabilityEpsilon or 0.05
 local requireAirborne=DYNAMICCARGO.C130RequireAirborne~=false
 local cargoAgl=self:_GetAGL(Pos)
 local carrier=self:_GetKnownCarrierClient()
-if carrier and not self:_IsC130Type(carrier:GetTypeName())then
+local carrierType=carrier and carrier:GetTypeName()
+if carrier and not self:_IsC130Type(carrierType)then
 carrier=nil
 end
 if not carrier then
 carrier=self:_ResolveC130Owner(Pos)
+carrierType=carrier and self._carrierTypeName
+end
+if carrierType=="C-17A_GM"then
+local dimensions=DYNAMICCARGO.AircraftDimensions[carrierType]
+attachDist,detachDist=dimensions.attach,dimensions.detach
 end
 if(self.CargoState==DYNAMICCARGO.State.NEW or self.CargoState==DYNAMICCARGO.State.UNLOADED)and(not self._attached)then
 if not carrier then
-local nearest,pname,d2=self:_FindNearestC130(Pos,DYNAMICCARGO.C130OwnerResolveMax3D)
+local nearest,pname,d2,_,nearestType=self:_FindNearestC130(Pos,DYNAMICCARGO.C130OwnerResolveMax3D)
+if nearestType=="C-17A_GM"then
+attachDist=DYNAMICCARGO.AircraftDimensions["C-17A_GM"].attach
+end
 if nearest and d2 and d2<=attachDist and not nearest:InAir()then
 carrier=nearest
 self:_SetCarrierFromClient(nearest,pname)
@@ -37867,6 +37890,7 @@ end
 function DYNAMICCARGO._FilterHeloTypes(client)
 if not client then return false end
 local typename=client:GetTypeName()
+if typename=="C-17A_GM"and client:GetCoalition()~=coalition.side.BLUE then return false end
 local isinclude=DYNAMICCARGO.AircraftTypes[typename]~=nil and true or false
 return isinclude
 end
@@ -84146,7 +84170,7 @@ if not DynamicCargo then return false end
 if DynamicCargo.GetCarrierTypeName then
 local tname=DynamicCargo:GetCarrierTypeName()
 if tname and tname~=""then
-return tname=="C-130J-30"
+return tname=="C-130J-30"or(self.C130JTypes and self.C130JTypes[tname]==true)or false
 end
 end
 local uname=self:_C130DcAutoGetCarrierUnitName(DynamicCargo)
@@ -85742,7 +85766,8 @@ end
 local capabilities=self:_GetUnitCapabilities(Unit)
 local canloadcratesno=capabilities.cratelimit
 local loaddist=self.CrateDistance or 35
-local nearcrates,numbernearby=self:_FindCratesNearby(Group,Unit,loaddist,true,true,true)
+local c17Pickup=capabilities.type=="C-17A_GM"and self.coalition==coalition.side.BLUE and not drop and not pack and type(ship)~="string"
+local nearcrates,numbernearby=self:_FindCratesNearby(Group,Unit,loaddist,true,true,not c17Pickup or self:IsC130J(Unit))
 if numbernearby>=canloadcratesno and(not drop)and(not pack)then
 local msg=self:_GetEntryForGroup("ENOUGH_CRATES_NEARBY",Group)
 self:_SendMessage(msg,10,false,Group)
@@ -85804,7 +85829,10 @@ cratetemplate=cargotype:GetTemplates()
 isstatic=true
 end
 local position=Unit:GetCoord()
-local heading=Unit:GetHeading()+1
+local heading=Unit:GetHeading()
+-- The C-17 cargo door is 12.5 m aft of the aircraft origin.
+if c17Pickup then position=position:Translate(12.5,(heading+180)%360)end
+heading=heading+1
 local height=Unit:GetHeight()
 local droppedcargo={}
 local obtainedcargo={}
@@ -85880,7 +85908,7 @@ end
 if not self.placeCratesAhead or drop==true then
 local step=(IsHerc or IsHelo)and(FW_STEP_BY_TYPE[basetype]or 2.6)or 1.5
 if(IsHerc or IsHelo)and not drop then
-local safeDistance=capabilities.length*(useHookPlacement and 0.75 or 0.9)
+local safeDistance=c17Pickup and 10 or capabilities.length*(useHookPlacement and 0.75 or 0.9)
 local maxDist=self.CrateDistance or 35
 if safeDistance>maxDist then safeDistance=maxDist end
 local angleIndex=(fwBatchIndex%#FW_BATCH_ANGLE_PATTERN)+1
@@ -88594,7 +88622,9 @@ function CTLD:_RefreshLoadCratesMenu(Group,Unit)
 if not Group.MyLoadCratesMenu then return end
 Group.MyLoadCratesMenu:RemoveSubMenus()
 if self:IsC130J(Unit)then
-MENU_GROUP_COMMAND:New(Group,self:_GetEntryForGroup("MENU_USE_C130_LOAD",Group),Group.MyLoadCratesMenu,function()end)
+local loadHint=self:_GetEntryForGroup("MENU_USE_C130_LOAD",Group)
+if Unit:GetTypeName()=="C-17A_GM"then loadHint=loadHint:gsub("C%-130","C-17")end
+MENU_GROUP_COMMAND:New(Group,loadHint,Group.MyLoadCratesMenu,function()end)
 return
 end
 local d=self.CrateDistance or 35
